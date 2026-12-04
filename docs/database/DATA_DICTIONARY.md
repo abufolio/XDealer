@@ -1,0 +1,481 @@
+# Data Dictionary
+
+Column-level reference. Naming: snake_case, UUID primary keys, `timestamptz` in UTC.
+
+Conventions:
+
+- `id` = uuid PK unless stated. UUIDv7 preferred for index locality `[PROPOSED]`.
+- `created_at` / `updated_at` on mutable tables.
+- `deleted_at` is **not** global: it exists only where a soft-deleted row must remain queryable (`users`, `companies`).
+  Lifecycle tables use `status`; history tables are append-only. Policy: [DATABASE_RULES §8](DATABASE_RULES.md).
+- All money is `DECIMAL(14,2)`; all quantities are `NUMERIC(12,3)`. No floating point.
+- Status values are defined once in [DATABASE_RULES §9](DATABASE_RULES.md).
+
+## Identity
+
+### users
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| phone | varchar(20) | no | Unique, E.164 |
+| email | varchar(255) | yes | Optional |
+| password_hash | text | yes | Argon2id; null for phone-only |
+| full_name | varchar(150) | no | Display name |
+| telegram_id | bigint | yes | Unique Telegram user id |
+| preferred_language | varchar(8) | no | `uz-Latn` default, `ru` |
+| status | enum | no | active, blocked, deleted |
+| last_login_at | timestamptz | yes | |
+| created_at / updated_at / deleted_at | timestamptz | | |
+
+### roles
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| code | varchar(40) | no | Unique role code |
+| name | varchar(80) | no | Human name |
+| scope | enum | no | platform, company |
+
+### permissions
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| code | varchar(80) | no | Unique permission code (`offer:update`) |
+| description | varchar(255) | yes | |
+
+### role_permissions
+`role_id uuid · permission_id uuid` — PK `(role_id, permission_id)`.
+
+### user_roles
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| user_id | uuid | no | FK users |
+| role_id | uuid | no | FK roles (scope=platform) |
+| granted_by | uuid | yes | FK users |
+| created_at | timestamptz | no | |
+
+Unique `(user_id, role_id)`.
+
+### user_permissions (per-user grant, AR-08)
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| user_id | uuid | no | FK users |
+| permission_id | uuid | no | FK permissions |
+| company_id | uuid | yes | FK companies; null = platform-wide grant |
+| granted_by | uuid | no | FK users (admin) |
+| reason | varchar(255) | no | Why the exception exists (audited) |
+| expires_at | timestamptz | yes | Optional expiry |
+| created_at | timestamptz | no | |
+
+Unique `(user_id, permission_id, company_id)` — implemented as two partial unique indexes (one for
+`company_id IS NULL`, one for `company_id IS NOT NULL`) because `NULL` is distinct in a plain unique constraint.
+Resolution order: user grant → role permissions → deny.
+
+### otp_codes
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| phone | varchar(20) | no | Destination |
+| code_hash | text | no | Hashed OTP |
+| purpose | enum | no | register, login, verify_phone |
+| attempts | smallint | no | Wrong attempts |
+| expires_at | timestamptz | no | TTL |
+| consumed_at | timestamptz | yes | Single-use marker (atomic check) |
+| created_at | timestamptz | no | |
+
+### user_sessions (AR-06)
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| user_id | uuid | no | FK users |
+| auth_method | enum | no | otp, password, telegram |
+| user_agent | varchar(255) | yes | |
+| ip_hash | varchar(64) | yes | Salted hash, never the raw IP |
+| created_at | timestamptz | no | |
+| last_seen_at | timestamptz | no | |
+| expires_at | timestamptz | no | = refresh lifetime |
+| revoked_at | timestamptz | yes | Logout / logout-all / block / unlink |
+
+No Telegram payload, no `initData`, and no token is stored here. `auth_method` replaces the former
+`telegram_init boolean` (removed: ambiguous and unnecessary — see AR-06).
+
+### refresh_tokens
+`id uuid PK · user_id uuid · session_id uuid · token_hash text UNIQUE · expires_at timestamptz · revoked_at timestamptz null · replaced_by uuid null · created_at timestamptz`
+
+## Tenancy
+
+### companies
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK — the tenancy root |
+| type | enum | no | store, dealer, distributor |
+| name | varchar(200) | no | Company name |
+| stir | varchar(20) | yes | Unique when present; required for dealers `[FROM_TZ §5.1]` |
+| legal_address | text | yes | |
+| region_id / district_id | uuid | yes | Activity/legal region |
+| logo_url | text | yes | S3 key/URL |
+| description | text | yes | |
+| status | enum | no | pending, verified, rejected, suspended, inactive — **single source of verification** |
+| verified_at / verified_by | timestamptz / uuid | yes | Admin verification |
+| suspended_at / suspended_reason | timestamptz / text | yes | Moderation record |
+| primary_user_id | uuid | no | Owner |
+| created_at / updated_at / deleted_at | timestamptz | | |
+
+### company_members
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies |
+| user_id | uuid | no | FK users |
+| role_id | uuid | no | FK roles (scope=company) |
+| status | enum | no | active, removed |
+| invited_by | uuid | yes | |
+| created_at | timestamptz | no | |
+
+Unique `(company_id, user_id)`.
+
+`[DEFERRED]` `branch_id` (null = all branches) is not added; see Q-11.
+
+### company_branches
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies |
+| name | varchar(150) | no | |
+| address | text | yes | |
+| region_id / district_id | uuid | no | Branch service area |
+| is_main | boolean | no | Exactly one per company (partial unique index) |
+| is_active | boolean | no | Archive instead of delete |
+| created_at / updated_at | timestamptz | | |
+
+Unique `(id, company_id)` — required so `dealer_offers` can declare the composite FK that prevents a branch of
+another company being attached to an offer.
+
+### stores
+`id uuid PK · company_id uuid UNIQUE · phone varchar(20) · district_id uuid · address text · created_at · updated_at`
+
+### dealers
+Profile only. Identity and verification live on `companies`.
+`id uuid PK · company_id uuid UNIQUE · responsible_person varchar(150) · telegram_username varchar(64) · phone varchar(20) · created_at · updated_at`
+
+There is deliberately **no** `dealers.status`: public visibility is decided by `companies.status` (AR-02).
+
+## Geography
+
+### regions
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| code | varchar(12) | no | Unique (e.g. `namangan`) |
+| name_uz / name_ru | varchar(80) | no | |
+| is_active | boolean | no | |
+
+### districts
+`id uuid PK · region_id uuid · code varchar(16) UNIQUE · name_uz varchar(80) · name_ru varchar(80) · is_active boolean`
+
+### cities
+`id uuid PK · district_id uuid · name_uz varchar(80) · name_ru varchar(80) · is_active boolean`
+`[DEFERRED]` No MVP flow uses `cities`; kept for address precision later.
+
+### dealer_service_regions
+`id uuid PK · company_id uuid · region_id uuid · district_id uuid null`
+Unique per scope, implemented as two partial indexes (`district_id IS NULL` / `IS NOT NULL`) because `NULL` is
+distinct. This is the **envelope** only; see [DATABASE_RULES §10](DATABASE_RULES.md).
+
+## Catalog
+
+### categories
+`id uuid PK · parent_id uuid null · slug varchar(80) UNIQUE · sort_order int · is_active boolean`
+Two levels (main → subcategory), enforced in the service `[FROM_TZ §4.3]`.
+
+### category_translations
+`id uuid PK · category_id uuid · locale varchar(8) · name varchar(120)` UNIQUE `(category_id, locale)`.
+
+### brands
+`id uuid PK · slug varchar(80) UNIQUE · canonical_name varchar(120) · merged_into_id uuid null · is_active boolean`
+
+### brand_translations
+`id uuid PK · brand_id uuid · locale varchar(8) · name varchar(120)` UNIQUE `(brand_id, locale)`.
+
+### products
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| category_id | uuid | no | FK categories |
+| brand_id | uuid | no | FK brands |
+| canonical_name | varchar(200) | no | Display name |
+| dimension | enum | no | count, mass, volume |
+| base_unit | enum | no | piece, gram, milliliter |
+| base_quantity | numeric(12,3) | no | Base units in one item (1500.000 ml, 500.000 g, 1.000 piece) |
+| packaging_type | varchar(50) | yes | PET, glass, sachet (descriptive only) |
+| description | text | yes | |
+| status | enum | no | active, archived, hidden |
+| merged_into_id | uuid | yes | Merge target |
+| created_by | uuid | yes | Dealer/moderator |
+| created_at / updated_at | timestamptz | | |
+
+Removed (AR-04): `unit`, `volume_value`, `volume_unit`, `units_per_box`. They encoded overlapping and
+non-normalizable facts; `dimension` + `base_unit` + `base_quantity` replace them. Packaging content lives on the
+offer (`pack_quantity`), because it is the dealer's selling configuration.
+
+CHECK: `base_quantity > 0`; `dimension` consistent with `base_unit` (count↔piece, mass↔gram, volume↔milliliter).
+
+### product_translations
+`id uuid PK · product_id uuid · locale varchar(8) · name varchar(200) · normalized_name text`
+UNIQUE `(product_id, locale)`. `normalized_name` is written by the shared `normalize()` function and is what search
+indexes (AR-07).
+
+### product_barcodes
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| product_id | uuid | no | FK products |
+| barcode | varchar(64) | no | As printed; **UNIQUE** `[FROM_TZ §7.2]` |
+| barcode_normalized | varchar(64) | no | Digits only, leading zero stripped for GTIN lengths |
+| is_primary | boolean | no | One primary per product (partial unique index) |
+
+Many barcodes per product are allowed (multipacks, regional codes). Matching uses `barcode_normalized`; uniqueness
+uses `barcode`.
+
+### product_images
+`id uuid PK · product_id uuid · storage_key text · url text · is_primary boolean · sort_order int · width int · height int · created_at timestamptz`
+`storage_key` is authoritative; `url` is a cache/CDN value and may be rebuilt.
+
+### product_match_requests
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies (requesting dealer) |
+| proposed_name | varchar(200) | no | |
+| brand_id | uuid | yes | |
+| barcode | varchar(64) | yes | |
+| quantity_value | numeric(12,3) | yes | Replaces the untyped `size jsonb` |
+| quantity_unit | enum | yes | Base-unit vocabulary |
+| status | enum | no | pending, approved, merged, rejected |
+| matched_product_id | uuid | yes | After approval |
+| reviewed_by / review_note | uuid / text | yes | |
+| created_at | timestamptz | no | |
+
+## Offers
+
+### dealer_offers
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies (dealer/distributor) — **owner** |
+| branch_id | uuid | yes | FK company_branches, null = company-wide |
+| product_id | uuid | no | FK products |
+| price | decimal(14,2) | no | Price of one `selling_unit` |
+| currency | char(3) | no | `UZS` in MVP (D-10, `[PROPOSED]`); CHECK rejects other values |
+| selling_unit | enum | no | piece, gram, kilogram, milliliter, liter, box |
+| pack_quantity | numeric(12,3) | yes | Product base units per `box`; NULL unless `selling_unit='box'` |
+| min_order_qty | numeric(10,3) | no | >0 |
+| min_order_unit | enum | no | Same vocabulary as `selling_unit` |
+| delivery_terms | text | yes | |
+| availability_status | enum | no | in_stock, out_of_stock, on_order |
+| promotion_state | enum | no | none, active (derived from promotions) |
+| price_valid_until | date | yes | |
+| freshness | enum | no | fresh, update_recommended, stale, excluded |
+| last_price_updated_at | timestamptz | no | Drives freshness |
+| status | enum | no | active, archived |
+| created_by / updated_by | uuid | yes | |
+| created_at / updated_at | timestamptz | | |
+
+Uniqueness (AR-01) — two partial unique indexes, not one constraint:
+
+```sql
+UNIQUE (company_id, product_id) WHERE branch_id IS NULL     AND status <> 'archived'
+UNIQUE (branch_id,  product_id) WHERE branch_id IS NOT NULL AND status <> 'archived'
+```
+
+Composite FK: `(branch_id, company_id) → company_branches(id, company_id)` so a branch cannot belong to another
+company.
+
+CHECKs: `price > 0`; `min_order_qty > 0`; `pack_quantity > 0` when present;
+`(selling_unit='box') = (pack_quantity IS NOT NULL)`.
+
+`price_type` was renamed `selling_unit` and removed from the uniqueness key: a dealer has **one** price per product
+per scope, not one per unit type (D-01).
+
+### offer_regions
+`id uuid PK · offer_id uuid · region_id uuid · district_id uuid null`
+Unique per scope via two partial indexes. Must be a subset of `dealer_service_regions` (AR-09).
+
+### offer_price_history
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| offer_id | uuid | no | FK dealer_offers `ON DELETE RESTRICT` |
+| old_price | decimal(14,2) | yes | Null on first price |
+| new_price | decimal(14,2) | no | |
+| currency | char(3) | no | |
+| changed_by | uuid | yes | Actor |
+| source | enum | no | manual, import, promotion |
+| reason | enum | no | price_change, import, merge, expiry |
+| source_ref | uuid | yes | e.g. `import_jobs.id` |
+| changed_at | timestamptz | no | |
+
+Append-only; never updated or deleted.
+
+### promotions
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies (dealer) |
+| offer_id | uuid | yes | FK dealer_offers — preferred link `[PROPOSED]` (AR-18) |
+| product_id | uuid | yes | FK products |
+| type | enum | no | percent, special, qty_discount, limited, new_product |
+| title | varchar(150) | no | |
+| description | text | yes | |
+| old_price / new_price | decimal(14,2) | yes / no | |
+| discount_percent | numeric(5,2) | yes | 0 < p ≤ 100 |
+| min_quantity | numeric(10,3) | yes | |
+| starts_at / ends_at | timestamptz | no | CHECK `ends_at > starts_at` |
+| status | enum | no | scheduled, active, expired, cancelled |
+| created_at | timestamptz | no | |
+
+Rule: `new_price < offer.price` at create **and** re-validated when the offer's price changes; a promotion may not
+outlive an archived offer.
+
+## Engagement
+
+### favorites
+`id uuid PK · user_id uuid · target_type enum(product, dealer, offer) · target_id uuid · created_at`
+UNIQUE `(user_id, target_type, target_id)`. Polymorphic target validated in the service.
+
+### recently_viewed
+`id uuid PK · user_id uuid · product_id uuid · viewed_at timestamptz`
+UNIQUE `(user_id, product_id)` with upsert on view; pruned to the last **20** per user (`recently_viewed.max`, settings).
+
+### contact_events
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| store_user_id | uuid | yes | Authenticated actor |
+| guest_hash | varchar(64) | yes | Guest fallback |
+| dealer_company_id | uuid | no | FK companies — the dealer contacted |
+| offer_id | uuid | yes | FK dealer_offers |
+| product_id | uuid | yes | FK products |
+| channel | enum | no | phone, telegram |
+| occurred_at | timestamptz | no | |
+| ip_hash | varchar(64) | yes | |
+| user_agent | varchar(255) | yes | |
+| is_repeat | boolean | no | Repeat press by the same actor within the window |
+
+### searches
+`id uuid PK · user_id uuid null · guest_hash varchar(64) null · query varchar(200) · normalized_query varchar(200) · filters jsonb · results_count int · created_at timestamptz`
+Index BRIN on `created_at`. No PII in `query`.
+
+## Billing
+
+### plans
+`id uuid PK · code varchar(20) UNIQUE · name varchar(80) · price_monthly decimal(14,2) · currency char(3) · features jsonb · limits jsonb · is_active boolean · sort_order int`
+
+`limits` shape and validation: [DATABASE_RULES §12](DATABASE_RULES.md).
+
+### subscriptions
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| company_id | uuid | no | FK companies |
+| plan_id | uuid | no | FK plans |
+| status | enum | no | pending_activation, trial, active, past_due, cancelled, expired |
+| started_at | timestamptz | no | |
+| current_period_start / current_period_end | timestamptz | no | `end > start` |
+| auto_renew | boolean | no | Renewal intent |
+| cancel_at_period_end | boolean | no | "Do not renew" without terminating |
+| cancelled_at | timestamptz | yes | Only when terminated |
+| created_at | timestamptz | no | |
+
+Partial unique: one live subscription per company over
+`('pending_activation','trial','active','past_due')`.
+
+### subscription_payments
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| subscription_id | uuid | no | FK subscriptions |
+| amount | decimal(14,2) | no | ≥ plan price at confirmation |
+| currency | char(3) | no | Must equal the plan currency |
+| provider | enum | no | manual, payme, click, uzum |
+| status | enum | no | pending, paid, failed, refunded |
+| external_id | varchar(120) | yes | Provider transaction id |
+| confirmed_by | uuid | yes | Admin for manual confirmation |
+| failure_reason | varchar(120) | yes | |
+| paid_at | timestamptz | yes | |
+| created_at | timestamptz | no | |
+
+UNIQUE `(provider, external_id)` where `external_id IS NOT NULL`.
+
+## Governance
+
+### advertisements
+`id uuid PK · placement enum(home_banner, category, search_sponsored, recommended_dealer, promotion_page) · company_id uuid · image_url text · target_url text · starts_at timestamptz · ends_at timestamptz · is_paid boolean · status enum(draft, active, ended) · label_required boolean DEFAULT true`
+
+### complaints
+`id uuid PK · reporter_user_id uuid · target_type enum(dealer, product, offer, price) · target_id uuid · reason enum(wrong_price, fake_product, bad_dealer_data, promotion_terms, phone, other) · description text · status enum(open, in_review, resolved, rejected) · resolution_note text null · handled_by uuid null · created_at`
+
+### notifications
+`id uuid PK · user_id uuid · type varchar(60) · channel enum(sms, telegram, push, in_app) · payload jsonb · status enum(queued, sent, failed, read) · sent_at timestamptz null · read_at timestamptz null · created_at`
+
+`type` catalogue and payload shapes are defined per event (e.g. `dealer.verified`, `offer.stale`,
+`subscription.expiring`, `payment.paid`). Payloads never contain secrets or raw `initData`.
+
+### audit_logs
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| actor_user_id | uuid | yes | Acting user; null only for system |
+| actor_type | enum | no | user, system |
+| company_id | uuid | yes | Scope |
+| action | varchar(80) | no | e.g. `dealer.approved` |
+| entity_type | varchar(60) | no | Table/entity name |
+| entity_id | uuid | yes | Target |
+| before / after | jsonb | yes | Prior/new state, **redacted** |
+| ip_hash | varchar(64) | yes | |
+| user_agent | varchar(255) | yes | |
+| request_id | varchar(64) | yes | Correlates a multi-row action |
+| created_at | timestamptz | no | |
+
+Append-only. Redaction list: [SECURITY_ARCHITECTURE §9](../architecture/SECURITY_ARCHITECTURE.md).
+
+### system_settings
+`key varchar(80) PK · value jsonb · description varchar(255) · updated_by uuid · updated_at timestamptz`
+
+Keys with defaults: `freshness.fresh_days=3`, `freshness.update_days=7`, `freshness.stale_days=14`,
+`freshness.excluded_days=15`, `freshness.hide_stale=false`, `billing.grace_days=7`, `billing.intent_ttl_hours=72`,
+`search.max_page_size=100`, `search.short_query_max=2`, `otp.ttl_minutes=5`, `trial.days=14`,
+`recently_viewed.max=20`. Each key has a typed validator.
+
+## Search support (AR-07)
+
+### product_search_terms
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| id | uuid | no | PK |
+| product_id | uuid | no | FK products ON DELETE CASCADE |
+| term | text | no | Alias as entered |
+| term_normalized | text | no | `normalize(term)` |
+| locale | varchar(8) | yes | `uz-Latn`, `ru`, null = any |
+| weight | smallint | no | 100 exact brand, 50 alias, 10 derived |
+| source | enum | no | moderator, dealer, system |
+| created_at | timestamptz | no | |
+
+UNIQUE `(product_id, term_normalized, locale)`.
+
+### search_synonyms
+`id uuid PK · term_from text · term_to text · locale varchar(8) null · is_active boolean`
+UNIQUE `(term_from, locale)`. Both sides normalized. Curated by a moderator.
+
+## Ops
+
+### import_jobs
+`id uuid PK · company_id uuid · storage_key text · file_checksum varchar(64) · status enum(queued, processing, needs_confirmation, completed, failed) · total_rows int · valid_rows int · error_rows int · summary jsonb · created_by uuid · created_at · completed_at`
+
+### import_job_errors
+`id uuid PK · job_id uuid · row_number int · column_name varchar(60) null · message text · raw_value text null`
+UNIQUE `(job_id, row_number, column_name)`.
+
+### export_jobs
+`id uuid PK · requester_id uuid · company_id uuid null · type varchar(40) · status enum(queued, processing, completed, failed) · storage_key text null · created_at · completed_at · expires_at timestamptz null`

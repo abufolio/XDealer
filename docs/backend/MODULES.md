@@ -1,0 +1,358 @@
+# Backend Modules
+
+Modular monolith `[FROM_TZ §8.3]`. Each module below documents purpose, responsibilities, entities, public
+operations, dependencies, authorization, business rules, events and testing.
+
+Global rules `[ARCHITECTURE_DECISION]`:
+
+- A module owns its tables. No module writes another module's tables.
+- Cross-module calls go through the owning module's service, not its repository.
+- No circular module dependencies; shared logic lives in `common/` or the owning module.
+- Public operations are the only entry points; everything else is internal.
+
+---
+
+## 1. AuthModule
+
+- **Purpose:** phone OTP registration/login, JWT issuance, refresh rotation, sessions, Telegram initData exchange.
+- **Entities:** `otp_codes`, `refresh_tokens`, `user_sessions`.
+- **Operations:** `register`, `login`, `sendOtp`, `verifyOtp`, `refresh`, `logout`, `telegramSession`.
+- **Dependencies:** UsersModule, TelegramModule (verify), Redis (rate limit).
+- **Authorization:** public endpoints; rate-limited.
+- **Rules:** OTP TTL/attempts/resend limits; refresh rotation with reuse detection; password hashing.
+- **Events:** `user.registered`, `user.logged_in`.
+- **Testing:** OTP expiry, resend limits, refresh replay, invalid initData, rate limits.
+
+## 2. UsersModule
+
+- **Purpose:** user profiles, language, status, Telegram link.
+- **Entities:** `users`.
+- **Operations:** `getMe`, `updateMe`, `setLanguage`, `linkTelegram`, `blockUser`.
+- **Dependencies:** none upward; used by Auth, Companies.
+- **Authorization:** self for profile; `user:manage` for admin changes.
+- **Rules:** phone unique and normalized; deleted users soft-deleted, sessions revoked.
+- **Events:** `user.updated`.
+- **Testing:** language persistence, telegram uniqueness, blocked-user login denial.
+
+## 3. CompaniesModule
+
+- **Purpose:** companies, members, branches, membership resolution.
+- **Entities:** `companies`, `company_members`, `company_branches`, `user_roles` (platform grants read-only),
+  `user_permissions` (read for permission resolution).
+- **Operations:** `createCompany`, `getCompany`, `updateCompany`, `addMember`, `removeMember`,
+  `addBranch`, `resolveMembership`.
+- **Dependencies:** UsersModule, GeographyModule, NotificationsModule.
+- **Authorization:** member management requires `dealer:staff_manage`; company write requires ownership.
+- **Rules:** dealer company requires STIR; user may join many companies; scope check on every operation.
+- **Events:** `company.created`, `company.member_added`, `company.member_removed`.
+- **Testing:** multi-company membership isolation, duplicate membership, branch creation.
+
+## 4. CompanyMembersModule
+
+- **Purpose:** invite/remove staff and assign company roles.
+- **Entities:** `company_members`.
+- **Operations:** `invite`, `accept`, `changeRole`, `remove`.
+- **Dependencies:** CompaniesModule, UsersModule, NotificationsModule.
+- **Authorization:** `dealer:staff_manage`.
+- **Rules:** one membership per (company, user); role must be company-scoped; Owner cannot be removed by non-owner.
+- **Events:** `company.staff_invited`, `company.staff_role_changed`.
+- **Testing:** role escalation attempts, owner protection.
+
+## 5. BranchesModule
+
+- **Purpose:** company branches, addresses, branch-scoped data.
+- **Entities:** `company_branches`.
+- **Operations:** `list`, `create`, `update`, `archive`.
+- **Dependencies:** CompaniesModule, GeographyModule.
+- **Authorization:** `dealer:update`.
+- **Rules:** a branch belongs to exactly one company; branch-specific prices reference a branch.
+- **Events:** `branch.created`.
+- **Testing:** cross-company branch access denial.
+
+## 6. StoresModule
+
+- **Purpose:** store profile and store-side settings.
+- **Entities:** `stores`.
+- **Operations:** `getProfile`, `updateProfile`, `setNotificationSettings`.
+- **Dependencies:** CompaniesModule, GeographyModule.
+- **Authorization:** `store:update` (own company only).
+- **Rules:** a store cannot modify dealer data; prefers region-based search.
+- **Events:** `store.profile_updated`.
+- **Testing:** store cannot access dealer endpoints (403/404).
+
+## 7. DealersModule
+
+- **Purpose:** dealer profile, registration, verification, status, service regions.
+- **Entities:** `dealers`, `dealer_service_regions`.
+- **Operations:** `register`, `getProfile`, `updateProfile`, `setServiceRegions`, `approve`, `reject`,
+  `suspend`, `changePlan`.
+- **Dependencies:** CompaniesModule, GeographyModule, SubscriptionsModule, NotificationsModule, AuditModule.
+- **Authorization:** dealer methods `dealer:update`; admin methods `dealer:moderate`.
+- **Rules:** unverified dealers invisible publicly; status transitions valid; all changes audited.
+- **Events:** `dealer.pending`, `dealer.verified`, `dealer.rejected`, `dealer.suspended`.
+- **Testing:** visibility matrix across statuses; forbidden transitions.
+
+## 8. ProductsModule
+
+- **Purpose:** canonical product catalog.
+- **Entities:** `products`, `product_translations`, `product_barcodes`, `product_images`,
+  `product_match_requests`.
+- **Operations:** `searchAdmin`, `getById`, `createByModerator`, `update`, `merge`, `archive`,
+  `addBarcode`, `requestNewProduct`.
+- **Dependencies:** CategoriesModule, BrandsModule, ImportsModule, AuditModule.
+- **Authorization:** `product:create` for requests; `product:moderate` for create/merge/archive.
+- **Rules:** never duplicate; unique `barcode`, matching on `barcode_normalized`; uncertain match → moderator;
+  archive not delete; owns the search service (normalization, aliases, ranking).
+- **Events:** `product.created`, `product.merged`, `product.archived`, `product.match_requested`.
+- **Testing:** barcode uniqueness conflict, merge re-points offers/history, archive preserves offers.
+
+## 9. CategoriesModule
+
+- **Purpose:** category tree.
+- **Entities:** `categories`, `category_translations`.
+- **Operations:** `list`, `create`, `update`, `archive`, `move`.
+- **Dependencies:** none.
+- **Authorization:** `product:moderate`.
+- **Rules:** two-level tree; cannot archive category with active products without reassignment.
+- **Events:** `category.created`.
+- **Testing:** parent/child integrity, translation fallback.
+
+## 10. BrandsModule
+
+- **Purpose:** brands and duplicate brand merging.
+- **Entities:** `brands`, `brand_translations`.
+- **Operations:** `list`, `create`, `update`, `merge`, `archive`.
+- **Dependencies:** ProductsModule (merge effect), AuditModule.
+- **Authorization:** `product:moderate`.
+- **Rules:** merged brand keeps a pointer; products re-pointed atomically.
+- **Events:** `brand.merged`.
+- **Testing:** merge moves products, no orphans.
+
+## 11. OffersModule
+
+- **Purpose:** dealer offers, offer regions, availability.
+- **Entities:** `dealer_offers`, `offer_regions`.
+- **Operations:** `listOwn`, `create`, `update`, `archive`, `setRegions`, `listByProduct`.
+- **Dependencies:** ProductsModule, CompaniesModule, GeographyModule, PricingModule, PromotionsModule.
+- **Authorization:** `offer:create/update/archive`, own company only.
+- **Rules:** owned by `company_id` (dealer company); optional `branch_id`;
+  one active company-wide offer per product **and** one active offer per branch per product (two partial unique
+  indexes); `price>0`; `min_order_qty>0`; `pack_quantity>0` required iff `selling_unit='box'`;
+  `offer_regions ⊆ dealer_service_regions`; comparison only within one product's dimension.
+- **Events:** `offer.created`, `offer.updated`, `offer.archived`, `offer.price_changed`.
+- **Testing:** cross-dealer update denial; branch pricing; duplicate per scope; foreign branch rejection;
+  unit normalization; region filter.
+
+## 12. PricingModule
+
+- **Purpose:** price history, freshness computation and policy.
+- **Entities:** `offer_price_history` (append), freshness on offers.
+- **Operations:** `recordChange`, `recomputeFreshness`, `getHistory`, `policy`.
+- **Dependencies:** OffersModule, SystemSettingsModule.
+- **Authorization:** internal + dealer read of own history.
+- **Rules:** history append-only with `source`/`reason`; freshness derived from `last_price_updated_at`;
+  thresholds from settings; `freshness` is never the offer lifecycle (`status` is `active`/`archived`).
+- **Events:** `price.changed`, `offer.stale`, `offer.excluded`.
+- **Testing:** threshold boundaries (3/4, 7/8, 14/15), reactivation on update, no `status='stale'` row is possible.
+
+## 13. PromotionsModule
+
+- **Purpose:** dealer promotions.
+- **Entities:** `promotions`.
+- **Operations:** `list`, `create`, `update`, `cancel`, `expireScheduled`.
+- **Dependencies:** OffersModule, ProductsModule, GeographyModule, NotificationsModule.
+- **Authorization:** `promotion:create/update`; `promotion:moderate` for review.
+- **Rules:** new price < offer price; `ends_at > starts_at`; auto-expire; consent-based notifications.
+- **Events:** `promotion.created`, `promotion.expired`.
+- **Testing:** invalid price, invalid dates, auto-expiration.
+
+## 14. GeographyModule
+
+- **Purpose:** regions, districts, cities, region filters.
+- **Entities:** `regions`, `districts`, `cities`.
+- **Operations:** `listRegions`, `listDistricts`, `listCities`, `validateRegion`.
+- **Dependencies:** none.
+- **Authorization:** public read; `settings:manage` to edit.
+- **Rules:** Namangan seeded; inactive regions excluded from filters.
+- **Events:** `geography.updated`.
+- **Testing:** filter correctness, inactive exclusion.
+
+## 15. FavoritesModule
+
+- **Purpose:** favorite products/dealers and recently viewed.
+- **Entities:** `favorites`, `recently_viewed`.
+- **Operations:** `add`, `remove`, `list`, `recordView`, `listRecent`.
+- **Dependencies:** ProductsModule, CompaniesModule.
+- **Authorization:** `favorite:manage`; self only.
+- **Rules:** unique (user, target); prune recent to N.
+- **Events:** `favorite.added`.
+- **Testing:** duplicate favorite idempotency, private scoping.
+
+## 16. ContactsModule
+
+- **Purpose:** contact events (presses).
+- **Entities:** `contact_events`.
+- **Operations:** `create`, `listForDealer`, `stats`.
+- **Dependencies:** OffersModule, CompaniesModule, AnalyticsModule.
+- **Authorization:** `contact:create` for store; `analytics:dealer` to read.
+- **Rules:** repeat detection; artificial activity filter; press ≠ sale.
+- **Events:** `contact.created`.
+- **Testing:** repeat marking, guest recording.
+
+## 17. ImportsModule
+
+- **Purpose:** Excel template, upload, validation, background import.
+- **Entities:** `import_jobs`, `import_job_errors`.
+- **Operations:** `getTemplate`, `upload`, `getJob`, `confirm`, `listJobs`.
+- **Dependencies:** ProductsModule, OffersModule, PricingModule, StorageModule, Jobs.
+- **Authorization:** `import:excel`.
+- **Rules:** no duplicate product creation; match by barcode/size/brand; errors separate; save after confirm.
+- **Events:** `import.completed`.
+- **Testing:** malformed rows, duplicate prevention, large file background.
+
+## 18. NotificationsModule
+
+- **Purpose:** SMS/Telegram/in-app notifications.
+- **Entities:** `notifications`.
+- **Operations:** `send`, `listMine`, `markRead`, `settings`.
+- **Dependencies:** TelegramModule, SMS integration, UsersModule.
+- **Authorization:** self; internal.
+- **Rules:** consent-based; channel preference; retries.
+- **Events:** `notification.sent`, `notification.failed`.
+- **Testing:** retry/backoff, preference filtering.
+
+## 19. SubscriptionsModule
+
+- **Purpose:** plans, subscriptions, limits.
+- **Entities:** `plans`, `subscriptions`.
+- **Operations:** `listPlans`, `createSubscription`, `cancel`, `applyPlanLimits`, `expireDue`.
+- **Dependencies:** CompaniesModule, PaymentsModule, SystemSettingsModule.
+- **Authorization:** `subscription:manage`; `plan:manage` for admin.
+- **Rules:** one live subscription per company (`pending_activation`, `trial`, `active`, `past_due`); a
+  subscription and its `pending` payment are created together; limits enforced inside the write transaction;
+  expiry applies restrictions without deleting data.
+- **Events:** `subscription.activated`, `subscription.expired`, `subscription.past_due`.
+- **Testing:** limit enforcement under concurrency, expiry behavior, double subscription prevention,
+  `pending_activation → active` only via a verified payment.
+
+## 20. PaymentsModule
+
+- **Purpose:** subscription payments (manual MVP; provider-ready).
+- **Entities:** `subscription_payments`.
+- **Operations:** `createIntent`, `confirmManual`, `webhookPayme`, `webhookClick`, `webhookUzum`.
+- **Dependencies:** SubscriptionsModule, AuditModule.
+- **Authorization:** `subscription:manage`; admin `subscription:manage`.
+- **Rules:** manual confirm allowed; idempotent webhooks; success activates plan.
+- **Events:** `payment.paid`, `payment.failed`.
+- **Testing:** idempotency, signature verification, plan activation.
+
+## 21. AdvertisementsModule
+
+- **Purpose:** ad placements and labeling.
+- **Entities:** `advertisements`.
+- **Operations:** `listActive`, `create`, `update`, `end`.
+- **Dependencies:** CompaniesModule, CategoriesModule.
+- **Authorization:** `advertisement:manage`.
+- **Rules:** every ad marked "Advertisement"/"Sponsored"; date window valid.
+- **Events:** `advertisement.ended`.
+- **Testing:** labeling presence, date filtering.
+
+## 22. ComplaintsModule
+
+- **Purpose:** complaints and moderation.
+- **Entities:** `complaints`.
+- **Operations:** `create`, `listMine`, `listAdmin`, `changeStatus`, `resolve`.
+- **Dependencies:** CompaniesModule, ProductsModule, NotificationsModule, AuditModule.
+- **Authorization:** `complaint:create`; `complaint:moderate`.
+- **Rules:** reporter can see own complaint status; status changes notify reporter.
+- **Events:** `complaint.created`, `complaint.status_changed`.
+- **Testing:** status transitions, notification.
+
+## 23. AnalyticsModule
+
+- **Purpose:** search stats, dealer and admin analytics, KPIs.
+- **Entities:** read models over `searches`, `contact_events`, `favorites`, `subscriptions`.
+- **Operations:** `dealerDashboard`, `adminDashboard`, `kpis`, `recordSearch`.
+- **Dependencies:** ContactsModule, CompaniesModule, SubscriptionsModule.
+- **Authorization:** `analytics:dealer` (own company) / `analytics:platform`.
+- **Rules:** company-scoped aggregation; no cross-company data.
+- **Events:** `analytics.aggregated`.
+- **Testing:** scoping, KPI computation correctness.
+
+## 24. AdminModule
+
+- **Purpose:** admin orchestration across modules.
+- **Entities:** none own; reads across.
+- **Operations:** `dashboard`, `dealers`, `catalog`, `brands`, `ads`, `plans`, `complaints`.
+- **Dependencies:** all admin-facing modules.
+- **Authorization:** `dealer:moderate`, `product:moderate`, `advertisement:manage`, `plan:manage`.
+- **Rules:** admin actions audited.
+- **Events:** none own.
+- **Testing:** permission gating per admin endpoint.
+
+## 25. AuditModule
+
+- **Purpose:** append-only audit log.
+- **Entities:** `audit_logs`.
+- **Operations:** `record`, `list`.
+- **Dependencies:** none (called by all).
+- **Authorization:** `audit:read`.
+- **Rules:** append-only; no update/delete; redact secrets.
+- **Events:** none.
+- **Testing:** immutability, redaction.
+
+## 26. TelegramModule
+
+- **Purpose:** bot webhook, initData verification, notifications, deep links.
+- **Entities:** none own. Writes `user_sessions.auth_method='telegram'` through AuthModule; stores no Telegram
+  payload.
+- **Operations:** `handleUpdate`, `verifyInitData`, `sendMessage`, `buildDeepLink`.
+- **Dependencies:** AuthModule, UsersModule, NotificationsModule.
+- **Authorization:** webhook secret; internal.
+- **Rules:** verify HMAC over the data-check-string; freshness window; replay cache; idempotent updates by
+  `update_id`; never log or persist `initData` (AR-06).
+- **Events:** `telegram.linked`.
+- **Testing:** invalid hash, replay, unknown webhook path.
+
+## 27. SystemSettingsModule
+
+- **Purpose:** configurable business settings.
+- **Entities:** `system_settings`.
+- **Operations:** `get`, `set`, `list`.
+- **Dependencies:** none.
+- **Authorization:** `settings:manage`.
+- **Rules:** validated types; cached; changes audited.
+- **Events:** `settings.updated`.
+- **Testing:** type validation, cache invalidation.
+
+---
+
+## Dependency direction (no cycles)
+
+```mermaid
+flowchart LR
+    Auth --> Users
+    Auth --> Telegram
+    Companies --> Users
+    CompanyMembers --> Companies
+    Branches --> Companies
+    Stores --> Companies
+    Dealers --> Companies
+    Dealers --> Subscriptions
+    Catalog["Products/Categories/Brands"] --> Companies
+    Offers --> Catalog
+    Offers --> Companies
+    Pricing --> Offers
+    Promotions --> Offers
+    Imports --> Offers
+    Contacts --> Offers
+    Analytics --> Contacts
+    Admin --> Dealers
+    Admin --> Catalog
+    Admin --> Complaints
+    Notifications --> Users
+    Payments --> Subscriptions
+    Telegram --> Users
+```
+
+Every arrow points downstream only. `AdminModule` orchestrates but does not own data.

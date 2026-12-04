@@ -1,0 +1,130 @@
+# API Overview
+
+Versioned REST API, `/api/v1` `[FROM_TZ §8]`. The backend is independent of the frontend `[FROM_TZ §8]`.
+OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1]`.
+
+## 1. Endpoint groups
+
+| Group | Base | Auth | Doc |
+|---|---|---|---|
+| Auth | `/auth` | Public (rate-limited) | [AUTH_ENDPOINTS](AUTH_ENDPOINTS.md) |
+| Users | `/users` | Bearer | [AUTH_ENDPOINTS](AUTH_ENDPOINTS.md) |
+| Catalog | `/products`, `/categories`, `/brands` | Public read | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
+| Search | `/search` | Public | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
+| Dealers (public) | `/dealers` | Public | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
+| Offers (public) | `/offers` | Public read | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
+| Dealer cabinet | `/dealer/*` | Dealer | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Admin | `/admin/*` | Admin/Moderator | [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md) |
+| Telegram | `/telegram` | Public/internal | [AUTH_ENDPOINTS](AUTH_ENDPOINTS.md) |
+| Geography | `/regions`, `/districts` | Public | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
+| Favorites | `/favorites` | Store | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Contacts | `/contact-events` | Store/guest | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Promotions | `/promotions`, `/dealer/promotions` | Public read / dealer write | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Subscriptions | `/plans`, `/subscriptions` | Public read / dealer | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Complaints | `/complaints` | Store/dealer | [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md) |
+| Notifications | `/notifications` | Bearer | [AUTH_ENDPOINTS](AUTH_ENDPOINTS.md) |
+| Imports/Exports | `/dealer/import`, `/dealer/export` | Dealer | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+
+## 2. Public endpoints (store experience)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/products` | Paginated product list |
+| GET | `/products/:id` | Product detail with offers |
+| GET | `/products/:id/offers` | Offers for a product |
+| GET | `/categories` | Category tree |
+| GET | `/brands` | Brand list |
+| GET | `/search` | Search products/offers |
+| GET | `/dealers` | Dealer list (verified only) |
+| GET | `/dealers/:id` | Dealer profile |
+| GET | `/offers` | Offer list with filters |
+| GET | `/promotions` | Active promotions |
+| GET | `/regions` | Regions |
+| GET | `/districts?regionId=` | Districts |
+| POST | `/contact-events` | Record contact press |
+
+## 3. Dealer cabinet endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/dealer/dashboard` | Metrics |
+| GET | `/dealer/offers` | Own offers |
+| POST | `/dealer/offers` | Create offer |
+| PATCH | `/dealer/offers/:id` | Update offer/price |
+| DELETE | `/dealer/offers/:id` | Archive offer |
+| GET | `/dealer/products` | Own products |
+| POST | `/dealer/product-requests` | Request new product |
+| GET | `/dealer/promotions` | Own promotions |
+| POST | `/dealer/promotions` | Create promotion |
+| PATCH | `/dealer/promotions/:id` | Update |
+| GET | `/dealer/import/template` | Download template |
+| POST | `/dealer/import/excel` | Upload |
+| GET | `/dealer/import/jobs/:id` | Job status |
+| POST | `/dealer/import/jobs/:id/confirm` | Confirm import |
+| POST | `/dealer/export` | Request export |
+| GET | `/dealer/analytics` | Statistics |
+| GET | `/dealer/staff` | Members |
+| POST | `/dealer/staff` | Invite |
+| PATCH | `/dealer/staff/:id` | Change role |
+| DELETE | `/dealer/staff/:id` | Remove |
+| GET | `/dealer/regions` | Service regions |
+| PUT | `/dealer/regions` | Set service regions |
+| GET | `/dealer/plan` | Current plan |
+| POST | `/dealer/subscription` | Create subscription |
+| GET | `/dealer/company` | Company profile |
+| PATCH | `/dealer/company` | Update profile |
+
+## 4. Admin endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/dashboard` | Platform metrics |
+| GET | `/admin/dealers` | Dealer queue |
+| GET | `/admin/dealers/:id` | Dealer details |
+| PATCH | `/admin/dealers/:id/status` | Approve/reject/suspend |
+| PATCH | `/admin/dealers/:id/plan` | Change plan |
+| GET | `/admin/products` | Catalog admin |
+| POST | `/admin/products` | Create canonical product |
+| PATCH | `/admin/products/:id` | Update |
+| POST | `/admin/products/:id/merge` | Merge duplicate |
+| POST | `/admin/products/:id/archive` | Archive |
+| GET | `/admin/products/match-requests` | Pending requests |
+| PATCH | `/admin/products/match-requests/:id` | Approve/merge/reject |
+| GET/POST/PATCH | `/admin/categories`, `/admin/brands` | Manage taxonomy |
+| GET | `/admin/ads` | Advertisements |
+| POST | `/admin/ads` | Create |
+| PATCH | `/admin/ads/:id` | Update/end |
+| GET | `/admin/plans` | Plans |
+| POST | `/admin/plans` | Create plan |
+| PATCH | `/admin/plans/:id` | Update |
+| GET | `/admin/complaints` | Complaints |
+| PATCH | `/admin/complaints/:id` | Change status |
+| GET | `/admin/analytics` | Analytics |
+| GET/PATCH | `/admin/settings` | System settings |
+| GET | `/admin/audit-logs` | Audit |
+| GET | `/admin/subscriptions` | Subscriptions |
+| POST | `/admin/payments/:id/confirm` | Manual payment |
+
+## 5. Response shape
+
+Success:
+
+```json
+{ "data": { ... } }
+```
+
+List:
+
+```json
+{ "data": [...], "meta": { "page": 1, "limit": 20, "total": 132, "totalPages": 7 } }
+```
+
+Error: see [ERROR_HANDLING](../backend/ERROR_HANDLING.md).
+
+## 6. What the API does not expose
+
+- No order/checkout endpoints.
+- No delivery endpoints.
+- No credit endpoints.
+- No dealer-to-dealer trading endpoints.
+Adding any of these is a product decision, not an API task.

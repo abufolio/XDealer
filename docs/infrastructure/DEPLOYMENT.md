@@ -1,0 +1,107 @@
+# Deployment
+
+Target: Ubuntu Server + Nginx reverse proxy + Docker `[FROM_TZ §2.1, §8.3]`. Production and staging are
+strictly separated `[FROM_TZ §14.6]`.
+
+## 1. Environments
+
+| Environment | Domain example | Purpose |
+|---|---|---|
+| Local | `localhost` | Development |
+| Staging | `staging.xdealer.uz` | Pre-prod, test data, sandbox payments |
+| Production | `xdealer.uz` | Real users, Namangan launch |
+
+## 2. Topology (single server, MVP)
+
+```mermaid
+flowchart TB
+    U["Users / Telegram"] --> CF["DNS + TLS"]
+    CF --> NG["Nginx (reverse proxy)"]
+    NG -->|"/"| WEB["web container :3000"]
+    NG -->|"/api/*"| API["api container :4000"]
+    API --> PG[("PostgreSQL :5432")]
+    API --> RD[("Redis :6379")]
+    API --> S3[("S3 / MinIO")]
+    WRK["worker container"] --> PG
+    WRK --> RD
+    WRK --> S3
+    NG --> ST["Static assets (cached)"]
+```
+
+`[PROPOSED]` The MVP can run on one server with Docker Compose; scaling uses managed DB/Redis when needed.
+
+## 3. Server prerequisites
+
+- Ubuntu 22.04/24.04 LTS `[ASSUMPTION]`.
+- Docker Engine + Compose plugin.
+- Nginx or a containerized Nginx `[PROPOSED]`.
+- UFW/firewall: 22, 80, 443 only.
+- Non-root deploy user; SSH key auth only.
+- Automatic security updates.
+
+## 4. Nginx responsibilities
+
+| Concern | Setting |
+|---|---|
+| TLS | Certbot/Let's Encrypt; HTTP→HTTPS redirect; HSTS |
+| Web | `proxy_pass` to `web:3000` |
+| API | `proxy_pass` to `api:4000` |
+| Uploads | `client_max_body_size` for Excel (e.g. 25m) |
+| Rate limits | `limit_req` on auth/search `[PROPOSED]` |
+| Static | Cache immutable assets |
+| Headers | `X-Forwarded-For`, `X-Forwarded-Proto` |
+
+## 5. Release procedure
+
+```bash
+# 1. Pull release
+git fetch --tags && git checkout vX.Y.Z
+# 2. Build
+docker compose -f docker-compose.prod.yml build
+# 3. Backup DB before migrations
+./scripts/backup.sh
+# 4. Migrate
+docker compose -f docker-compose.prod.yml run --rm api npx prisma migrate deploy
+# 5. Start
+docker compose -f docker-compose.prod.yml up -d
+# 6. Health check
+curl -fsS https://api.xdealer.uz/api/v1/health
+```
+
+- Zero/low-downtime target: rolling restart of api with health checks `[PROPOSED]`.
+- Rollback: redeploy previous tag + restore migration plan (forward-only migrations require care).
+
+## 6. Health checks
+
+| Endpoint | Checks |
+|---|---|
+| `GET /api/v1/health` | Process alive |
+| `GET /api/v1/health/ready` | DB + Redis + S3 reachable |
+
+`/health/ready` is used by the load balancer and monitoring.
+
+## 7. Secrets
+
+- Injected via environment/secret store, not in the repository.
+- Separate secrets per environment.
+- Rotation procedure documented `[PROPOSED]`.
+
+## 8. Domain and HTTPS
+
+- Apex + `www` (redirect to apex or vice versa) `[PROPOSED]`.
+- API subdomain `api.xdealer.uz`.
+- Staging subdomains with separate certificates.
+- Renewal automated and monitored.
+
+## 9. What is not deployed in the MVP
+
+- No separate mobile app backends.
+- No microservices.
+- No in-platform order/payment/delivery services.
+
+## 10. Delivery checklist `[FROM_TZ §20]`
+
+- Source code, DB schema, API docs, admin/dealer guides.
+- Deployment and backup docs.
+- `.env.example`, migrations, test results.
+- Code, domain, server and DB in client-controlled accounts.
