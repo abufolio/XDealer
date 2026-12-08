@@ -3,7 +3,7 @@
 `.env` is never committed; `.env.example` contains keys with placeholder values `[FROM_TZ §20]`. All environments
 (local, staging, production) have separate values, and every secret differs between staging and production.
 
-## 1. Backend (server)
+## 1. Backend (`apps/api`)
 
 ### Core
 | Key | Example | Required |
@@ -18,13 +18,22 @@
 | Key | Example | Required |
 |---|---|---|
 | `DATABASE_URL` | `postgresql://user:pass@host:5432/xdealer?schema=public` | yes |
+| `SHADOW_DATABASE_URL` | `postgresql://user:pass@host:5432/xdealer_shadow?schema=public` | development `migrate dev`; separate database required |
 | `DATABASE_POOL_SIZE` | `10` | no |
 
-### Redis / queues
+### Redis / queues (deferred)
+
+Redis/BullMQ is not required at bootstrap. Add these variables only if a workload decision selects Redis/BullMQ.
+The durable background-processing mechanism for Excel imports must be selected before that feature is implemented.
+
 | Key | Example | Required |
 |---|---|---|
-| `REDIS_URL` | `redis://host:6379` | yes |
+| `REDIS_URL` | `redis://host:6379` | conditional |
 | `QUEUE_PREFIX` | `xdealer` | no |
+
+OTP and API rate limiting remain required. The initial deployment must select an explicit strategy. In-memory
+limiting is only suitable for development or a single process; production multi-instance limiting requires a
+shared/distributed mechanism. No alternative infrastructure is selected here.
 
 ### Auth
 | Key | Example | Required |
@@ -51,10 +60,16 @@
 | `S3_PUBLIC_BASE_URL` | `https://cdn.xdealer.uz` | yes |
 
 ### Telegram
+
+Telegram bot notifications are an MVP capability, independent of the optional/deferred Mini App. In a deployed
+environment where Telegram notifications are enabled, the bot token is required. Local development may omit it
+when notifications are disabled or safely mocked. A missing token must not fail unrelated startup when the
+deployment configuration has notifications disabled. Mini App-specific credentials, if any, remain conditional
+on that extension being approved.
 | Key | Example | Required |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | `__change__` | yes |
-| `TELEGRAM_WEBHOOK_SECRET` | `__change__` | yes |
+| `TELEGRAM_BOT_TOKEN` | `__change__` | when Telegram notifications are enabled in the deployed environment |
+| `TELEGRAM_WEBHOOK_SECRET` | `__change__` | if Telegram webhook is implemented |
 | `TELEGRAM_WEBHOOK_SECRET_TOKEN` | `__change__` | no |
 | `TELEGRAM_INITDATA_MAX_AGE_SECONDS` | `300` | no |
 
@@ -66,7 +81,10 @@
 | `SMS_SENDER_NAME` | `XDealer` | yes |
 | `SMS_BASE_URL` | `https://notify.eskiz.uz` | no |
 
-### Payments (phase 2)
+### Automated payment providers (later; manual subscription payment is MVP)
+
+MVP dealer subscriptions may be confirmed manually by an admin. These provider credentials are only needed if
+automated payment integration is later approved. Goods checkout/payment remains out of scope.
 | Key | Example | Required |
 |---|---|---|
 | `PAYME_MERCHANT_ID` | `__change__` | no |
@@ -86,12 +104,13 @@
 
 ## 2. Frontend (web)
 
-Only public values with the `NEXT_PUBLIC_` prefix.
+Only public values with the `NEXT_PUBLIC_` prefix. The main Web application at `apps/web` includes store, dealer and
+admin experiences. Mini App deep-link settings are optional/deferred.
 
 | Key | Example | Required |
 |---|---|---|
 | `NEXT_PUBLIC_API_BASE_URL` | `https://api.xdealer.uz/api/v1` | yes |
-| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | `xdealer_bot` | yes |
+| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | `xdealer_bot` | optional Mini App integration |
 | `NEXT_PUBLIC_DEFAULT_LOCALE` | `uz-Latn` | yes |
 | `NEXT_PUBLIC_MAP_PROVIDER` | `2gis` | yes |
 | `NEXT_PUBLIC_MAP_API_KEY` | `__public__` | yes |
@@ -114,7 +133,7 @@ Only public values with the `NEXT_PUBLIC_` prefix.
 
 ## 5. Local defaults
 
-Local `.env` uses Docker services (Postgres on `localhost:5432`, Redis `6379`, MinIO `9000`) and non-secret
+Local `.env` uses Docker services (PostgreSQL 18 on `localhost:5432`, MinIO `9000`) and non-secret
 development keys. Never reuse local keys in production.
 
 ## 6. Example `.env.example`
@@ -126,7 +145,7 @@ API_BASE_URL=http://localhost:4000
 WEB_BASE_URL=http://localhost:3000
 
 DATABASE_URL=postgresql://xdealer:xdealer@localhost:5432/xdealer?schema=public
-REDIS_URL=redis://localhost:6379
+SHADOW_DATABASE_URL=postgresql://xdealer:xdealer@localhost:5432/xdealer_shadow?schema=public
 
 JWT_ACCESS_SECRET=change-me-access
 JWT_REFRESH_SECRET=change-me-refresh
@@ -138,10 +157,9 @@ S3_BUCKET_PRIVATE=xdealer-private
 S3_ACCESS_KEY_ID=minio
 S3_SECRET_ACCESS_KEY=minio-secret
 
-TELEGRAM_BOT_TOKEN=000000:change-me
-TELEGRAM_WEBHOOK_SECRET=change-me
-
 NEXT_PUBLIC_API_BASE_URL=http://localhost:4000/api/v1
-NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=xdealer_bot
 NEXT_PUBLIC_DEFAULT_LOCALE=uz-Latn
 ```
+
+The example omits optional Telegram Mini App and deferred Redis/BullMQ variables. Configure separate shadow DB
+credentials/database as appropriate for the environment; never point the shadow database at the migration target.

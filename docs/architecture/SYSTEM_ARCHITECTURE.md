@@ -113,7 +113,7 @@ flowchart LR
     Companies --> Offers
     Catalog --> Offers
     Offers --> Search
-    Offers --> Promotions
+    Promotions --> Offers
     Geography --> Offers
     Companies --> Subscriptions
     Subscriptions --> Payments

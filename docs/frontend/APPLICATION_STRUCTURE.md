@@ -1,11 +1,13 @@
 # Frontend Application Structure
 
-One Next.js application serving store, dealer and admin experiences `[FROM_TZ §2]`.
+One main Next.js application at `apps/web` serving store, dealer and admin experiences `[FROM_TZ §2]`. Admin may
+use separate routes, layouts, guards and feature boundaries, but is not a separate MVP web application. Telegram
+Mini App support is optional/deferred, not required for MVP.
 
 ## 1. Directory layout (proposed)
 
 ```
-web/
+apps/web/
 ├── app/
 │   ├── layout.tsx                 # root layout, locale, theme
 │   ├── globals.css
@@ -101,7 +103,7 @@ features/catalog/
 
 | Component | Responsibility |
 |---|---|
-| `AppHeader` | Logo, search, language switch, account menu, Telegram-aware. |
+| `AppHeader` | Logo, search, language switch and account menu; Telegram-aware only if Mini App support is approved. |
 | `SearchBar` | Query input, barcode mode, suggestions. |
 | `ProductCard` | Image, name, brand, size, dealer count, lowest price, freshness. |
 | `DealerOfferCard` | Price, unit, min order, regions, contact buttons. |
@@ -113,7 +115,7 @@ features/catalog/
 | `AdSlot` | Labeled advertisement. |
 | `Pagination` | Server-side pages. |
 | `PermissionGate` | Hides UI actions (cosmetic only). |
-| `TelegramProvider` | Detects Mini App, exposes WebApp. |
+| `TelegramProvider` | Optional integration; used only if Mini App support is approved. |
 
 ## 4. API client
 
@@ -128,11 +130,16 @@ features/catalog/
 | Var | Purpose |
 |---|---|
 | `NEXT_PUBLIC_API_BASE_URL` | API base (`/api/v1`) |
-| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | Mini App deep links |
+| `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` | Optional Mini App deep links; not required for MVP |
 | `NEXT_PUBLIC_MAP_PROVIDER_KEY` | Map display |
 | `NEXT_PUBLIC_DEFAULT_LOCALE` | `uz-Latn` |
 
 No secrets in `NEXT_PUBLIC_*`.
+
+The target repository workspace also contains `apps/api`, `packages/shared` and `packages/config`. The Web
+application may depend on framework-independent exports from `packages/shared` and tooling configuration from
+`packages/config`; it must not import API application internals. These paths describe the target only and do not
+create or move repository directories.
 
 ## 6. What must not live in the frontend
 

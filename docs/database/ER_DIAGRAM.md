@@ -197,12 +197,16 @@ erDiagram
 
 ## 3. Offers, promotions, engagement
 
+Promotion links shown below are alternatives, not simultaneous requirements: Model A targets an offer; Model B targets a
+product. The selected target, cardinality, `new_product` compatibility, and region/quantity semantics remain unresolved.
+
 ```mermaid
 erDiagram
     DEALER_OFFERS ||--o{ OFFER_REGIONS : serves
     DEALER_OFFERS ||--o{ OFFER_PRICE_HISTORY : "price log"
     DEALER_OFFERS ||--o{ CONTACT_EVENTS : contacted
-    DEALER_OFFERS ||--o{ PROMOTIONS : promotes
+    DEALER_OFFERS o|--o{ PROMOTIONS : "Model A alternative"
+    PRODUCTS o|--o{ PROMOTIONS : "Model B alternative"
     USERS ||--o{ FAVORITES : marks
     USERS ||--o{ RECENTLY_VIEWED : views
     USERS ||--o{ SEARCHES : searches

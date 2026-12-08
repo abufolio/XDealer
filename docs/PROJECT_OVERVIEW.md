@@ -10,9 +10,9 @@
 | Launch region | Namangan region `[FROM_TZ]` |
 | Primary users | Grocery stores, minimarkets, retail outlets `[FROM_TZ]` |
 | Business model | Catalog + direct contact with dealers; dealer subscriptions and advertising `[FROM_TZ]` |
-| MVP constraint | No in-platform ordering, payment, delivery, warehouse management, credit/nasiya, or dealer-to-dealer trading `[FROM_TZ]` |
+| MVP constraint | No goods ordering/payment, delivery, warehouse management, credit/nasiya, or dealer-to-dealer trading; dealer subscriptions are in MVP `[FROM_TZ]` |
 | Languages | Uzbek (Latin), Russian; English later `[FROM_TZ]` |
-| Platforms | Responsive web: Store, Dealer, Admin + one REST API `[FROM_TZ]`; Telegram Mini App `[FROM_TASK_BRIEF]` |
+| Platforms | Responsive web: Store, Dealer, Admin + one REST API `[FROM_TZ]`; Telegram Mini App optional/deferred |
 
 ## 2. The problem
 
@@ -66,12 +66,13 @@ dealer cabinet, admin panel, contact statistics, price freshness control, respon
 bot, AI product-name matching, price dynamics analysis, dealer rating, extended advertising cabinet, distributor
 API, ERP/CRM integration.
 
-**Explicitly excluded from MVP** `[FROM_TZ §15]`: in-platform order placement, in-platform payment, delivery
+**Explicitly excluded from MVP** `[FROM_TZ §15]`: in-platform order placement, payment for goods, delivery
 management, automatic warehouse stock, credit/nasiya, dealer-to-dealer trading, complex logistics.
 
-Note: the TZ also says mobile apps are not required in the first phase `[FROM_TZ §2.1]` and lists them under
-phase 2 `[FROM_TZ §15]`. The Telegram Mini App is added by the task brief and must reuse the same web frontend
-and backend `[FROM_TASK_BRIEF]`.
+Note: the TZ says separate Android and iOS apps are not required in the first phase `[FROM_TZ §2.1]` and lists
+them under phase 2 `[FROM_TZ §15]`. The Mini App is not an MVP requirement; if introduced later, its integration
+and security scope requires a separate decision. Telegram dealer contact and notifications remain in MVP where
+specified by the TZ.
 
 ## 6. Non-negotiable product principles
 

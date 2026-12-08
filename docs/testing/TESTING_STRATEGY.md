@@ -6,19 +6,24 @@ The TZ requires functional testing, and acceptance is not met by a working UI al
 
 ```mermaid
 flowchart TD
-    E2E["E2E (Playwright)<br/>critical flows"] --> I["Integration (Supertest + test DB)<br/>API + DB"]
-    I --> U["Unit (Vitest)<br/>services, algorithms"]
+    E2E["Browser E2E (Playwright)<br/>critical flows"] --> API["API (Supertest)<br/>HTTP contracts"]
+    API --> DB["DB integration (Testcontainers)<br/>Prisma + PostgreSQL 18"]
+    DB --> U["Unit (Vitest)<br/>services, algorithms"]
     U --> S["Static checks<br/>typecheck, lint, dependency rules"]
 ```
 
-| Level | Tool | Scope | Speed |
+| Level | Selected tool (ADR closure pending) | Scope | Speed |
 |---|---|---|---|
 | Static | `tsc`, ESLint, dependency-cruiser | Types, style, boundaries | Seconds |
 | Unit | Vitest | Services, algorithms, validators | Seconds |
-| Integration | Vitest + Supertest + Testcontainers | API routes + real Postgres/Redis | Minutes |
-| E2E | Playwright | Browser flows (web/Mini App) | Minutes |
+| API | Supertest (Vitest may run the suite) | Bootstrapped Nest app: HTTP routing, guards, auth, validation, contracts and errors | Minutes |
+| DB integration | Testcontainers + PostgreSQL 18; real Prisma Client | Persistence, constraints, relations, transactions and repositories | Minutes |
+| E2E | Playwright | Browser flows across Web and API: store, dealer and admin | Minutes |
 
-`[PROPOSED]` Vitest is the recommended runner (Jest is an acceptable TZ alternative `[FROM_TZ §8.3]`).
+**Status:** Technical Lead selected Vitest, Supertest, Testcontainers + PostgreSQL 18 and Playwright; ADR/project-owner
+closure remains pending. These roles are separate even if Vitest is the common runner for Node-based suites. Redis
+containers are not required while Redis is deferred. No full dependency compatibility is claimed before a package
+manifest and lockfile exist.
 
 ## 2. What must be unit-tested
 
@@ -52,7 +57,11 @@ Six MVP success steps `[FROM_TZ §22]`:
 5. Store contacts a dealer.
 6. Dealer sees views and contact statistics.
 
-Plus: Mini App launch with mocked `initData` `[PROPOSED]`.
+Mini App launch with `initData` is optional/deferred and is not a mandatory MVP E2E path. If separately approved,
+add its security and browser/runtime checks then.
+
+Prisma issue #31144 transaction regression tests are a separate production safety gate. Their execution and outcome
+must be recorded independently; this general testing strategy does not claim they have passed.
 
 ## 5. Test data
 

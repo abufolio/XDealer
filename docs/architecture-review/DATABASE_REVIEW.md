@@ -92,7 +92,7 @@ MVP scale.
 | `dealer_offers` | Uniqueness, column identity, lifecycle duplication, duplicated `units_per_box`, no `pack_quantity`, no region invariant, no idempotency key for imports. | AR-01/02/04/11 | CRITICAL |
 | `offer_regions` | Correct shape; unique with NULL `district_id` duplicated-row problem; no subset rule vs service regions. | AR-09 | HIGH |
 | `offer_price_history` | Append-only, correct. `old_price` nullable for first row is right. Missing `reason`/`source_ref` (import job id) for traceability of bulk changes. | AR-13 | MEDIUM |
-| `promotions` | `dealer_id` ambiguity; no `offer_id`; duplicates `old_price`/`new_price` that can drift from the offer; `region_id` single while offers are multi-region. | AR-18 | MEDIUM |
+| `promotions` | Historical AR-18 finding: `offer_id` link, price revalidation and region cardinality were proposed, not accepted. Current offer-level/product-level alternatives and unresolved owner decisions are in `DATA_DICTIONARY.md`; no target or invalidation rule is selected. | AR-18 | MEDIUM |
 | `favorites` | Polymorphic target accepted. `(user_id,target_type,target_id)` unique correct. | — | — |
 | `recently_viewed` | No unique on `(user_id, product_id)`; "last N" undefined (N=20 proposed). | AR-23 | LOW |
 | `contact_events` | `dealer_id` ambiguity; `is_repeat` is derived and stored — fine, but no index on the repeat-window query. No retention policy. | AR-02/16 | MEDIUM |
@@ -130,6 +130,9 @@ Rules adopted for this review:
 - No table is hard-deleted if it is referenced by `offer_price_history` or `audit_logs`.
 
 ## 4. Unique constraints
+
+The DDL examples and index recommendations in this section are **specified, not implemented**. Prisma 7 representation
+and migration behavior are unverified.
 
 ### 4.1 Offers (the central fix, AR-01)
 
@@ -173,25 +176,34 @@ CREATE UNIQUE INDEX subscriptions_one_live_per_company_uq
 
 ### 4.3 Other uniqueness
 
+**Status correction:** the recommendations in this review and in [DATABASE_RULES §13.1](../database/DATABASE_RULES.md)
+are specifications only. No nullable-scope or partial unique index is claimed implemented. PostgreSQL ordinary UNIQUE
+allows multiple rows with NULL in a key. `import_job_errors.column_name` remains unresolved pending owner choice.
+
 | Constraint | Table | Note |
 |---|---|---|
+| `(telegram_id)` | `users` | Ordinary UNIQUE; many NULLs valid; specified, not implemented (see `DATABASE_RULES` §13.1) |
+| `(stir)` | `companies` | Ordinary UNIQUE; many NULLs valid where business permits; specified, not implemented (see `DATABASE_RULES` §13.1) |
 | `(company_id, user_id)` | `company_members` | Existing, correct |
 | `(user_id, role_id)` | `user_roles` | Existing, correct |
-| `(user_id, permission_id, COALESCE(company_id,'…'))` | `user_permissions` | New; use a partial unique pair of indexes for the nullable company scope |
+| Nullable company scope | `user_permissions` | Specified, not implemented: `(user_id, permission_id) WHERE company_id IS NULL`; `(user_id, permission_id, company_id) WHERE company_id IS NOT NULL` |
+| Nullable branch scope | `dealer_offers` | Specified, not implemented: `(company_id, product_id) WHERE branch_id IS NULL AND status <> 'archived'`; `(branch_id, product_id) WHERE branch_id IS NOT NULL AND status <> 'archived'` |
 | `barcode` | `product_barcodes` | Existing, correct |
 | `(product_id, locale)` | `product_translations` | Existing, correct |
-| `(offer_id, region_id, COALESCE(district_id, …))` | `offer_regions` | Existing unique is insufficient with NULL district — use two partial indexes |
-| `(company_id, region_id, COALESCE(district_id,…))` | `dealer_service_regions` | Same fix |
-| `token_hash` | `refresh_tokens` | Add unique |
-| `(provider, external_id)` | `subscription_payments` | Add unique (NULL allowed for manual) |
-| `(user_id, product_id)` | `recently_viewed` | Add; upsert on view |
-| `(job_id, row_number)` | `import_job_errors` | Add |
+| Nullable district scope | `offer_regions` | Specified, not implemented: `(offer_id, region_id) WHERE district_id IS NULL`; `(offer_id, region_id, district_id) WHERE district_id IS NOT NULL` |
+| Nullable district scope | `dealer_service_regions` | Specified, not implemented: `(company_id, region_id) WHERE district_id IS NULL`; `(company_id, region_id, district_id) WHERE district_id IS NOT NULL` |
+| `token_hash` | `refresh_tokens` | Unique constraint specified, not implemented |
+| `(provider, external_id)` | `subscription_payments` | Partial unique where external_id IS NOT NULL; specified, not implemented (see `DATABASE_RULES` §13.1) |
+| Nullable locale scope | `product_search_terms` | Specified, not implemented: `(product_id, term_normalized) WHERE locale IS NULL`; `(product_id, term_normalized, locale) WHERE locale IS NOT NULL` |
+| Nullable locale scope | `search_synonyms` | Specified, not implemented: `(term_from) WHERE locale IS NULL`; `(term_from, locale) WHERE locale IS NOT NULL` |
+| `(user_id, product_id)` | `recently_viewed` | Unique constraint specified, not implemented; upsert on view |
+| `(job_id, row_number, column_name)` | `import_job_errors` | Nullable `column_name` multiplicity is unresolved; owner decision required (see `DATABASE_RULES` §13.1) |
 
 ## 5. Check constraints
 
 | Constraint | Table | Rationale |
 |---|---|---|
-| `price > 0` | `dealer_offers`, `promotions.new_price` | Existing |
+| `price > 0` | `dealer_offers`; promotion price positivity only where a selected promotion type carries a price | Promotion type/`new_product` price requirement unresolved; no unconditional `promotions.new_price` constraint selected |
 | `min_order_qty > 0` | `dealer_offers` | Existing |
 | `pack_quantity > 0 OR pack_quantity IS NULL` | `dealer_offers` | AR-04 |
 | `selling_unit = 'box' → pack_quantity IS NOT NULL` | `dealer_offers` | A box without content cannot be normalized |
@@ -288,7 +300,7 @@ branches) as `[PROPOSED]`; it is not required by the TZ and must not be added wi
 |---|---|
 | Storage | `DECIMAL(14,2)` for money `[FROM_TZ §7.2]`; never `FLOAT`/`DOUBLE` |
 | Quantity | `NUMERIC(12,3)` (3 decimals: grams, milliliters, 0.001 units) |
-| Derived unit price | Computed, never stored: `ROUND(price / (pack_quantity * factor), 6)` as `NUMERIC(20,6)` |
+| Derived unit price | Proposed D-03 contract in [DATABASE_RULES §2](../database/DATABASE_RULES.md): divide price by sold quantity converted to product comparison units; `pack_quantity` is total base units per box. `NUMERIC(20,6)` is conceptual result precision, not a numeric-bound decision. |
 | Ordering | Compare at 6 decimals; ties broken by `last_price_updated_at DESC`, then `company_id` for determinism |
 | Display | Round half-up to 2 decimals at serialization only |
 | API transport | Decimal as a JSON **string**, never a JSON number (`"12000.00"`) |
@@ -363,14 +375,15 @@ Redaction list for `before`/`after`: password hashes, OTP codes, tokens, `initDa
 | Operation | Transaction requirement |
 |---|---|
 | Offer create/update | Offer + `offer_price_history` + region rows + freshness in one transaction |
-| Product merge | Re-point offers, history, barcodes, images, translations; archive source; all-or-nothing; advisory lock on the barcode set |
+| Product merge | Lock products and dependent offers in deterministic order; re-point dependent catalog rows, promotions and offers; archive source; all-or-nothing. See proposed row-lock protocol in `DATABASE_RULES` §13; no advisory lock is claimed implemented. |
 | Import confirm | Create N offers + N history rows + counters in one transaction, or fail entirely |
 | Payment confirm | Payment `paid` + subscription activation + period + audit in one transaction |
 | Plan change | Subscription update + audit + notification event in one transaction (notification sent async) |
 | Company suspension | Company status + audit; offers hidden by predicate, not by mass update |
 
-Isolation: `READ COMMITTED` default. `SERIALIZABLE` (or advisory locks) for merges and for plan-limit enforcement
-where a count-then-insert race is possible.
+Isolation and concurrency protocol: see [DATABASE_RULES §13](../database/DATABASE_RULES.md). This review's earlier
+general suggestion to use SERIALIZABLE/advisory locks is superseded by explicit READ COMMITTED row-lock and unique-key
+protocol proposals; no runtime implementation is claimed.
 
 ## 13. Verdict
 

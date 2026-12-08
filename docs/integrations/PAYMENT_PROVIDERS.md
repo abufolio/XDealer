@@ -47,8 +47,8 @@ sequenceDiagram
 
     D->>P: pay
     P->>API: webhook (signed)
-    API->>API: verify signature + idempotency
-    API->>DB: payment(paid) + activate plan
+    API->>API: verify signature + resolve provider event identity
+    API->>DB: transactionally deduplicate event, update payment + activate plan
     API-->>P: 200
 ```
 
@@ -68,7 +68,11 @@ The schema does not change to add a provider; only a webhook handler and credent
 ## 5. Webhook rules
 
 - Verify provider signature (per provider docs).
-- Idempotent by `external_id`.
+- `external_id` identifies a provider transaction and is unique per provider; it does not necessarily identify each
+  webhook event. Event-level deduplication requires a stable provider event id, payload fingerprint and a persisted
+  receipt keyed by `(provider, event_id)` in the same transaction as payment/subscription changes. The event-id
+  availability and receipt schema are unresolved and not implemented; until resolved, do not claim reliable webhook
+  idempotency.
 - Return the provider-required response format.
 - Never activate a plan on an unverified webhook.
 - Log the event, not the secret.

@@ -7,10 +7,9 @@
 
 ## Context
 
-XDealer's MVP must be delivered in 12–16 weeks by a small team `[FROM_TZ §19]`. It has 25+ functional areas
-(auth, catalog, offers, pricing, promotions, imports, billing, ads, complaints, analytics, admin, Telegram) and
-a hard requirement that the web app and Telegram Mini App share one backend and one business logic
-`[FROM_TASK_BRIEF]`.
+XDealer's MVP is estimated at 12–16 weeks for a small team `[FROM_TZ §19]` and covers multiple functional areas.
+The TZ requires Store, Dealer and Admin web experiences backed by one REST API; Telegram Mini App is optional and
+not an MVP requirement.
 
 The TZ requires clear separation of concerns, and warns against over-complicating the MVP `[FROM_TZ §15]`.
 
@@ -28,12 +27,13 @@ system complexity the MVP does not need?
 
 ## Decision
 
-Build a **modular monolith**:
+Recommend a **modular monolith** for the initial implementation (subject to project-owner approval):
 
 - One NestJS application and one PostgreSQL database.
 - Modules own their tables; cross-module calls go through services or domain events.
 - No circular dependencies.
-- Background work runs in workers within the same codebase (BullMQ).
+- Background work may run in a worker within the same codebase; the queue/storage technology is undecided and
+  Redis/BullMQ is deferred until justified by workload.
 - Extraction to services is allowed later only with measured justification.
 
 ## Rationale
@@ -43,7 +43,8 @@ Build a **modular monolith**:
 - One database keeps transactional integrity for critical flows (offer + price history + freshness; product merge;
   import confirmation).
 - One deployment matches the 12–16 week timeline and small team.
-- It directly satisfies "one backend for web and Mini App".
+- It keeps one API and business-rule implementation for the required Web clients; it does not make Mini App MVP
+  scope mandatory.
 
 ## Consequences
 

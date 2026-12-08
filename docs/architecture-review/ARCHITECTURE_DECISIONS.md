@@ -171,11 +171,11 @@ same number of items?
 1. **Keep `units_per_box` only.** Cannot express a box of 12 × 1.5 L bottles, which is the dominant beverage case.
 2. **Store a normalized price on the offer.** Fast, but the normalized value becomes a second source of truth that
    goes stale when the product's packaging changes.
-3. **Dimension + base unit + product base quantity + offer pack quantity, normalize at read time (chosen).**
+3. **Dimension + base unit + product base quantity + offer pack quantity, normalize at read time (proposed recommendation).**
 
 ### Decision
 
-Option 3.
+Proposed recommendation: Option 3. **D-03 remains Proposed; owner approval is pending.**
 
 ```
 dimension: count | mass | volume
@@ -183,7 +183,11 @@ base unit: piece | gram | milliliter
 product:   dimension, base_unit, base_quantity   (1500 ml, 500 g, 1 piece)
 offer:     selling_unit ∈ {piece, gram, kilogram, milliliter, liter, box},
            pack_quantity = base units per selling unit (required iff selling_unit = 'box')
-normalized = ROUND(price / (pack_quantity * factor_to_base(selling_unit)), 6)
+q_base = pack_quantity                         when selling_unit = box
+       = product.base_quantity                 when selling_unit = piece
+       = 1                                     when selling_unit = gram or milliliter
+       = 1000                                  when selling_unit = kilogram or liter
+normalized_price = ROUND_HALF_UP(price / quantity_in_comparison_units(q_base, dimension), 6)
 comparison = within one product only; display per piece / per kg / per L
 ```
 
@@ -192,6 +196,12 @@ comparison = within one product only; display per piece / per kg / per L
   cannot arise in code.
 - Normalized price is computed, never stored. Quantities are `NUMERIC(12,3)`, money `DECIMAL(14,2)`, derived values
   `NUMERIC(20,6)`.
+- Round the positive normalized result half-up to six decimal places, consistent with the money-rounding policy in
+  `DATABASE_RULES` §1. All arithmetic remains exact decimal arithmetic.
+- For count, comparison units are pieces; for mass, convert grams to kilograms; for volume, convert milliliters to
+  liters. `pack_quantity` is already the total base quantity in the box and is not multiplied by product quantity.
+- Reject dimension/selling-unit combinations that cannot be converted without changing dimension. This is a proposed
+  normalization contract pending owner approval; it does not define `min_order_unit` semantics or integer multiples.
 
 ### Consequences
 

@@ -4,6 +4,10 @@ These endpoints serve the store experience. They are public; unverified dealer d
 
 ## 1. Products
 
+Offer normalized prices use the proposed D-03 comparison contract: count → UZS/piece, mass → UZS/kg, volume → UZS/L;
+normalized values are decimal strings with six fractional places, computed from exact decimal quantities. D-03 remains
+Proposed and this is not an implemented/runtime-verified behavior.
+
 ### `GET /products`
 - Purpose: paginated catalog.
 - Query: `page`, `limit`, `categoryId`, `brandId`, `q`, `sort`.
@@ -76,7 +80,8 @@ These endpoints serve the store experience. They are public; unverified dealer d
     **eligible** offer is shown for that region, with a scope-limited company-wide fallback (D-11). `scope` and
     `branchId` identify which offer produced the price.
   - A product never returns offers of more than one dimension — `comparisonBasis` is constant in a response.
-  - `lowestPrice` on list/detail endpoints always includes `basis`.
+  - `lowestPrice` on list/detail endpoints always includes `basis`; its display amount is rounded half-up to 2 decimals.
+    `normalizedPrice` on offer records is the comparison value rounded half-up to 6 decimals.
 
 ### `GET /products/:id/price-history`
 - Purpose: price dynamics (dealer-scoped for dealer cabinets; aggregate for admin).
@@ -139,6 +144,8 @@ These endpoints serve the store experience. They are public; unverified dealer d
 ### `GET /promotions`
 - Query: `regionId`, `categoryId`, `page`, `limit`.
 - Response: active/scheduled promotions with product and dealer; expired excluded.
+- Target association, region applicability and `new_product` representation remain provisional pending owner decisions;
+  this response description does not select product-level or offer-level targeting.
 
 ## 7. Geography
 

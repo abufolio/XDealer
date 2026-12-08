@@ -60,8 +60,9 @@ git fetch --tags && git checkout vX.Y.Z
 docker compose -f docker-compose.prod.yml build
 # 3. Backup DB before migrations
 ./scripts/backup.sh
-# 4. Migrate
-docker compose -f docker-compose.prod.yml run --rm api npx prisma migrate deploy
+# 4. Migrate with the locally installed, pinned Prisma 7 CLI.
+# Exact package-manager/workspace invocation is pending; do not use unqualified npx.
+docker compose -f docker-compose.prod.yml run --rm api prisma migrate deploy
 # 5. Start
 docker compose -f docker-compose.prod.yml up -d
 # 6. Health check

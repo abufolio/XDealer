@@ -3,7 +3,8 @@
 Each `FR-xxx` is a testable behavior. Traceability to [BUSINESS_REQUIREMENTS.md](BUSINESS_REQUIREMENTS.md)
 and, where relevant, to modules in [backend/MODULES.md](../backend/MODULES.md).
 
-Priority: **M** = MVP mandatory `[FROM_TZ §15]`, **P2** = phase 2 `[FROM_TZ §15]`, **X** = excluded from MVP.
+Priority: **M** = MVP mandatory `[FROM_TZ §15]`, **P2** = beyond MVP/deferred (not a delivery commitment without
+scope approval), **X** = excluded from MVP.
 
 ## 1. Authentication and registration
 
@@ -17,7 +18,7 @@ Priority: **M** = MVP mandatory `[FROM_TZ §15]`, **P2** = phase 2 `[FROM_TZ §1
 | FR-006 | Guest can browse the catalog; favorites and personal statistics require login. | M | BR-008 |
 | FR-007 | A user can belong to multiple companies; permissions are evaluated per company. | M | BR-009 |
 | FR-008 | Admin cabinet supports 2FA where available. | P2 | BR-044 |
-| FR-009 | Telegram login via initData verification, linking to an existing phone account. | M | BR-049 |
+| FR-009 | Optional Mini App login via initData verification, linking to an existing phone account, if separately approved. | P2 | BR-049 |
 
 ## 2. Company, store, dealer profiles
 
@@ -169,8 +170,8 @@ Priority: **M** = MVP mandatory `[FROM_TZ §15]`, **P2** = phase 2 `[FROM_TZ §1
 | ID | Requirement | Priority | BR |
 |---|---|---|---|
 | FR-095 | Telegram bot sends notifications and deep links. | M | BR-049 |
-| FR-096 | Mini App launches the store experience inside Telegram with verified initData. | M | BR-049 |
-| FR-097 | Mini App identity is never trusted from the frontend alone. | M | BR-044 |
+| FR-096 | Optional Mini App, if approved later, launches the store experience inside Telegram with verified initData. | P2 | BR-049 |
+| FR-097 | If the optional Mini App is implemented, identity is never trusted from the frontend alone. | P2 | BR-044 |
 | FR-098 | Advanced dealer management through the bot. | P2 | BR-049 |
 
 ## 15. Maps and regions
@@ -184,6 +185,7 @@ Priority: **M** = MVP mandatory `[FROM_TZ §15]`, **P2** = phase 2 `[FROM_TZ §1
 ## Requirement counts
 
 - MVP (M): 91 functional requirements.
-- Phase 2 (P2): 7.
-- Excluded (X): 3.
-- Note: several P2 requirements (FR-008, FR-027/028 are M) are documented so the schema and API do not need rework later.
+- P2 (beyond MVP/deferred): 8, including optional/deferred Mini App requirements FR-009, FR-096 and FR-097.
+- Excluded (X): 2.
+- Total: 101 functional requirements.
+- Note: P2 requirements are retained for planning; FR-027 and FR-028 remain MVP-mandatory (M).

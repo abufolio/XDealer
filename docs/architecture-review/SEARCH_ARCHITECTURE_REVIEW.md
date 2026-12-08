@@ -112,6 +112,10 @@ name and vice versa. This is why both forms are stored rather than only the tran
 
 ### 3.3 Data model additions
 
+Nullable `locale` uniqueness in the two tables below is specified, not implemented: ordinary UNIQUE permits multiple
+NULL scopes in PostgreSQL. The intended separate partial indexes for NULL and non-NULL locales are listed in
+[DATABASE_RULES §13.1](../database/DATABASE_RULES.md). Prisma 7 representation and migration replay remain unverified.
+
 ```sql
 -- Per-product searchable document (maintained on write, not a generated column:
 -- it aggregates translations, brand and aliases)
@@ -127,8 +131,8 @@ create table product_search_terms (
   locale       varchar(8) null,        -- uz-Latn | ru | null = any
   weight       smallint not null default 10,  -- 100 exact brand, 50 alias, 10 derived
   source       enum('moderator','dealer','system') not null default 'system',
-  created_at   timestamptz not null,
-  unique (product_id, term_normalized, locale)
+  created_at   timestamptz not null
+  -- Logical unique scope; nullable locale requires the two partial indexes specified in DATABASE_RULES §13.1.
 );
 
 create table search_synonyms (             -- global query rewriting
@@ -136,8 +140,8 @@ create table search_synonyms (             -- global query rewriting
   term_from  text not null,                -- normalized
   term_to    text not null,                -- normalized
   locale     varchar(8) null,
-  is_active  boolean not null default true,
-  unique (term_from, locale)
+  is_active  boolean not null default true
+  -- Logical unique scope; nullable locale requires the two partial indexes specified in DATABASE_RULES §13.1.
 );
 ```
 

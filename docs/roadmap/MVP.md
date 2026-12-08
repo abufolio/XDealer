@@ -51,7 +51,8 @@ their offers receive `[FROM_TZ §22]`.
 ### Channels
 - [ ] Responsive web (store/dealer/admin).
 - [ ] Telegram bot notifications.
-- [ ] Telegram Mini App reusing the web store.
+- Telegram Mini App is optional/deferred and is not an MVP release requirement. Telegram contact and bot
+  notifications required by the TZ remain in scope.
 
 ## 3. Explicitly not in the MVP
 
@@ -60,6 +61,7 @@ their offers receive `[FROM_TZ §22]`.
 - Dealer-to-dealer trading.
 - Android/iOS apps.
 - Automatic payment providers.
+- Telegram Mini App (deferred/optional extension; not required for MVP).
 - AI product matching.
 
 ## 4. MVP exit criteria

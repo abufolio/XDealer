@@ -7,8 +7,9 @@
 
 XDealer connects **retail stores** with **FMCG dealers/distributors** in one canonical product catalog.
 A store searches a product, sees which dealers sell it, compares their offers, filters by its own region,
-and contacts the dealer by phone or Telegram. Orders, payments, delivery, warehouse management and
-dealer-to-dealer trading are **out of scope for the MVP** (TZ §15).
+and contacts the dealer by phone or Telegram. Goods orders/payments, delivery, warehouse management and
+dealer-to-dealer trading are **out of scope for the MVP** (TZ §15); dealer subscriptions and manual payment
+confirmation remain in MVP scope.
 
 The three mechanisms that define the product (TZ §21, §22):
 
@@ -29,9 +30,9 @@ The three mechanisms that define the product (TZ §21, §22):
 | Scope | [requirements/MVP_SCOPE.md](requirements/MVP_SCOPE.md) | In / out / later |
 | Acceptance | [requirements/ACCEPTANCE_CRITERIA.md](requirements/ACCEPTANCE_CRITERIA.md) | 15 test scenarios |
 | System | [architecture/SYSTEM_ARCHITECTURE.md](architecture/SYSTEM_ARCHITECTURE.md) | End-to-end architecture |
-| Backend | [architecture/BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) | NestJS modular monolith |
+| Backend | [architecture/BACKEND_ARCHITECTURE.md](architecture/BACKEND_ARCHITECTURE.md) | NestJS 12; modular monolith is recommended |
 | Frontend | [architecture/FRONTEND_ARCHITECTURE.md](architecture/FRONTEND_ARCHITECTURE.md) | Next.js applications |
-| Telegram | [architecture/TELEGRAM_ARCHITECTURE.md](architecture/TELEGRAM_ARCHITECTURE.md) | Bot + Mini App |
+| Telegram | [architecture/TELEGRAM_ARCHITECTURE.md](architecture/TELEGRAM_ARCHITECTURE.md) | MVP bot notifications and dealer contact; Mini App optional/deferred |
 | Data flow | [architecture/DATA_FLOW.md](architecture/DATA_FLOW.md) | Key flows |
 | Security | [architecture/SECURITY_ARCHITECTURE.md](architecture/SECURITY_ARCHITECTURE.md) | AuthN/AuthZ, threats |
 | Database | [database/DATABASE_DESIGN.md](database/DATABASE_DESIGN.md) | Schema and rules |
@@ -52,8 +53,9 @@ The three mechanisms that define the product (TZ §21, §22):
 
 - Primary source: [`XDealer_Texnik_Topshiriq_TZ.pdf`](XDealer_Texnik_Topshiriq_TZ.pdf) — 23 pages, read in full.
 - The PDF governs **business requirements**. Technical architecture may extend it, but must never silently change it.
-- The task-owner brief that commissioned this documentation adds the **Telegram Mini App as an MVP requirement**.
-  This is labeled `[FROM_TASK_BRIEF]` and flagged as an extension of the TZ in [ADR-004](decisions/ADR-004-TELEGRAM-MINI-APP.md).
+- Telegram Mini App is **not mandatory for MVP** under the current project-owner scope direction. It remains a
+  proposed/deferred extension in [ADR-004](decisions/ADR-004-TELEGRAM-MINI-APP.md). TZ-required Telegram dealer
+  contact and notifications remain in scope.
 
 ## Requirement labels
 
@@ -62,7 +64,7 @@ Every non-obvious statement in this documentation carries one of these labels.
 | Label | Meaning |
 |---|---|
 | `[FROM_TZ]` | Explicitly stated in the technical specification PDF. |
-| `[FROM_TASK_BRIEF]` | Required by the task-owner brief; extends the PDF (documented as a deliberate extension). |
+| `[FROM_TASK_BRIEF]` | Originated in a task brief; does not override later explicit project-owner scope decisions or the PDF. |
 | `[ARCHITECTURE_DECISION]` | Technical decision made here to satisfy the requirements. |
 | `[PROPOSED]` | Proposal awaiting project-owner approval. |
 | `[ASSUMPTION]` | Filled in because the TZ lacks detail. Must be confirmed. |

@@ -25,18 +25,23 @@ admin/moderator (governance).
 
 Store/dealer registration, dealer verification, canonical catalog, search + filters, dealer offers/prices,
 phone/Telegram contact, Excel import, promotions, region filter, dealer cabinet, admin panel, contact statistics,
-price freshness, responsive web, Telegram Mini App `[FROM_TASK_BRIEF]`.
+price freshness, responsive web. Telegram Mini App is optional/deferred, not an MVP requirement.
 
 ## 5. Excluded from MVP `[FROM_TZ §15]`
 
 In-platform ordering, in-platform payment for goods, delivery management, automatic warehouse stock,
 credit/nasiya, dealer-to-dealer trading, complex logistics, Android/iOS apps (phase 2).
 
-## 6. Technology stack `[FROM_TZ §8.3 + PROPOSED]`
+## 6. Technology stack and decision status
 
-Next.js + TypeScript + Tailwind + shadcn/ui; NestJS REST; PostgreSQL; Prisma; Redis + BullMQ; S3-compatible
-storage; Docker + Nginx + Ubuntu; GitHub Actions; Sentry; grammY; Vitest + Supertest + Playwright.
-See [ADR-001](decisions/ADR-001-TECHNOLOGY-STACK.md).
+**Owner-approved:** ORM Prisma; Prisma ORM 7.x Stable; Node.js 24 LTS.
+
+**Technical Lead selected; ADR closure pending:** NestJS 12; PostgreSQL 18; pnpm 12 and pnpm Workspace;
+Vitest; Supertest; Testcontainers with PostgreSQL 18; Playwright; Prisma Migrate with reviewed custom SQL.
+Redis/BullMQ is deferred until justified by workload. These selections are not owner approvals.
+
+Other technologies in [ADR-001](decisions/ADR-001-TECHNOLOGY-STACK.md) retain their documented status. Overall ADR-001
+status is **Proposed — awaiting resolution of remaining decisions**.
 
 ## 7. Architecture principles
 
@@ -83,12 +88,14 @@ See [MODULES](backend/MODULES.md).
 
 ## 12. Frontend application map
 
-One Next.js app: public store `/`, store account `/account`, dealer `/dealer`, admin `/admin`; Mini App reuses
-the store experience. See [ROUTING](frontend/ROUTING.md), [SCREEN_INVENTORY](ui-ux/SCREEN_INVENTORY.md).
+One Next.js app at `apps/web`: public store `/`, store account `/account`, dealer `/dealer`, admin `/admin`.
+Admin is not a separate MVP Web app. Mini App is optional/deferred; if approved later it may reuse the store UI.
+See [ROUTING](frontend/ROUTING.md), [SCREEN_INVENTORY](ui-ux/SCREEN_INVENTORY.md).
 
 ## 13. Telegram integration
 
-Bot notifications + Mini App; backend verifies `initData`; same backend and business logic; no separate frontend.
+Dealer contact and TZ-required notifications remain in scope. Mini App and its `initData` authentication are
+optional/deferred, not mandatory MVP capabilities; apply server verification if the extension is approved later.
 See [TELEGRAM_ARCHITECTURE](architecture/TELEGRAM_ARCHITECTURE.md), [ADR-004](decisions/ADR-004-TELEGRAM-MINI-APP.md).
 
 ## 14. API conventions
@@ -114,8 +121,10 @@ secrets in env, HTTPS, CSRF/CORS rules. See [SECURITY_ARCHITECTURE](architecture
 
 ## 17. Testing requirements
 
-Unit (Vitest), integration (Supertest + test DB), E2E (Playwright), security IDOR suite, 15 acceptance scenarios.
-See [TESTING_STRATEGY](testing/TESTING_STRATEGY.md), [TEST_CASES](testing/TEST_CASES.md),
+Unit (Vitest), API (Supertest), database integration (Testcontainers + PostgreSQL 18), and browser E2E (Playwright)
+are selected tools; ADR closure remains pending. Prisma issue #31144 remains a separate production safety gate.
+Security IDOR suite and 15 acceptance scenarios remain required. See
+[TESTING_STRATEGY](testing/TESTING_STRATEGY.md), [TEST_CASES](testing/TEST_CASES.md),
 [QUALITY_GATES](testing/QUALITY_GATES.md).
 
 ## 18. Deployment overview
@@ -127,10 +136,10 @@ metrics. See [DEPLOYMENT](infrastructure/DEPLOYMENT.md), [BACKUP_AND_RECOVERY](i
 
 | ADR | Decision | Status |
 |---|---|---|
-| [ADR-001](decisions/ADR-001-TECHNOLOGY-STACK.md) | Stack | Proposed |
+| [ADR-001](decisions/ADR-001-TECHNOLOGY-STACK.md) | Stack (three owner-approved decisions; Technical Lead selections recorded, ADR closure pending) | Proposed |
 | [ADR-002](decisions/ADR-002-MODULAR-MONOLITH.md) | Modular monolith | Proposed |
 | [ADR-003](decisions/ADR-003-DATABASE-DESIGN.md) | Product vs. offer model | Proposed |
-| [ADR-004](decisions/ADR-004-TELEGRAM-MINI-APP.md) | Mini App reuse | Proposed |
+| [ADR-004](decisions/ADR-004-TELEGRAM-MINI-APP.md) | Optional/deferred Mini App extension | Proposed |
 | [ADR-005](decisions/ADR-005-SEARCH-STRATEGY.md) | PostgreSQL search | Proposed |
 
 Architecture review (2026-12-04): [REVIEW_REPORT](architecture-review/REVIEW_REPORT.md),
@@ -140,7 +149,7 @@ Architecture review (2026-12-04): [REVIEW_REPORT](architecture-review/REVIEW_REP
 ## 20. Unresolved questions
 
 - Which SMS provider? Which map provider (2GIS/Yandex/Google)?
-- Can Telegram `requestContact` replace SMS OTP?
+- If the optional Mini App is pursued, can Telegram `requestContact` replace SMS OTP?
 - Legal: exact personal-data and advertising obligations, retention periods.
 - Should moderators be allowed to own dealer companies?
 - Currency: multi-currency policy.
@@ -154,11 +163,12 @@ D-11 eligible-branch precedence with a scope-limited company-wide fallback.
 ## 21. Current development status
 
 - Documentation: baseline plus architecture review (73 documents; 65 before the review).
-- Review verdict: conditionally ready for schema implementation; Q-01, Q-02 and Q-03 are owner decisions still open,
-  each with a documented recommendation (D-09…D-11) that is not yet approved.
+- Technology selections are documented; only Prisma, Prisma 7.x Stable and Node.js 24 LTS are owner-approved.
+  Technical Lead selections await ADR closure. Review verdict remains conditional for schema implementation;
+  Q-01, Q-02 and Q-03 remain owner decisions with unapproved recommendations (D-09…D-11).
 - Schema: designed, not implemented.
 - Code: none.
-- Next step: resolve P0 owner decisions (RM-14…RM-16), then implement the stage 1 schema.
+- Next step: resolve remaining product/database owner decisions (RM-14…RM-16), then follow the readiness gate.
 
 ## 22. Rules for AI agents
 

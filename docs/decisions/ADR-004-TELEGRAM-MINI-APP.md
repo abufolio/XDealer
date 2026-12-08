@@ -1,4 +1,4 @@
-# ADR-004 — Telegram Mini App as an MVP Channel
+# ADR-004 — Telegram Mini App (Optional Extension)
 
 - **Status:** Proposed (awaiting project-owner approval)
 - **Date:** 2026-12-03
@@ -10,38 +10,37 @@
 The TZ includes Telegram in notifications `[FROM_TZ §2.1]`, a Telegram contact button `[FROM_TZ §4.7]`, and
 defers "dealer management via Telegram bot" to phase 2 `[FROM_TZ §15]`. It does not mention a Mini App.
 
-The task-owner brief that commissioned this documentation states that the Telegram Mini App **must be treated as
-an MVP requirement**, and that the web app and Mini App must use the same backend and business logic, with no two
-independent implementations.
-
-This is therefore an **extension** of the TZ, not a silent change.
+The current project-owner scope direction is that the Mini App is **not mandatory for MVP**. It remains an optional,
+deferred extension; this ADR does not authorize its implementation or change MVP scope. Telegram dealer contact
+and notifications remain required where specified by the TZ.
 
 ## Problem
 
-Should XDealer ship a Telegram Mini App in the MVP, and if so, how can it avoid duplicating the web application?
+If the project later approves a Telegram Mini App, how should it reuse the existing Web application safely?
 
 ## Considered alternatives
 
-1. **Reuse the Next.js web app inside Telegram, verify `initData` on the backend (chosen).**
+1. Reuse the Next.js web app inside Telegram and verify `initData` on the backend.
 2. Build a separate Mini App frontend (React SPA) with its own logic.
 3. Skip the Mini App in the MVP; bot notifications only.
 4. Native bot UI only (no web view).
 
-## Decision
+## Proposed direction (deferred; not accepted)
 
 1. The Mini App **reuses the Next.js store experience**; no separate frontend implementation.
 2. The backend verifies Telegram `initData` (HMAC-SHA256 with the bot token, freshness window) and issues the same
    session as web login.
-3. The bot handles notifications and deep links in the MVP.
+3. TZ-required Telegram notifications/contact remain separate MVP capabilities; Mini App-specific deep links are
+   deferred with the Mini App.
 4. Advanced dealer management through the bot remains **DEFERRED** to phase 2.
 5. Identity is never trusted from the frontend alone.
 
 ## Rationale
 
 - Telegram is a primary communication channel for Uzbek retailers; a Mini App reduces onboarding friction.
-- Reusing the web frontend preserves the "one backend, one business logic" constraint.
+- Reusing the web frontend, if the Mini App is approved, avoids duplicating the Web application.
 - Backend `initData` verification prevents impersonation.
-- The Mini App adds reach without adding a second product surface to maintain.
+- The Mini App may add reach, but is not required to deliver the current MVP scope.
 
 ## Consequences
 
@@ -74,4 +73,4 @@ Should XDealer ship a Telegram Mini App in the MVP, and if so, how can it avoid 
 ## Open questions
 
 - `[OPEN_QUESTION]` Can Telegram's `requestContact` replace SMS OTP for registration?
-- `[OPEN_QUESTION]` Should the Mini App support dealer login in MVP, or store-only?
+- `[OPEN_QUESTION]` If the optional Mini App is later approved, should it support dealer login or store-only?

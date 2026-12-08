@@ -121,7 +121,7 @@ The platform records the press; it does not confirm a real sale.
 flowchart TD
     D["Dealer updates price"] --> API["PATCH /dealer/offers/:id"]
     API --> TX["Transaction"]
-    TX --> H["append offer_price_history"]
+    TX --> P["PricingModule.recordChange (owns and appends offer_price_history)"]
     TX --> O["update dealer_offers price + last_price_updated_at"]
     TX --> F["recompute freshness = fresh"]
     API --> N["notify (optional)"]

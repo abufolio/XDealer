@@ -29,7 +29,7 @@ PostgreSQL `[FROM_TZ §2.1, §8.3]`. This document defines the intended schema, 
 Identity:      users, roles, permissions, role_permissions, user_roles, user_permissions,
                refresh_tokens, otp_codes, user_sessions
 Tenancy:       companies, company_members, company_branches, stores, dealers
-Geography:     regions, districts, cities, dealer_service_regions
+Geography:     regions, districts, cities
 Catalog:       categories, category_translations, brands, brand_translations,
                products, product_translations, product_barcodes, product_images,
                product_match_requests
@@ -41,6 +41,9 @@ Billing:       plans, subscriptions, subscription_payments
 Governance:    advertisements, complaints, notifications, audit_logs, system_settings
 Ops:           import_jobs, import_job_errors, export_jobs
 ```
+
+`dealer_service_regions` is a dealer assignment owned by DealersModule; GeographyModule owns only the geographic
+reference rows (`regions`, `districts`, `cities`).
 
 `dealer_staff_invites` (previously listed) was removed: staff invitations are an OTP + `company_members`
 flow, not a separate entity. `cities` is kept as `[DEFERRED]`.
@@ -55,7 +58,7 @@ flow, not a separate entity. `cities` is kept as `[DEFERRED]`.
 | email | varchar(255) NULL | Optional. |
 | password_hash | text NULL | Null when phone-only. |
 | full_name | varchar(150) | |
-| telegram_id | bigint NULL UNIQUE | Linked Telegram account. |
+| telegram_id | bigint NULL | Linked Telegram account; ordinary UNIQUE permits multiple NULLs. Unique rule specified, not implemented; see [RULES §13.1](DATABASE_RULES.md). |
 | preferred_language | varchar(8) | `uz-Latn`, `ru`. |
 | status | enum | `active`, `blocked`, `deleted`. |
 | last_login_at | timestamptz NULL | |
@@ -74,12 +77,14 @@ row — it is the absence of authentication.
 - Company roles are stored on `company_members.role_id` `[ARCHITECTURE_DECISION]`; the TZ table name is preserved but
   its responsibility is split, see [RULES §7](DATABASE_RULES.md).
 - `user_permissions(user_id, permission_id, company_id NULL, granted_by, reason, expires_at, created_at)` — per-user
-  exception, required by `[FROM_TZ §3.1]`. Unique per `(user, permission, company)` via two partial indexes.
+  exception, required by `[FROM_TZ §3.1]`. Exact partial-index keys and predicates are specified, not implemented, in
+  [DATABASE_RULES §13.1](DATABASE_RULES.md).
   Resolution: user grant → role permissions → deny.
 
 ### `otp_codes`, `refresh_tokens`, `user_sessions`
 - `otp_codes(id, phone, code_hash, purpose, attempts, expires_at, consumed_at, created_at)`
-- `refresh_tokens(id, user_id, session_id, token_hash UNIQUE, expires_at, revoked_at, replaced_by, created_at)`
+- `refresh_tokens(id, user_id, session_id, token_hash UNIQUE, expires_at, revoked_at, replaced_by, created_at)` —
+  unique constraint specified, not implemented.
 - `user_sessions(id, user_id, auth_method enum[otp,password,telegram], user_agent, ip_hash, created_at,
   last_seen_at, expires_at, revoked_at)`
 
@@ -92,7 +97,7 @@ session was created. Sessions are revocable and expire independently of access t
 | id | uuid PK | Tenancy root. |
 | type | enum | `store`, `dealer`, `distributor`. |
 | name | varchar(200) | |
-| stir | varchar(20) NULL UNIQUE | Required for dealers `[FROM_TZ §5.1]`. |
+| stir | varchar(20) NULL | Required for dealers `[FROM_TZ §5.1]`; ordinary UNIQUE permits multiple NULLs. Unique rule specified, not implemented; see [RULES §13.1](DATABASE_RULES.md). |
 | legal_address | text NULL | |
 | region_id / district_id | uuid NULL | Activity region. |
 | logo_url | text NULL | |
@@ -114,8 +119,8 @@ Gives per-company permissions `[FROM_TZ §3.1]`.
 ### `company_branches`
 `(id, company_id, name, address, region_id, district_id, is_main, is_active, created_at, updated_at)` — one distributor
 may have several branches `[FROM_TZ §14.4]`.
-Unique `(id, company_id)` is required for the composite FK used by `dealer_offers`; a partial unique index keeps at
-most one `is_main` per company.
+Unique `(id, company_id)` is required for the composite FK used by `dealer_offers`; a partial unique index to keep at
+most one `is_main` per company is specified, not implemented.
 
 ### `regions`, `districts`, `cities`
 - `regions(id, code UNIQUE, name_uz, name_ru, is_active)`
@@ -158,7 +163,8 @@ shared normalization function and is the search index target.
 
 ### `product_barcodes`
 `(id, product_id, barcode varchar(64) UNIQUE, barcode_normalized varchar(64), is_primary)`. Unique barcode is
-mandatory `[FROM_TZ §7.2]`; many barcodes per product are allowed; one primary per product (partial unique index).
+specified by `[FROM_TZ §7.2]`; many barcodes per product are allowed; a partial unique index for one primary per
+product is specified, not implemented.
 
 ### `product_images`
 `(id, product_id, storage_key, url, is_primary, sort_order, width, height, created_at)`.
@@ -180,7 +186,7 @@ Dealer requests a new product; moderator decides `[FROM_TZ §5.3]`. `company_id`
 | currency | char(3) | `UZS`. |
 | selling_unit | enum | piece, gram, kilogram, milliliter, liter, box |
 | pack_quantity | numeric(12,3) NULL | Base units per box; required iff `selling_unit='box'` |
-| min_order_qty | numeric(10,3) | |
+| min_order_qty | numeric(12,3) | Minimum-order unit semantics remain unresolved. |
 | min_order_unit | enum | Same vocabulary as `selling_unit`. |
 | delivery_terms | text NULL | |
 | availability_status | enum | `in_stock`, `out_of_stock`, `on_order`. |
@@ -192,7 +198,7 @@ Dealer requests a new product; moderator decides `[FROM_TZ §5.3]`. `company_id`
 | created_by / updated_by | uuid | |
 | created_at / updated_at | | |
 
-**Uniqueness** (AR-01) — two partial unique indexes:
+**Uniqueness** (AR-01) — two partial unique indexes specified, not implemented:
 
 ```sql
 UNIQUE (company_id, product_id) WHERE branch_id IS NULL     AND status <> 'archived'  -- one company-wide offer
@@ -206,28 +212,34 @@ Normalized price is computed at read time ([RULES §2](DATABASE_RULES.md)), neve
 
 ### `offer_regions`
 `(id, offer_id, region_id, district_id NULL)` — an offer serves one/many regions `[FROM_TZ §5.4]`.
-Unique per scope via two partial indexes (nullable `district_id`). The set must be a subset of
-`dealer_service_regions` ([RULES §10](DATABASE_RULES.md)).
+Unique scope is specified, not implemented: `(offer_id, region_id) WHERE district_id IS NULL` and
+`(offer_id, region_id, district_id) WHERE district_id IS NOT NULL`. The set must be a subset of `dealer_service_regions`
+([RULES §10](DATABASE_RULES.md)).
 
 ### `dealer_service_regions`
-`(id, company_id, region_id, district_id NULL)` — the dealer's service **envelope** `[FROM_TZ §5.7]`. Unique per
-scope via two partial indexes.
+`(id, company_id, region_id, district_id NULL)` — the dealer's service **envelope** `[FROM_TZ §5.7]`. Unique scope is
+specified, not implemented: `(company_id, region_id) WHERE district_id IS NULL` and
+`(company_id, region_id, district_id) WHERE district_id IS NOT NULL`.
 
 ### `offer_price_history`
 `(id, offer_id, old_price, new_price, currency, changed_by, source enum[manual,import,promotion],
 reason enum[price_change,import,merge,expiry], source_ref NULL, changed_at)`.
-Append-only, `ON DELETE RESTRICT` `[FROM_TZ §14.2]`.
+Append-only, `ON DELETE RESTRICT` `[FROM_TZ §14.2]`; PricingModule owns this table and OffersModule calls its append
+operation in the offer transaction.
 
 ### `promotions`
 `(id, company_id, offer_id NULL, product_id NULL, type enum[percent,special,qty_discount,limited,new_product], title,
 description, old_price, new_price, discount_percent, min_quantity, starts_at, ends_at,
 status enum[scheduled,active,expired,cancelled], created_at)`.
-A promotion references the offer it discounts where possible and is re-validated when the offer price changes.
+Target, quantity basis/unit, regional cardinality and behavior on offer-price changes are unresolved owner decisions.
+Model A (offer-level target) is the recommended MVP proposal; Model B (product-level target) remains an alternative;
+see [DATA_DICTIONARY.md promotions](DATA_DICTIONARY.md). No unconditional offer reference or invalidation rule is selected.
 
 ### `favorites` / `recently_viewed`
 - `favorites(id, user_id, target_type enum[product,dealer,offer], target_id, created_at)` unique
   `(user_id,target_type,target_id)`.
-- `recently_viewed(id, user_id, product_id, viewed_at)` unique `(user_id, product_id)`, pruned to 20 per user.
+- `recently_viewed(id, user_id, product_id, viewed_at)` unique `(user_id, product_id)` specified, not implemented;
+  pruned to 20 per user.
 
 ### `contact_events`
 `(id, store_user_id NULL, guest_hash NULL, dealer_company_id, offer_id NULL, product_id NULL,
@@ -252,7 +264,8 @@ index). Lifecycle: [RULES §11](DATABASE_RULES.md).
 ### `subscription_payments`
 `(id, subscription_id, amount decimal(14,2), currency, provider enum[manual,payme,click,uzum],
 status enum[pending,paid,failed,refunded], external_id NULL, confirmed_by NULL, failure_reason NULL, paid_at,
-created_at)` unique `(provider, external_id)` when present.
+created_at)`. `(provider, external_id) WHERE external_id IS NOT NULL` is specified, not implemented, in
+[DATABASE_RULES §13.1](DATABASE_RULES.md).
 
 ### `advertisements`
 `(id, placement enum[home_banner,category,search_sponsored,recommended_dealer,promotion_page], company_id, image_url,
@@ -278,12 +291,13 @@ search limits, plan defaults. Each key has a typed validator.
 
 ### `import_jobs` / `import_job_errors` / `export_jobs`
 - `import_jobs(id, company_id, storage_key, file_checksum, status enum[queued,processing,needs_confirmation,completed,failed], total_rows, valid_rows, error_rows, summary jsonb, created_by, created_at, completed_at)`
-- `import_job_errors(id, job_id, row_number, column_name, message, raw_value)` unique `(job_id,row_number,column_name)`
+- `import_job_errors(id, job_id, row_number, column_name, message, raw_value)` — intended logical key
+  `(job_id,row_number,column_name)`; NULL multiplicity and enforcement strategy unresolved. See [RULES §13.1](DATABASE_RULES.md).
 - `export_jobs(id, requester_id, company_id NULL, type, status, storage_key, created_at, completed_at, expires_at)`
 
 ### `product_search_terms` / `search_synonyms`
-- `product_search_terms(id, product_id, term, term_normalized, locale NULL, weight, source enum[moderator,dealer,system], created_at)` unique `(product_id, term_normalized, locale)`
-- `search_synonyms(id, term_from, term_to, locale NULL, is_active)` unique `(term_from, locale)`
+- `product_search_terms(id, product_id, term, term_normalized, locale NULL, weight, source enum[moderator,dealer,system], created_at)` — nullable uniqueness keys specified, not implemented, in [RULES §13.1](DATABASE_RULES.md)
+- `search_synonyms(id, term_from, term_to, locale NULL, is_active)` — nullable uniqueness keys specified, not implemented, in [RULES §13.1](DATABASE_RULES.md)
 
 Search architecture: [SEARCH_ARCHITECTURE_REVIEW](../architecture-review/SEARCH_ARCHITECTURE_REVIEW.md).
 
@@ -317,8 +331,10 @@ Search architecture: [SEARCH_ARCHITECTURE_REVIEW](../architecture-review/SEARCH_
 - `CHECK (currency ~ '^[A-Z]{3}$')`; MVP `CHECK (currency='UZS')` `[PROPOSED]`.
 - `CHECK (ends_at > starts_at)` on promotions and advertisements.
 - `CHECK (current_period_end > current_period_start)` on subscriptions.
-- Partial unique indexes for offers, subscriptions, regions, primary barcode/image, `is_main` branch.
-- Unique barcode across `product_barcodes`; unique `(provider, external_id)` on payments.
+- Partial unique indexes for offers, subscriptions, regions, primary barcode/image and `is_main` branch are
+  specified, not implemented; nullable unique scopes are catalogued in [RULES §13.1](DATABASE_RULES.md).
+- Unique barcode across `product_barcodes`; payment external-id uniqueness is specified, not implemented, in
+  [RULES §13.1](DATABASE_RULES.md).
 - Role-scope matching and branch ownership are enforced in services / composite FK (documented in RULES).
 
 Full constraint catalog: [architecture-review/DATABASE_REVIEW.md](../architecture-review/DATABASE_REVIEW.md) §4–§5.

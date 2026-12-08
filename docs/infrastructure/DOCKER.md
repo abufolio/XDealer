@@ -1,16 +1,17 @@
 # Docker
 
-Containerization is required `[FROM_TZ §8.3]`. This describes the proposed Compose layout `[PROPOSED]`.
+Containerization is required `[FROM_TZ §8.3]`. This describes the proposed Compose layout `[PROPOSED]`. The target
+workspace is pnpm Workspace with `apps/api` and `apps/web`; Redis/BullMQ is deferred until justified by workload.
+Large Excel background processing remains required, and its durable job mechanism must be selected before
+implementation.
 
 ## 1. Services
 
 | Service | Image | Port | Purpose |
 |---|---|---|---|
-| `api` | node:22-alpine (built) | 4000 | NestJS API |
-| `worker` | same as api | — | BullMQ processors |
-| `web` | node:22-alpine (built) | 3000 | Next.js app |
-| `postgres` | postgres:16 | 5432 | Database |
-| `redis` | redis:7-alpine | 6379 | Cache/queues |
+| `api` | Node.js 24 image (exact patch pinned at bootstrap) | 4000 | NestJS 12 API |
+| `web` | Node.js 24 image (exact patch pinned at bootstrap) | 3000 | Next.js app: store, dealer and admin |
+| `postgres` | postgres:18 | 5432 | Database; shadow database is separate from the migration target |
 | `minio` | minio/minio | 9000/9001 | Local S3 |
 | `nginx` | nginx:alpine | 80/443 | Reverse proxy |
 | `mailhog` | mailhog/mailhog | 8025 | Local email `[PROPOSED]` |
@@ -20,7 +21,7 @@ Containerization is required `[FROM_TZ §8.3]`. This describes the proposed Comp
 ```yaml
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_DB: xdealer
       POSTGRES_USER: xdealer
@@ -31,11 +32,6 @@ services:
       interval: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: [redisdata:/data]
-
   minio:
     image: minio/minio
     command: ["server", "/data", "--console-address", ":9001"]
@@ -45,21 +41,18 @@ services:
     ports: ["9000:9000", "9001:9001"]
 
   api:
-    build: { context: ./server }
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile # target path; this document does not create the Dockerfile
     env_file: [.env]
     depends_on:
       postgres: { condition: service_healthy }
-      redis: { condition: service_started }
     ports: ["4000:4000"]
 
-  worker:
-    build: { context: ./server }
-    command: ["node", "dist/workers.js"]
-    env_file: [.env]
-    depends_on: [api]
-
   web:
-    build: { context: ./web }
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile # target path; this document does not create the Dockerfile
     env_file: [.env]
     ports: ["3000:3000"]
 
@@ -71,7 +64,6 @@ services:
 
 volumes:
   pgdata:
-  redisdata:
 ```
 
 ## 3. Dockerfile rules
@@ -89,7 +81,7 @@ volumes:
 ## 4. Production compose differences
 
 - No `minio` if managed S3 is used.
-- Postgres/Redis may be managed services.
+- PostgreSQL may be a managed service. Redis is added only if a later workload decision selects it.
 - Nginx handles TLS.
 - Resource limits (CPU/memory) set.
 - Restart policy `unless-stopped`.
@@ -97,21 +89,21 @@ volumes:
 
 ## 5. Local development
 
-- `docker compose up -d postgres redis minio`
+- `docker compose up -d postgres minio`
 - Run api/web locally for fast reload `[PROPOSED]`.
-- Migrations run against local Postgres.
+- Migrations run against local PostgreSQL 18. `prisma migrate dev` uses a dedicated shadow database, distinct
+  from the migration target.
 - Seed data: regions, districts, categories, brands, plans `[PROPOSED]`.
 
 ## 6. Volumes and data
 
 - `pgdata` persists the database.
-- `redisdata` persists AOF.
 - MinIO data volume persists uploads.
 - Backups are taken from the DB, not from the container filesystem.
 
 ## 7. Testing with Docker
 
-- Testcontainers for integration tests `[PROPOSED]`.
+- Testcontainers + PostgreSQL 18 for database integration tests (Technical Lead selected; ADR closure pending).
 - Isolated DB per test run.
 - Seed minimal fixtures.
 
@@ -120,6 +112,7 @@ volumes:
 | Failure | Behavior |
 |---|---|
 | DB container unhealthy | API fails readiness; restart policy |
-| Redis down | Rate limiting/cache degraded; queue jobs paused |
+| Shared rate-limit mechanism unavailable | Apply the documented fail-safe policy; production multi-instance rate limiting must not silently fall back to per-process state |
+| Background-job mechanism unavailable | Preserve status and recover/retry by the mechanism selected before asynchronous imports are implemented |
 | S3 down | Uploads fail with `DEPENDENCY_UNAVAILABLE` |
 | Web crash | Nginx returns 502; container restarted |

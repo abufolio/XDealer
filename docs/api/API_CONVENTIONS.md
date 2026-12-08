@@ -67,8 +67,15 @@ GET /products?page=2&limit=20
 
 ## 8. Idempotency
 
-- `Idempotency-Key` header on `POST` create/confirm endpoints `[PROPOSED]`.
-- Repeating the same key returns the original result.
+- An application `Idempotency-Key` header is a proposal for retried commands whose effects are not naturally idempotent,
+  including offer price-update PATCH commands; an offer id alone cannot distinguish a replay from a new price update.
+  Endpoint coverage, header name, actor scope and retention require API/owner closure. A proposed key scope is
+  tenant/company + command type + caller key, with a payload fingerprint and committed response stored atomically
+  under a unique constraint. Same scope/key and same payload replays the original response; a different payload
+  conflicts without a write. This contract is specified, not implemented.
+- Resource identity is separate: manual payment confirmation is keyed by `paymentId`, and import confirmation by
+  immutable `importJobId` plus locked job state. Provider webhook deduplication uses provider event identity, not an
+  application key or payment `external_id`; event-id availability and receipt storage remain unresolved.
 
 ## 9. Rate limits
 

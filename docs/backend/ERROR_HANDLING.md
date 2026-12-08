@@ -103,13 +103,19 @@ Rules:
 | SMS provider | Retry with backoff; return `DEPENDENCY_UNAVAILABLE` if all fail. |
 | S3 | Retry; import job marked failed. |
 | Telegram | Notification retried; not lost. |
-| Payment provider | Webhook returns 5xx so the provider retries; handler is idempotent. |
+| Payment provider | Webhook returns 5xx so the provider retries. Safe duplicate processing requires a persisted `(provider,event_id)` receipt and payload fingerprint committed atomically with payment/subscription changes; provider event identity and receipt storage remain unresolved, so idempotency is not yet established. |
 
 ## 8. Idempotency
 
-- Mutating endpoints accept an `Idempotency-Key` for critical flows (import confirm, payment confirm)
-  `[PROPOSED]`.
-- Repeated requests return the same result, not a duplicate row.
+- A client `Idempotency-Key` contract is proposed for retried commands whose side effects are not naturally idempotent,
+  including offer price-update PATCH commands; an offer id alone does not identify a replay versus a new price change.
+  Endpoint coverage and header name remain unresolved.
+  It must be scoped by tenant/company, command type and caller key, with payload fingerprint and result stored atomically
+  under a unique scope constraint. Same key/same payload replays the committed result; same key/different payload
+  conflicts without writing. Header name, actor scope, receipt schema and retention remain unresolved and unimplemented.
+- Manual payment confirmation currently uses `paymentId` as resource/command identity and has no payload; repeated
+  confirmation of an already-paid payment returns the prior outcome. Import confirmation uses immutable `import_jobs.id`
+  plus locked job state. These are distinct from provider event identity and do not establish webhook idempotency.
 
 ## 9. Client behavior
 

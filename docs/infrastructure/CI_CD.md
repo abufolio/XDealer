@@ -19,16 +19,23 @@ flowchart LR
 
 ## 2. Jobs
 
+Technical Lead selections, pending ADR/project-owner closure: pnpm 12 Workspace, Vitest, Supertest, Testcontainers
+with PostgreSQL 18, Playwright, and Prisma Migrate with reviewed custom SQL. Prisma commands must invoke the locally
+installed, pinned Prisma 7 CLI; do not use an unqualified `npx prisma` command. Exact package versions remain
+unfrozen until repository bootstrap. Full dependency compatibility is unverified because no manifest/lockfile
+exists. Prisma #31144 transaction regression approval is a separate production gate.
+
 | Job | Command (example) | Blocking |
 |---|---|---|
-| `lint` | `pnpm lint` | yes |
-| `typecheck` | `pnpm typecheck` | yes |
-| `unit` | `pnpm test --coverage` | yes |
-| `integration` | `pnpm test:integration` | yes |
-| `build` | `pnpm build` | yes |
-| `e2e` | `pnpm test:e2e` (staging) | yes on main |
-| `migrations` | `prisma migrate diff --exit-code` | yes |
-| `security` | `pnpm audit --audit-level=high` | yes |
+| `lint` | `pnpm -r lint` (target workspace command) | yes |
+| `typecheck` | `pnpm -r typecheck` (target workspace command) | yes |
+| `unit` | `pnpm --dir apps/api run test:unit` (Vitest; target script to define at bootstrap) | yes |
+| `api` | `pnpm --dir apps/api run test:api` (Supertest; target script to define at bootstrap) | yes |
+| `integration` | `pnpm --dir apps/api run test:integration` (Testcontainers + PostgreSQL 18; target script to define at bootstrap) | yes |
+| `build` | `pnpm -r build` (target workspace command) | yes |
+| `e2e` | `pnpm --dir apps/web run test:e2e` (Playwright; target script to define at bootstrap) | yes on main |
+| `migrations` | `pnpm --dir apps/api run db:check` (target script; validate migrations against clean PostgreSQL 18) | yes |
+| `security` | `pnpm audit --audit-level=high` (target command; verify workspace behavior at bootstrap) | yes |
 | `swagger` | generate + `git diff --exit-code` | yes |
 | `deploy` | SSH/runner deploy script | manual approval |
 
@@ -41,7 +48,7 @@ flowchart LR
 
 ## 4. Caching and speed
 
-- Cache `pnpm` store and Next.js build cache.
+- Cache the pnpm 12 store and Next.js build cache after workspace bootstrap.
 - Run jobs in parallel where independent.
 - Fail fast on lint/typecheck.
 

@@ -38,7 +38,9 @@ mutation writes an `audit_logs` row.
 ### `GET /admin/products` — `product:moderate`.
 ### `POST /admin/products`
 - Permission: `product:moderate`.
-- Request: `{ "canonicalName", "categoryId", "brandId", "volumeValue", "volumeUnit", "unit", "packagingType", "unitsPerBox", "barcode", "description" }`.
+- Request: `{ "canonicalName", "categoryId", "brandId", "dimension", "baseUnit", "baseQuantity", "packagingType", "barcode", "description" }`.
+- `baseUnit` is `piece`, `gram`, or `milliliter`; `baseQuantity` is a decimal string in that base unit.
+  `packagingType` is descriptive. Box content belongs to an offer's `packQuantity`, not the product DTO.
 - Errors: `PRODUCT_BARCODE_EXISTS`.
 ### `PATCH /admin/products/:id` — update canonical fields.
 ### `POST /admin/products/:id/merge`
@@ -104,7 +106,10 @@ Rule: every ad is labeled "Advertisement"/"Sponsored" on display.
 ### `GET /admin/subscriptions` — `plan:manage`.
 ### `POST /admin/payments/:id/confirm`
 - Permission: `plan:manage`.
-- Confirms a manual payment; activates the subscription; writes audit.
+- No request body in the current contract. Confirms a manual payment; activates the subscription; writes audit.
+- Proposed retry behavior: if the payment is already paid, return the existing outcome without a second transition or
+  audit append; incompatible terminal state returns a conflict. This uses `paymentId` as resource identity and is
+  distinct from provider webhook event deduplication. No runtime behavior is implemented or verified.
 
 ## 9. Settings
 

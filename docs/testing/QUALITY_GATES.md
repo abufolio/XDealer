@@ -4,16 +4,19 @@ Gates apply in CI and before each release. A gate is either **blocking** (must p
 
 ## 1. Pull request gates
 
+Commands shown here are provisional examples. Package manager/workspace and test tools are pending owner approval.
+Prisma invocations must use the locally installed, pinned Prisma 7 CLI; do not use an unqualified `npx prisma`.
+
 | Gate | Command | Blocking |
 |---|---|---|
-| Typecheck | `pnpm typecheck` | ✅ |
-| Lint | `pnpm lint` | ✅ |
-| Unit tests | `pnpm test --coverage` | ✅ |
-| Integration tests | `pnpm test:integration` | ✅ |
-| Build | `pnpm build` | ✅ |
-| Migration apply check | `pnpm prisma migrate diff --exit-code` | ✅ |
-| Dependency audit (high/critical) | `pnpm audit --audit-level=high` | ✅ |
-| Dependency boundaries | `pnpm depcruise` | ✅ |
+| Typecheck | `<workspace package manager> typecheck` (provisional) | ✅ |
+| Lint | `<workspace package manager> lint` (provisional) | ✅ |
+| Unit tests | `<workspace package manager> test --coverage` (runner pending) | ✅ |
+| Integration tests | `<workspace package manager> test:integration` (tools pending) | ✅ |
+| Build | `<workspace package manager> build` (provisional) | ✅ |
+| Migration apply check | `<workspace package manager> exec prisma migrate diff --exit-code` (provisional) | ✅ |
+| Dependency audit (high/critical) | `<workspace package manager> audit --audit-level=high` (provisional) | ✅ |
+| Dependency boundaries | `<workspace package manager> depcruise` (provisional) | ✅ |
 | OpenAPI drift | regenerate + `git diff --exit-code` | ✅ |
 | Secret scan | gitleaks | ✅ |
 | Bundle size | advisory | ➖ |

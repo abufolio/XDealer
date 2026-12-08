@@ -18,7 +18,7 @@ documents reference it instead of restating it.
 | Currency must match within a comparison | Service filters by currency; comparison never converts |
 | FX | **Not implemented.** No exchange rate, no conversion, no cross-currency ordering. |
 | Storage rounding | Values are stored as given, rounded half-up to 2 decimals at write time |
-| Derived unit price | Computed, never stored: `ROUND(price / quantity_in_base_units, 6)` as `NUMERIC(20,6)` |
+| Derived unit price | Computed, never stored: `ROUND_HALF_UP(price / quantity_in_comparison_units, 6)` as `NUMERIC(20,6)`; denominator is sold quantity converted to piece, kilogram, or liter under §2 |
 | Comparison precision | 6 decimals; ties broken by `last_price_updated_at DESC`, then `company_id` (deterministic) |
 | Display rounding | Half-up to 2 decimals at serialization only |
 | API transport | Decimal serialized as a JSON **string** (`"12000.00"`), never a JSON number |
@@ -28,8 +28,8 @@ documents reference it instead of restating it.
 
 ## 2. Measurement, packaging and price comparison
 
-This is the rule that prevents wrong price comparison `[FROM_TZ §4.5, §5.4]`. Revised: see
-[REVIEW_REPORT AR-04](../architecture-review/REVIEW_REPORT.md).
+This is the proposed technical contract for preventing wrong price comparison `[FROM_TZ §4.5, §5.4]`.
+**Proposed pending the relevant owner decision; D-03 remains Proposed.**
 
 ### 2.1 Dimensions and base units
 
@@ -63,7 +63,7 @@ base units:
 | Case | selling_unit | pack_quantity | Meaning |
 |---|---|---|---|
 | Single bottle | `piece` | NULL | Price per 1.5 L bottle |
-| Box of 12 bottles | `box` | 18000 | Price per 12 × 1.5 L |
+| Box of 12 bottles | `box` | 18000 | Price per 12 × 1.5 L; already expressed as total product base units |
 | Sugar by kg | `kilogram` | NULL | Price per kg |
 | Loose sugar by gram | `gram` | NULL | Price per gram |
 
@@ -73,20 +73,34 @@ Constraints:
 - `selling_unit<>'box'` ⟹ `pack_quantity IS NULL`
 - `pack_quantity` is a **snapshot** at publish time. Changing the product's packaging does not silently change an
   existing offer's effective price; the dealer is prompted to review.
+- Valid combinations are dimension-bound: count products may use `piece` or `box`; mass products may use `piece`,
+  `gram`, `kilogram`, or `box`; volume products may use `piece`, `milliliter`, `liter`, or `box`. Reject all other
+  dimension/selling-unit combinations. `piece` for mass/volume products means one sellable product item, whose
+  quantity is `products.base_quantity`. `box` uses `pack_quantity` directly; do not multiply it by `base_quantity`.
+- No integer-multiple rule is imposed on `pack_quantity` by this contract.
 
 ### 2.4 Normalized price
 
-```
-quantity_in_base_units(offer) =
-    pack_quantity                                            if selling_unit = 'box'
-    offer_minor_quantity * factor_to_base(selling_unit)      otherwise
-```
-
-For a simple offer, `offer_minor_quantity = 1`, so:
+The denominator is the sold quantity expressed in the product's base unit, then converted to the dimension's
+comparison unit. Let `q_base` be:
 
 ```
-normalized_price = ROUND(price / (pack_quantity * factor_to_base(selling_unit)), 6)
+q_base = offer.pack_quantity                         when selling_unit = box
+       = product.base_quantity                       when selling_unit = piece
+       = 1                                           when selling_unit = gram or milliliter
+       = 1000                                        when selling_unit = kilogram or liter
 ```
+
+The unit represented by `q_base` is respectively product base units, product base units, grams, grams, milliliters,
+or milliliters. Convert `q_base` to the comparison unit (`piece`, `kilogram`, `liter`) using the product dimension:
+count: base `piece` / 1; mass: base grams / 1000; volume: base milliliters / 1000. Then:
+
+```
+normalized_price = ROUND_HALF_UP(price / quantity_in_comparison_units, 6)
+```
+
+All operations use exact decimal arithmetic; floating-point arithmetic is prohibited. `offer_minor_quantity` is not a
+field and must not appear in this formula. `pack_quantity` already expresses the whole box in base units.
 
 Display unit per dimension:
 
@@ -110,20 +124,22 @@ Display unit per dimension:
 
 Worked examples:
 
-- A: 12 × 1.5 L box at 240 000 UZS → 240 000 / 18 000 ml = 13.333333 UZS/ml → **13 333.33 UZS/L**.
-- B: single 1.5 L at 21 000 UZS → 21 000 / 1 500 = 14.0 UZS/ml → **14 000.00 UZS/L**. A is cheaper per litre.
-- C: 20 × 0.5 kg box at 180 000 UZS → 180 000 / 10 000 g = **18 000.00 UZS/kg**.
+- A: 12 × 1.5 L box at 240 000 UZS: `pack_quantity=18000 ml`; comparison quantity=18 L; **13 333.333333 UZS/L**.
+- B: one 1.5 L bottle at 21 000 UZS: `base_quantity=1500 ml`; comparison quantity=1.5 L; **14 000.000000 UZS/L**.
+- C: 20 × 0.5 kg box at 180 000 UZS: `pack_quantity=10000 g`; comparison quantity=10 kg; **18 000.000000 UZS/kg**.
+- D: one 500 g sugar pack at 8 000 UZS, sold as `piece`: comparison quantity=0.5 kg; **16 000.000000 UZS/kg**.
 
 ### 2.6 Precision
 
 | Value | Type |
 |---|---|
 | Quantity (`base_quantity`, `pack_quantity`, `min_order_qty`) | `NUMERIC(12,3)` |
+| Promotion minimum quantity | Precision and scale unresolved until its quantity basis and unit are decided |
 | Money (`price`, amounts) | `DECIMAL(14,2)` |
 | Derived normalized price | `NUMERIC(20,6)` at computation |
 | Similarity / scores | `double precision` (non-financial only) |
 
-No floating-point type is used on any path that produces a price.
+No floating-point type is used on any path that produces a price. The above promotion precision remains unresolved.
 
 ## 3. Offer lifecycle and price freshness
 
@@ -203,7 +219,7 @@ predicate. The full offer-precedence rule when a company-wide and a branch offer
 
 ### 5.1 Merge algorithm (AR-10)
 
-Merging source S into target T, in one transaction, with an advisory lock on the union of both barcode sets:
+Merging source S into target T, in one transaction, using the product → offer → promotion → barcode lock order in §13:
 
 1. Reject if `S = T`, or if S is referenced as a merge target.
 2. Barcodes: let `shared = barcodes(S) ∩ barcodes(T)`, `uniqueS = barcodes(S) − barcodes(T)`.
@@ -369,20 +385,86 @@ Rules:
 - `products` (int ≥ 0), `staff` (int ≥ 0), `excel_import` (bool), `analytics` ∈ `none|basic|full`,
   `promotions` (bool), `ads` (bool), `priority` (bool), `duration_days` (int > 0).
 - Unknown keys are rejected on write (a typo must not silently disable a limit).
-- Limits are enforced **inside the transaction** that creates the resource, with the subscription row locked, so
-  concurrent writes cannot exceed the cap.
+- Limits are enforced inside the resource-creation transaction after locking company `FOR UPDATE` and then the
+  applicable subscription row `FOR UPDATE`, so concurrent writes for one company cannot exceed the cap. This follows
+  the company → subscription order in §13.
 - Counting rule: `products` = distinct products with `status='active'` offers of the company; `staff` = active
   `company_members` excluding the owner.
 
 ## 13. Consistency and transactions
 
-- Any multi-table write runs in one transaction (offer + history + regions + freshness; merge; import batch; payment).
-- Isolation level default `READ COMMITTED`; `SERIALIZABLE` or an advisory lock for merges, barcode changes and
-  plan-limit enforcement.
-- Unique indexes are the last line of defense against duplicates under concurrency.
+These are proposed enforcement protocols for the modular monolith, not implemented or runtime-verified behavior.
+Use `READ COMMITTED` by default. Apply listed row locks in a shared order in every competing write path; constraints
+remain the final defense against races. Every listed multi-record operation is atomic: failure rolls back all writes.
+
+| Invariant / operation | Owning module | Transaction and lock protocol | Isolation / retry / idempotency |
+|---|---|---|---|
+| Company eligibility vs offer create | OffersModule validates; CompaniesModule owns company type/status | In one transaction, `SELECT ... FOR SHARE` the company row before validating type/status; continue company → product → offer lock order. Company type/status changes take the conflicting `FOR UPDATE` row lock before changing eligibility. | READ COMMITTED; no duplicate offer due to unique indexes. Company type/status writers must not lock product/offer rows before the company row. |
+| Membership/permission revocation vs protected write | CompanyMembersModule owns membership; Authorization responsibility needs module owner confirmation | Protected transaction locks the active membership row `FOR SHARE` before authorization and mutation; revocation/status/role change locks it `FOR UPDATE`. For user permission grant rows, same `FOR SHARE`/`FOR UPDATE` protocol. | READ COMMITTED; mutation denied if revocation commits first; otherwise it commits before revocation. |
+| Product dimension/base-unit change vs offer write | ProductsModule owns product; OffersModule owns offer | Offer write locks product `FOR SHARE`, validates dimension/unit and writes offer. Product dimension/base-unit update locks product `FOR UPDATE`, then dependent offers `FOR UPDATE` in ascending id order before validation/update. | READ COMMITTED; if dependent offers prohibit the change, reject and roll back; exact product-change policy remains unresolved. |
+| Dealer service regions vs offer regions | DealersModule owns `dealer_service_regions` assignments; GeographyModule owns `regions`/`districts`; OffersModule owns `offer_regions` | Dealer envelope replacement: company `FOR UPDATE` → affected offers `FOR UPDATE` by ascending id → assignment rows in stable `(region_id,district_id,id)` order; re-evaluate and flag affected offers in that transaction. Offer-region replacement: company `FOR UPDATE` → target offer `FOR UPDATE` → assignment rows in stable `(region_id,district_id,id)` order; validate the subset after locks, then replace rows. Both paths take company first. | READ COMMITTED; same-company changes serialize and a shrink cannot race a new offer-region assignment. Roll back the whole replacement if validation or a constraint fails. Retry deadlock victim only after rollback; FK/unique/validation failures are not blind-retried. |
+| Offer price vs price history/promotions | OffersModule owns `dealer_offers`; PricingModule owns `offer_price_history`; PromotionsModule owns promotions | Offer price write: company `FOR SHARE` → product `FOR SHARE` → offer `FOR UPDATE` → related promotions `FOR UPDATE` by ascending id; append history through PricingModule in the same transaction. Promotion create: company `FOR SHARE` → product `FOR UPDATE` → target offer row(s) `FOR UPDATE` by ascending id → existing related promotion row(s) `FOR UPDATE` by ascending id; only then validate/insert. Promotion update: nonlocking read of old/new target anchors; lock company anchors `FOR SHARE` by ascending id, product anchors `FOR UPDATE` by ascending id, offer rows `FOR UPDATE` by ascending id, then promotion rows `FOR UPDATE` by ascending id; recheck target after locks and restart the whole transaction if it changed. A derived promotion-state change follows the same company → product → offer → promotion order and updates the OffersModule-owned projection through its public service in the same transaction. Exact target/eligible row set depends on the unapproved model. | READ COMMITTED is valid only if every competing path, including create/update/state projection, follows these locks. Promotion creation's product `FOR UPDATE` conflicts with price writes' product `FOR SHARE`, preventing stale price validation. Roll back promotion, offer projection, offer price and history together. Business validation/invalidation remains unresolved. |
+| Subscription creation and plan limit | SubscriptionsModule | Lock company `FOR UPDATE` first (even if no subscription exists), then subscription row(s) `FOR UPDATE` by id; create pending subscription/payment and enforce the partial unique live-subscription index in the same transaction. | READ COMMITTED; company lock serializes same-company plan checks and the unique index arbitrates duplicate live creates. After a uniqueness race, roll back and read the winner; do not replay creates blindly. |
+| Manual payment confirmation | PaymentsModule owns payment; SubscriptionsModule owns entitlement | Read payment ownership without locking to resolve company/subscription ids; then lock company `FOR UPDATE` → subscription `FOR UPDATE` → payment `FOR UPDATE`; recheck references/state and write payment/subscription/audit in one transaction. | READ COMMITTED; `paymentId` is the command resource identity. If already paid, return the existing outcome without another transition/audit; incompatible terminal state is a conflict. The current endpoint has no body, so there is no distinct client payload to compare. |
+| Provider payment webhook | PaymentsModule owns provider payment and event processing; SubscriptionsModule owns entitlement | Verify signature and resolve payment/event ownership without locking; then lock company `FOR UPDATE` → subscription `FOR UPDATE` → payment `FOR UPDATE` → insert/read receipt keyed `(provider,event_id)`, storing payload fingerprint and result in the same transaction. All webhook paths must use this order; receipt conflict is resolved after the payment lock and rechecked before state transition. | Provider event identity and receipt storage remain unresolved. `external_id` identifies a transaction, not every event. Same event id/same payload replays the stored result; same id/different payload conflicts. No webhook idempotency claim until event identity and atomic receipt storage are specified. |
+| Product merge vs offer mutation | ProductsModule owns merge; OffersModule owns offer | Merge locks source/target products `FOR UPDATE` in ascending UUID order → affected offers `FOR UPDATE` in ascending id order → promotions `FOR UPDATE` in ascending id order → barcodes/translations/images/match requests in table order and ascending id. Offer writes take company `FOR SHARE` → product `FOR SHARE` → offer `FOR UPDATE`. | READ COMMITTED; merge and offer writes serialize at the product lock. Unique conflicts abort merge for moderator resolution; no blind retry. Serializable is not the default. |
+| Import confirmation vs repeated/concurrent confirmation | ImportsModule owns import job; OffersModule owns offer writes | Lock import job `FOR UPDATE`; require confirmable state; process deterministic product/offer key order and use normal product/offer locks; update counters/status in same transaction. | READ COMMITTED; confirmation request idempotent by job/state; concurrent second confirmer sees terminal/in-progress state and does not duplicate. |
+| Subscription cancellation/plan change/expiry | SubscriptionsModule | Lock company `FOR UPDATE` → subscription `FOR UPDATE`; write state, audit and outbox/event record (if selected) in one transaction. Do not lock payment rows unless the transition also confirms a payment; then use the payment-confirmation order above. | READ COMMITTED; repeated same terminal command is a no-op; incompatible state transition conflicts. Notification delivery is outside the DB transaction as already documented. |
+| Company suspension | CompaniesModule owns company; OffersModule owns offers | Lock company `FOR UPDATE`, update status and audit in one transaction. Offer writes take company `FOR SHARE` first, so they serialize; do not mass-update offers as stated in §3. | READ COMMITTED; no offer rows are changed. Retry only a deadlock victim after rollback. |
+
+Application/client retry keys are a proposed protocol, not currently represented by a documented receipt table or key column:
+for commands whose side effects are not naturally idempotent (including an offer price-update PATCH), scope a key by
+tenant/company, command type and caller-supplied key; store a payload fingerprint and committed result atomically
+with the command, under a unique constraint on that scope. Same key plus same payload replays the stored result; same key with
+a different payload returns a conflict and performs no write. A key cannot be reused for another payload during the receipt's
+retention window; the retention window is unresolved. The exact API header, receipt schema and actor scope remain unresolved
+architecture/API decisions; current offer price writes therefore cannot claim database-enforced request idempotency.
+Offer identity alone does not distinguish a safe replay from a new price command and duplicate price-history append.
+Import confirmation is keyed by immutable `import_jobs.id` and locked job state. Manual payment confirmation uses
+`paymentId` with no request body and an already-paid no-op contract.
+
+Provider-side event identity is distinct from both provider transaction identity (`external_id`) and application/client
+retry keys. Whether each provider supplies a stable event id, its mapping to `external_id`, and the schema/table that
+records `(provider,event_id,payload_fingerprint,result)` remain unresolved integration/schema questions. The existing
+`(provider,external_id)` uniqueness rule cannot alone deduplicate multiple distinct webhook events for one transaction.
+
+There is no globally proven lock order across every module operation. The orders above cover documented competing paths only;
+unlisted multi-row operations must be reviewed before implementation. Retry PostgreSQL deadlock victims only after complete
+rollback. Retry serialization failures only if a particular transaction deliberately uses SERIALIZABLE (READ COMMITTED is
+the baseline). An ambiguous connection failure after commit is retried only with a persisted application/provider identity;
+the application receipt and provider event receipt mechanisms are currently unresolved and absent. Unique, FK, check,
+authorization, validation, and conflicting-payload errors are not automatically retried. Retried requests reuse the same key.
+These are proposals, not implementation or runtime verification.
+
 - Every FK defaults to `ON DELETE RESTRICT`. `CASCADE` is allowed only for children with no historical value
   (`import_job_errors`, `role_permissions`, `product_search_terms`).
 - `offer_price_history`, `audit_logs`, `searches` and `contact_events` are never referenced by a cascading delete.
+
+## 13.1 Nullable uniqueness catalog — specified, not implemented
+
+PostgreSQL ordinary unique constraints treat NULL values as distinct. The following is the documented intended catalog;
+no index is claimed implemented. For nullable scoped keys, null is treated as a distinct logical scope and at most one
+row is intended per non-null scope plus the NULL scope unless stated otherwise. Prisma 7 representation and generated
+migration behavior must be verified against the selected stable version; partial/expression definitions may require
+custom SQL migrations and replay/shadow-database verification.
+
+| Table / nullable key | NULL meaning and multiplicity | Intended rule / PostgreSQL definition | Status |
+|---|---|---|---|
+| `users.telegram_id` | Not linked; many NULLs valid | `UNIQUE (telegram_id)`; PostgreSQL ordinary NULL-distinct behavior is intended | Specified, not implemented; ordinary unique constraint |
+| `companies.stir` | Not supplied; many NULLs valid where business permits | `UNIQUE (stir)`; PostgreSQL ordinary NULL-distinct behavior is intended | Specified, not implemented; ordinary unique constraint |
+| `subscription_payments(provider, external_id)` | No provider transaction id; many NULLs valid | `UNIQUE (provider, external_id) WHERE external_id IS NOT NULL` | Specified, not implemented; partial index |
+| `user_permissions(user_id, permission_id, company_id)` | NULL = global permission; many distinct permission pairs valid, but one row per pair intended | `UNIQUE (user_id, permission_id) WHERE company_id IS NULL`; `UNIQUE (user_id, permission_id, company_id) WHERE company_id IS NOT NULL` | Specified, not implemented; partial indexes |
+| `offer_regions(offer_id, region_id, district_id)` | NULL district = whole region; one whole-region row per offer/region; district rows unique per offer/region/district | `UNIQUE (offer_id, region_id) WHERE district_id IS NULL`; `UNIQUE (offer_id, region_id, district_id) WHERE district_id IS NOT NULL` | Specified, not implemented; partial indexes |
+| `dealer_service_regions(company_id, region_id, district_id)` | NULL district = whole region; one whole-region row per company/region; district rows unique per company/region/district | `UNIQUE (company_id, region_id) WHERE district_id IS NULL`; `UNIQUE (company_id, region_id, district_id) WHERE district_id IS NOT NULL` | Specified, not implemented; partial indexes |
+| `dealer_offers(company_id, product_id, branch_id)` | NULL branch = company-wide offer | `UNIQUE (company_id, product_id) WHERE branch_id IS NULL AND status <> 'archived'`; `UNIQUE (branch_id, product_id) WHERE branch_id IS NOT NULL AND status <> 'archived'` | Specified, not implemented; partial indexes |
+| `product_search_terms(product_id, term_normalized, locale)` | NULL locale = any locale; one such alias intended per product/term | `UNIQUE (product_id, term_normalized) WHERE locale IS NULL`; `UNIQUE (product_id, term_normalized, locale) WHERE locale IS NOT NULL` | Specified, not implemented; partial indexes |
+| `search_synonyms(term_from, locale)` | NULL locale = any locale; one such source term intended | `UNIQUE (term_from) WHERE locale IS NULL`; `UNIQUE (term_from, locale) WHERE locale IS NOT NULL` | Specified, not implemented; partial indexes |
+| `import_job_errors(job_id, row_number, column_name)` | NULL meaning and allowed multiplicity unresolved | Existing logical key is `(job_id, row_number, column_name)`; ordinary NULL-distinct, NULLS NOT DISTINCT, and an alternate key are alternatives only; no strategy selected | Unresolved; no index specified |
+
+Ordinary PostgreSQL unique constraints allow multiple NULL values; the partial predicates above make the intended NULL
+scope explicit. `NULLS NOT DISTINCT` remains a possible PostgreSQL alternative for `import_job_errors`, not a decision.
+Prisma 7 representation, generated migration behavior, custom SQL requirements, migration replay and shadow-database
+behavior are unverified. This catalog describes specifications only, not implemented database constraints.
 
 ## 14. Search data rules (AR-07)
 

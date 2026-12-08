@@ -36,16 +36,16 @@ Global rules `[ARCHITECTURE_DECISION]`:
 
 ## 3. CompaniesModule
 
-- **Purpose:** companies, members, branches, membership resolution.
-- **Entities:** `companies`, `company_members`, `company_branches`, `user_roles` (platform grants read-only),
+- **Purpose:** company profile and membership/branch read composition.
+- **Entities:** `companies`, `user_roles` (platform grants read-only),
   `user_permissions` (read for permission resolution).
-- **Operations:** `createCompany`, `getCompany`, `updateCompany`, `addMember`, `removeMember`,
-  `addBranch`, `resolveMembership`.
+- **Operations:** `createCompany`, `getCompany`, `updateCompany`, `resolveMembership`.
 - **Dependencies:** UsersModule, GeographyModule, NotificationsModule.
 - **Authorization:** member management requires `dealer:staff_manage`; company write requires ownership.
 - **Rules:** dealer company requires STIR; user may join many companies; scope check on every operation.
-- **Events:** `company.created`, `company.member_added`, `company.member_removed`.
-- **Testing:** multi-company membership isolation, duplicate membership, branch creation.
+- **Events:** `company.created`.
+- **Testing:** company profile ownership and company-context resolution. Membership and branch writes are tested by
+  their owning modules below.
 
 ## 4. CompanyMembersModule
 
@@ -55,7 +55,7 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Dependencies:** CompaniesModule, UsersModule, NotificationsModule.
 - **Authorization:** `dealer:staff_manage`.
 - **Rules:** one membership per (company, user); role must be company-scoped; Owner cannot be removed by non-owner.
-- **Events:** `company.staff_invited`, `company.staff_role_changed`.
+- **Events:** `company.member_added`, `company.member_removed`, `company.staff_invited`, `company.staff_role_changed`.
 - **Testing:** role escalation attempts, owner protection.
 
 ## 5. BranchesModule
@@ -96,7 +96,7 @@ Global rules `[ARCHITECTURE_DECISION]`:
 
 - **Purpose:** canonical product catalog.
 - **Entities:** `products`, `product_translations`, `product_barcodes`, `product_images`,
-  `product_match_requests`.
+  `product_match_requests`, `product_search_terms`, `search_synonyms`.
 - **Operations:** `searchAdmin`, `getById`, `createByModerator`, `update`, `merge`, `archive`,
   `addBarcode`, `requestNewProduct`.
 - **Dependencies:** CategoriesModule, BrandsModule, ImportsModule, AuditModule.
@@ -132,23 +132,23 @@ Global rules `[ARCHITECTURE_DECISION]`:
 
 - **Purpose:** dealer offers, offer regions, availability.
 - **Entities:** `dealer_offers`, `offer_regions`.
-- **Operations:** `listOwn`, `create`, `update`, `archive`, `setRegions`, `listByProduct`.
-- **Dependencies:** ProductsModule, CompaniesModule, GeographyModule, PricingModule, PromotionsModule.
+- **Operations:** `listOwn`, `create`, `update`, `archive`, `setRegions`, `listByProduct`, `applyPromotionProjection` (internal projection update; does not define promotion eligibility).
+- **Dependencies:** ProductsModule, CompaniesModule, GeographyModule, PricingModule.
 - **Authorization:** `offer:create/update/archive`, own company only.
 - **Rules:** owned by `company_id` (dealer company); optional `branch_id`;
-  one active company-wide offer per product **and** one active offer per branch per product (two partial unique
-  indexes); `price>0`; `min_order_qty>0`; `pack_quantity>0` required iff `selling_unit='box'`;
+  one active company-wide offer per product **and** one active offer per branch per product (partial indexes specified,
+  not implemented); `price>0`; `min_order_qty>0`; `pack_quantity>0` required iff `selling_unit='box'`;
   `offer_regions ⊆ dealer_service_regions`; comparison only within one product's dimension.
 - **Events:** `offer.created`, `offer.updated`, `offer.archived`, `offer.price_changed`.
 - **Testing:** cross-dealer update denial; branch pricing; duplicate per scope; foreign branch rejection;
-  unit normalization; region filter.
+  unit normalization; region filter; promotion-price validation only under the owner-approved promotion model/rule.
 
 ## 12. PricingModule
 
 - **Purpose:** price history, freshness computation and policy.
-- **Entities:** `offer_price_history` (append), freshness on offers.
-- **Operations:** `recordChange`, `recomputeFreshness`, `getHistory`, `policy`.
-- **Dependencies:** OffersModule, SystemSettingsModule.
+- **Entities:** `offer_price_history` (append); freshness is an OffersModule-owned projection on `dealer_offers`.
+- **Operations:** `recordChange` (called by OffersModule in the offer transaction), `recomputeFreshness`, `getHistory`, `policy`.
+- **Dependencies:** SystemSettingsModule. It accepts offer context from the caller and returns freshness results; it does not write `dealer_offers` directly.
 - **Authorization:** internal + dealer read of own history.
 - **Rules:** history append-only with `source`/`reason`; freshness derived from `last_price_updated_at`;
   thresholds from settings; `freshness` is never the offer lifecycle (`status` is `active`/`archived`).
@@ -162,18 +162,18 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Operations:** `list`, `create`, `update`, `cancel`, `expireScheduled`.
 - **Dependencies:** OffersModule, ProductsModule, GeographyModule, NotificationsModule.
 - **Authorization:** `promotion:create/update`; `promotion:moderate` for review.
-- **Rules:** new price < offer price; `ends_at > starts_at`; auto-expire; consent-based notifications.
+- **Rules:** `ends_at > starts_at` where applicable; scheduled lifecycle and consent-based notifications remain subject to the documented promotion model and owner decisions. No settled price-validation or offer-invalidation rule is declared here.
 - **Events:** `promotion.created`, `promotion.expired`.
-- **Testing:** invalid price, invalid dates, auto-expiration.
+- **Testing:** date validation and auto-expiration; price validation only after target/type applicability is decided.
 
 ## 14. GeographyModule
 
-- **Purpose:** regions, districts, cities, region filters.
+- **Purpose:** geographic reference data (`regions`, `districts`, `cities`) and region validation/filtering.
 - **Entities:** `regions`, `districts`, `cities`.
 - **Operations:** `listRegions`, `listDistricts`, `listCities`, `validateRegion`.
 - **Dependencies:** none.
 - **Authorization:** public read; `settings:manage` to edit.
-- **Rules:** Namangan seeded; inactive regions excluded from filters.
+- **Rules:** Namangan seeded; inactive regions excluded from filters. Does not own dealer service-region assignments (`DealersModule`) or offer-region assignments (`OffersModule`).
 - **Events:** `geography.updated`.
 - **Testing:** filter correctness, inactive exclusion.
 
@@ -242,9 +242,12 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Operations:** `createIntent`, `confirmManual`, `webhookPayme`, `webhookClick`, `webhookUzum`.
 - **Dependencies:** SubscriptionsModule, AuditModule.
 - **Authorization:** `subscription:manage`; admin `subscription:manage`.
-- **Rules:** manual confirm allowed; idempotent webhooks; success activates plan.
+- **Rules:** manual confirmation is supported. Webhook retries can be safely deduplicated only after the provider event
+  identity and transactional receipt contract are defined; `external_id` alone identifies a provider transaction, not
+  necessarily each event. A verified valid payment activates the plan.
 - **Events:** `payment.paid`, `payment.failed`.
-- **Testing:** idempotency, signature verification, plan activation.
+- **Testing:** duplicate same-event replay, same event id with changed payload rejection, signature verification, plan activation;
+  receipt storage/provider event-id contract remains unresolved and unimplemented.
 
 ## 21. AdvertisementsModule
 
@@ -342,7 +345,7 @@ flowchart LR
     Catalog["Products/Categories/Brands"] --> Companies
     Offers --> Catalog
     Offers --> Companies
-    Pricing --> Offers
+    Offers --> Pricing
     Promotions --> Offers
     Imports --> Offers
     Contacts --> Offers

@@ -43,6 +43,12 @@ caller's company. Company context is resolved from membership, never from the bo
 ### `GET /dealer/offers`
 - Query: `page`, `limit`, `status`, `freshness`, `productId`.
 ### `POST /dealer/offers`
+
+The proposed normalization contract (D-03 remains Proposed) interprets `packQuantity` as the total product base
+quantity in one box, never as a multiplier of `baseQuantity`. For `sellingUnit: "piece"`, one item quantity comes
+from the canonical product's `baseQuantity`. The API rejects dimension/selling-unit combinations that cannot be
+converted. `normalizedPrice` is a decimal string rounded to six places in the product comparison unit. Minimum-order
+quantity is independent; this contract does not settle `minOrderUnit` semantics.
 - Permission: `offer:create`.
 - Request:
 ```json
@@ -77,6 +83,9 @@ caller's company. Company context is resolved from membership, never from the bo
 ### `PATCH /dealer/offers/:id`
 - Permission: `offer:update`.
 - Updates price/min/regions; appends history; recomputes freshness.
+- For a retried price change, an application idempotency key with payload fingerprint is proposed because repeating
+  the same price payload can otherwise append duplicate history. Header, scope, receipt schema and retention remain
+  unresolved; no idempotency behavior is implemented or claimed.
 - Errors: `RESOURCE_NOT_FOUND` (foreign offer), `OFFER_PRICE_INVALID`.
 ### `DELETE /dealer/offers/:id`
 - Permission: `offer:archive`; archives (soft), keeps history.
@@ -89,7 +98,11 @@ caller's company. Company context is resolved from membership, never from the bo
 - Used to pick a canonical product before creating an offer.
 ### `POST /dealer/product-requests`
 - Permission: `product:create`.
-- Request: `{ "proposedName", "brandId", "barcode", "volumeValue", "volumeUnit", "unit", "packagingType" }`.
+- Request: `{ "proposedName", "brandId", "barcode", "quantityValue", "quantityUnit", "packagingType" }`.
+- This is a product-match request, not an offer. `quantityValue` maps to `product_match_requests.quantity_value`;
+  `quantityUnit` is a base unit (`piece`, `gram`, `milliliter`) mapping to `quantity_unit`. Moderation uses that
+  evidence to create canonical `dimension`, `base_unit`, and `base_quantity`. `packagingType` is descriptive.
+  `unitsPerBox`/`packQuantity` belongs to an offer and is not accepted here.
 - Response 202: request queued for moderator.
 - Errors: `PRODUCT_BARCODE_EXISTS`, `VALIDATION_FAILED`.
 
@@ -98,8 +111,14 @@ caller's company. Company context is resolved from membership, never from the bo
 ### `GET /dealer/promotions`
 ### `POST /dealer/promotions`
 - Permission: `promotion:create`.
+- Target (`offerId` versus `productId`), `minQuantity` basis/unit, region scope/cardinality, and behavior when the
+  related offer price or state changes remain unresolved owner decisions. Do not treat this endpoint shape as a final
+  schema/eligibility contract. `new_product` may not imply a discounted offer unless the owner confirms that meaning.
+- The current illustrative body below contains `productId` and therefore resembles Model B only; Model A would require
+  an offer target. The request schema must be finalized after the owner chooses the target model. `regionId` cardinality
+  and `minQuantity` unit are also not settled.
 - Request: `{ "type", "title", "productId", "oldPrice", "newPrice", "discountPercent", "minQuantity", "regionId", "startsAt", "endsAt" }`.
-- Errors: `PROMOTION_PRICE_NOT_LOWER`, `PROMOTION_DATE_INVALID`, `VALIDATION_FAILED`.
+- Errors: `PROMOTION_PRICE_NOT_LOWER` where FR-069 applies to a promotion price, `PROMOTION_DATE_INVALID`, `VALIDATION_FAILED`.
 ### `PATCH /dealer/promotions/:id` — `promotion:update`.
 ### `DELETE /dealer/promotions/:id` — cancel.
 

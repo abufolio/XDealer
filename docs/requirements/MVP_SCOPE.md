@@ -1,6 +1,6 @@
 # MVP Scope
 
-Source: `[FROM_TZ §15]`, `[FROM_TZ §22]`, plus the task-owner brief.
+Source: `[FROM_TZ §15]`, `[FROM_TZ §22]`, and current explicit project-owner scope direction.
 
 The boundary is strict. The TZ states it explicitly so the project is not over-complicated.
 
@@ -22,7 +22,6 @@ The boundary is strict. The TZ states it explicitly so the project is not over-c
 | 12 | Contact statistics | [DATA_FLOW](../architecture/DATA_FLOW.md) |
 | 13 | Price freshness control | [DATABASE_RULES](../database/DATABASE_RULES.md) |
 | 14 | Responsive web design | [RESPONSIVE_DESIGN](../frontend/RESPONSIVE_DESIGN.md) |
-| 15 | Telegram Mini App (same frontend/backend) | [TELEGRAM_ARCHITECTURE](../architecture/TELEGRAM_ARCHITECTURE.md) `[FROM_TASK_BRIEF]` |
 
 ## 2. Phase 2 — next development `[FROM_TZ §15]`
 
@@ -35,6 +34,9 @@ The boundary is strict. The TZ states it explicitly so the project is not over-c
 - Extended advertising cabinet.
 - API integration for large distributors.
 - ERP and CRM integration.
+
+Telegram Mini App is optional/deferred and is not a committed MVP or Phase 2 deliverable without a separate scope
+decision. This does not defer Telegram contact or notifications required by the TZ.
 
 ## 3. Explicitly not in the MVP `[FROM_TZ §15]`
 

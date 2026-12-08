@@ -8,7 +8,8 @@ Conventions:
 - `created_at` / `updated_at` on mutable tables.
 - `deleted_at` is **not** global: it exists only where a soft-deleted row must remain queryable (`users`, `companies`).
   Lifecycle tables use `status`; history tables are append-only. Policy: [DATABASE_RULES §8](DATABASE_RULES.md).
-- All money is `DECIMAL(14,2)`; all quantities are `NUMERIC(12,3)`. No floating point.
+- Money is `DECIMAL(14,2)`; quantities with an established unit/precision contract are `NUMERIC(12,3)`, except
+  `promotions.min_quantity`, whose precision and scale remain unresolved pending its quantity basis/unit. No floating point.
 - Status values are defined once in [DATABASE_RULES §9](DATABASE_RULES.md).
 
 ## Identity
@@ -21,7 +22,7 @@ Conventions:
 | email | varchar(255) | yes | Optional |
 | password_hash | text | yes | Argon2id; null for phone-only |
 | full_name | varchar(150) | no | Display name |
-| telegram_id | bigint | yes | Unique Telegram user id |
+| telegram_id | bigint | yes | Unique when present; multiple NULLs valid. Specified, not implemented; see [DATABASE_RULES §13.1](DATABASE_RULES.md) |
 | preferred_language | varchar(8) | no | `uz-Latn` default, `ru` |
 | status | enum | no | active, blocked, deleted |
 | last_login_at | timestamptz | yes | |
@@ -68,8 +69,8 @@ Unique `(user_id, role_id)`.
 | expires_at | timestamptz | yes | Optional expiry |
 | created_at | timestamptz | no | |
 
-Unique `(user_id, permission_id, company_id)` — implemented as two partial unique indexes (one for
-`company_id IS NULL`, one for `company_id IS NOT NULL`) because `NULL` is distinct in a plain unique constraint.
+Unique scope is specified, not implemented: `UNIQUE (user_id, permission_id) WHERE company_id IS NULL` and
+`UNIQUE (user_id, permission_id, company_id) WHERE company_id IS NOT NULL`; see [DATABASE_RULES §13.1](DATABASE_RULES.md).
 Resolution order: user grant → role permissions → deny.
 
 ### otp_codes
@@ -102,6 +103,7 @@ No Telegram payload, no `initData`, and no token is stored here. `auth_method` r
 
 ### refresh_tokens
 `id uuid PK · user_id uuid · session_id uuid · token_hash text UNIQUE · expires_at timestamptz · revoked_at timestamptz null · replaced_by uuid null · created_at timestamptz`
+Unique on `token_hash` is specified, not implemented.
 
 ## Tenancy
 
@@ -111,7 +113,7 @@ No Telegram payload, no `initData`, and no token is stored here. `auth_method` r
 | id | uuid | no | PK — the tenancy root |
 | type | enum | no | store, dealer, distributor |
 | name | varchar(200) | no | Company name |
-| stir | varchar(20) | yes | Unique when present; required for dealers `[FROM_TZ §5.1]` |
+| stir | varchar(20) | yes | Unique when present; multiple NULLs valid where business permits. Required for dealers `[FROM_TZ §5.1]`; specified, not implemented in [DATABASE_RULES §13.1](DATABASE_RULES.md) |
 | legal_address | text | yes | |
 | region_id / district_id | uuid | yes | Activity/legal region |
 | logo_url | text | yes | S3 key/URL |
@@ -145,7 +147,7 @@ Unique `(company_id, user_id)`.
 | name | varchar(150) | no | |
 | address | text | yes | |
 | region_id / district_id | uuid | no | Branch service area |
-| is_main | boolean | no | Exactly one per company (partial unique index) |
+| is_main | boolean | no | At most one per company; partial unique index specified, not implemented |
 | is_active | boolean | no | Archive instead of delete |
 | created_at / updated_at | timestamptz | | |
 
@@ -162,6 +164,8 @@ Profile only. Identity and verification live on `companies`.
 There is deliberately **no** `dealers.status`: public visibility is decided by `companies.status` (AR-02).
 
 ## Geography
+
+GeographyModule owns geographic reference data. `dealer_service_regions` is an assignment owned by DealersModule.
 
 ### regions
 | Column | Type | Null | Meaning |
@@ -180,8 +184,9 @@ There is deliberately **no** `dealers.status`: public visibility is decided by `
 
 ### dealer_service_regions
 `id uuid PK · company_id uuid · region_id uuid · district_id uuid null`
-Unique per scope, implemented as two partial indexes (`district_id IS NULL` / `IS NOT NULL`) because `NULL` is
-distinct. This is the **envelope** only; see [DATABASE_RULES §10](DATABASE_RULES.md).
+Unique per scope is specified, not implemented: `(company_id, region_id) WHERE district_id IS NULL` and
+`(company_id, region_id, district_id) WHERE district_id IS NOT NULL`. Ordinary PostgreSQL UNIQUE permits multiple
+NULLs; see [DATABASE_RULES §10 and §13.1](DATABASE_RULES.md).
 
 ## Catalog
 
@@ -233,7 +238,7 @@ indexes (AR-07).
 | product_id | uuid | no | FK products |
 | barcode | varchar(64) | no | As printed; **UNIQUE** `[FROM_TZ §7.2]` |
 | barcode_normalized | varchar(64) | no | Digits only, leading zero stripped for GTIN lengths |
-| is_primary | boolean | no | One primary per product (partial unique index) |
+| is_primary | boolean | no | At most one primary per product; partial unique index specified, not implemented |
 
 Many barcodes per product are allowed (multipacks, regional codes). Matching uses `barcode_normalized`; uniqueness
 uses `barcode`.
@@ -270,7 +275,7 @@ uses `barcode`.
 | currency | char(3) | no | `UZS` in MVP (D-10, `[PROPOSED]`); CHECK rejects other values |
 | selling_unit | enum | no | piece, gram, kilogram, milliliter, liter, box |
 | pack_quantity | numeric(12,3) | yes | Product base units per `box`; NULL unless `selling_unit='box'` |
-| min_order_qty | numeric(10,3) | no | >0 |
+| min_order_qty | numeric(12,3) | no | >0; minimum-order unit semantics unresolved |
 | min_order_unit | enum | no | Same vocabulary as `selling_unit` |
 | delivery_terms | text | yes | |
 | availability_status | enum | no | in_stock, out_of_stock, on_order |
@@ -282,7 +287,7 @@ uses `barcode`.
 | created_by / updated_by | uuid | yes | |
 | created_at / updated_at | timestamptz | | |
 
-Uniqueness (AR-01) — two partial unique indexes, not one constraint:
+Uniqueness (AR-01) — two partial unique indexes specified, not implemented:
 
 ```sql
 UNIQUE (company_id, product_id) WHERE branch_id IS NULL     AND status <> 'archived'
@@ -300,9 +305,12 @@ per scope, not one per unit type (D-01).
 
 ### offer_regions
 `id uuid PK · offer_id uuid · region_id uuid · district_id uuid null`
-Unique per scope via two partial indexes. Must be a subset of `dealer_service_regions` (AR-09).
+Unique scope is specified, not implemented: `(offer_id, region_id) WHERE district_id IS NULL` and
+`(offer_id, region_id, district_id) WHERE district_id IS NOT NULL`. Must be a subset of `dealer_service_regions`
+(AR-09); see [DATABASE_RULES §13.1](DATABASE_RULES.md).
 
 ### offer_price_history
+Owned by PricingModule; OffersModule invokes its append operation in the price transaction.
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
@@ -319,24 +327,41 @@ Unique per scope via two partial indexes. Must be a subset of `dealer_service_re
 Append-only; never updated or deleted.
 
 ### promotions
+
+**Target model remains unresolved.** Keep these as alternatives pending owner approval; no target, quantity basis,
+region cardinality, or invalidation rule is selected here:
+
+- **Model A (recommended MVP proposal): offer-level target.** One promotion references one offer; applicability can
+  inherit the offer's region/branch scope, subject to an owner decision on whether narrower/wider promotion regions
+  are allowed. `min_quantity` must name a unit/basis before eligibility can be computed.
+- **Model B (alternative): product-level target.** Promotion references a product and the eligible offer set is
+  selected at read time. This requires an explicit rule for which dealer/company offers qualify and how regions
+  intersect. It cannot safely infer that every offer for the product participates.
+
+The current `type='new_product'` creates a compatibility question: a product-level announcement may have no offer or
+price, while the documented promotion requirements include price validation. Preserve both concepts only if the owner
+confirms whether `new_product` is a price promotion or a catalog announcement; do not apply `new_price < offer.price`
+to it by assumption. Current request/response shapes are provisional until target and quantity semantics are approved.
+
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
 | company_id | uuid | no | FK companies (dealer) |
-| offer_id | uuid | yes | FK dealer_offers — preferred link `[PROPOSED]` (AR-18) |
-| product_id | uuid | yes | FK products |
+| offer_id | uuid | yes | Model A alternative target; cardinality and requiredness unresolved |
+| product_id | uuid | yes | Model B alternative target; cardinality and requiredness unresolved |
 | type | enum | no | percent, special, qty_discount, limited, new_product |
 | title | varchar(150) | no | |
 | description | text | yes | |
-| old_price / new_price | decimal(14,2) | yes / no | |
+| old_price / new_price | decimal(14,2) | yes / unresolved by promotion type | FR-069 price comparison applies where the selected promotion semantics include a price; requiredness of `new_price` for `new_product` and the selected target remain unresolved |
 | discount_percent | numeric(5,2) | yes | 0 < p ≤ 100 |
-| min_quantity | numeric(10,3) | yes | |
+| min_quantity | numeric (precision/scale unresolved) | yes | Quantity basis/unit unresolved; no eligibility semantics selected |
 | starts_at / ends_at | timestamptz | no | CHECK `ends_at > starts_at` |
 | status | enum | no | scheduled, active, expired, cancelled |
 | created_at | timestamptz | no | |
 
-Rule: `new_price < offer.price` at create **and** re-validated when the offer's price changes; a promotion may not
-outlive an archived offer.
+FR-069 requires a promotion price to be lower than an offer price where that rule applies. Which promotion types carry
+such a price, how the target offer is selected under either model, and what happens after an offer-price/state change
+remain unresolved. No automatic revalidation, invalidation, or lifetime coupling to offer archival is specified here.
 
 ## Engagement
 
@@ -346,7 +371,8 @@ UNIQUE `(user_id, target_type, target_id)`. Polymorphic target validated in the 
 
 ### recently_viewed
 `id uuid PK · user_id uuid · product_id uuid · viewed_at timestamptz`
-UNIQUE `(user_id, product_id)` with upsert on view; pruned to the last **20** per user (`recently_viewed.max`, settings).
+UNIQUE `(user_id, product_id)` is specified, not implemented; proposed upsert on view; pruned to the last **20** per
+user (`recently_viewed.max`, settings).
 
 ### contact_events
 | Column | Type | Null | Meaning |
@@ -406,7 +432,8 @@ Partial unique: one live subscription per company over
 | paid_at | timestamptz | yes | |
 | created_at | timestamptz | no | |
 
-UNIQUE `(provider, external_id)` where `external_id IS NOT NULL`.
+`UNIQUE (provider, external_id) WHERE external_id IS NOT NULL` is specified, not implemented; see
+[DATABASE_RULES §13.1](DATABASE_RULES.md).
 
 ## Governance
 
@@ -462,11 +489,14 @@ Keys with defaults: `freshness.fresh_days=3`, `freshness.update_days=7`, `freshn
 | source | enum | no | moderator, dealer, system |
 | created_at | timestamptz | no | |
 
-UNIQUE `(product_id, term_normalized, locale)`.
+Nullable uniqueness is specified, not implemented: `UNIQUE (product_id, term_normalized) WHERE locale IS NULL` and
+`UNIQUE (product_id, term_normalized, locale) WHERE locale IS NOT NULL`; see [DATABASE_RULES §13.1](DATABASE_RULES.md).
 
 ### search_synonyms
 `id uuid PK · term_from text · term_to text · locale varchar(8) null · is_active boolean`
-UNIQUE `(term_from, locale)`. Both sides normalized. Curated by a moderator.
+Both sides normalized. Curated by a moderator. Nullable uniqueness is specified, not implemented:
+`UNIQUE (term_from) WHERE locale IS NULL` and `UNIQUE (term_from, locale) WHERE locale IS NOT NULL`; see
+[DATABASE_RULES §13.1](DATABASE_RULES.md).
 
 ## Ops
 
@@ -475,7 +505,8 @@ UNIQUE `(term_from, locale)`. Both sides normalized. Curated by a moderator.
 
 ### import_job_errors
 `id uuid PK · job_id uuid · row_number int · column_name varchar(60) null · message text · raw_value text null`
-UNIQUE `(job_id, row_number, column_name)`.
+Intended uniqueness involving nullable `column_name` is unresolved; see [DATABASE_RULES §13.1](DATABASE_RULES.md).
+PostgreSQL ordinary UNIQUE permits multiple NULLs. No implementation is claimed.
 
 ### export_jobs
 `id uuid PK · requester_id uuid · company_id uuid null · type varchar(40) · status enum(queued, processing, completed, failed) · storage_key text null · created_at · completed_at · expires_at timestamptz null`

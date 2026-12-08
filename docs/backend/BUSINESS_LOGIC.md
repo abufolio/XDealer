@@ -1,5 +1,8 @@
 # Business Logic
 
+> Quantity-normalization contract below is a **proposed technical specification pending the relevant owner decision**;
+> D-03 remains Proposed. It is not implemented or runtime-verified.
+
 The algorithms that must be correct. Each is a service-level responsibility, tested explicitly.
 
 ## 1. Product matching and dedupe
@@ -44,24 +47,39 @@ The authoritative model is [DATABASE_RULES §2](../database/DATABASE_RULES.md). 
 factor_to_base(unit):
   piece 1 | gram 1 | kilogram 1000 | milliliter 1 | liter 1000 | box: N/A (packaging)
 
-quantity_in_base_units(offer):
+quantity_in_base_units(offer, product):
   if offer.selling_unit == box:
     require offer.pack_quantity > 0
     return offer.pack_quantity
-  return 1 * factor_to_base(offer.selling_unit)
+  if offer.selling_unit == piece: return product.base_quantity
+  if offer.selling_unit in {gram, milliliter}: return 1
+  if offer.selling_unit in {kilogram, liter}: return 1000
 
-normalized_price(offer):
-  return round(offer.price / quantity_in_base_units(offer), 6)   # NUMERIC(20,6)
+quantity_in_comparison_units(offer, product):
+  q = quantity_in_base_units(offer, product)
+  count -> q pieces
+  mass  -> q grams / 1000 kilograms
+  volume -> q milliliters / 1000 liters
+
+normalized_price(offer, product):
+  return ROUND_HALF_UP(offer.price / quantity_in_comparison_units(offer, product), 6)
 
 comparison_unit(dimension):
   count -> piece | mass -> kilogram | volume -> liter
 ```
 
+`ROUND_HALF_UP` is the explicit rounding mode and matches the general numeric rounding policy in
+[DATABASE_RULES §1](../database/DATABASE_RULES.md).
+
 Rules:
 
 - Comparison happens **only within one product**. A product has one dimension, so mass and volume offers can never
   meet in one comparison list.
-- `box` is packaging, not a unit: it requires `pack_quantity` (product base units per box).
+- `box` is packaging, not a unit: it requires `pack_quantity` (total product base units per box); do not multiply it
+  by `product.base_quantity`.
+- Reject selling units incompatible with the product dimension. For mass/volume products, `piece` means one product
+  item and uses `product.base_quantity`. Use exact decimal arithmetic, never floating point. `min_order_qty` and
+  `min_order_unit` remain separate from price normalization; minimum-order unit semantics remain unresolved.
 - A box offer without a valid `pack_quantity` is rejected at write time, never stored uncomparable.
 - Ranking and price filters use `normalized_price`, not the raw `price`.
 - No floating point anywhere on this path.
@@ -178,8 +196,8 @@ canAccessAnalytics(company, level):
 
 - `plans.limits` has a fixed validated shape ([DATABASE_RULES §12](../database/DATABASE_RULES.md)); unknown keys are
   rejected.
-- Limits are enforced **inside the write transaction** with the subscription row locked, so two concurrent imports
-  cannot exceed the cap.
+- Limits are enforced inside the write transaction by locking company `FOR UPDATE` and then the applicable
+  subscription row `FOR UPDATE`, following the company → subscription order in [DATABASE_RULES §13](../database/DATABASE_RULES.md).
 - On expiry, restrictions apply but data is retained `[FROM_TZ §11.2]`.
 
 ## 10. Subscription lifecycle
@@ -202,9 +220,13 @@ terminate now          → subscription.status=cancelled
 
 ## 11. Promotion lifecycle
 
-- Create validates `new_price < offer.price`, `ends_at > starts_at`, region in dealer service regions.
+- Preserve the documented date invariant `ends_at > starts_at` and automatic end-of-period deactivation.
+- FR-069 requires a promotion price lower than an offer price where applicable. Promotion target, type applicability,
+  region cardinality, and offer-price-change behavior remain unresolved; do not implement a blanket price check,
+  revalidation, or invalidation until those decisions are made.
 - A cron marks `active` when `starts_at` passes and `expired` when `ends_at` passes.
-- Expired promotion no longer appears; offer price is unaffected.
+- Expired promotions are no longer returned as active. Whether a promotion changes `dealer_offers.price` is unresolved;
+  no price-mutation behavior is specified here.
 
 ## 12. Verification logic
 
