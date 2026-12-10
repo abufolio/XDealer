@@ -63,7 +63,11 @@ sequenceDiagram
 | `confirmed_by` | Manual confirmer |
 | `paid_at` | When settled |
 
-The schema does not change to add a provider; only a webhook handler and credentials are added.
+These fields are what the **manual MVP** needs. They do not by themselves make the schema provider-ready: an
+automated provider integration also needs the event-identity and receipt elements described in §5, which are
+unresolved and unimplemented. So the schema does not change to ship the manual MVP, but adding a provider may
+require a receipt keyed by `(provider, event_id)`. Do not describe the current schema as provider-ready until §5
+is resolved.
 
 ## 5. Webhook rules
 
@@ -73,6 +77,10 @@ The schema does not change to add a provider; only a webhook handler and credent
   receipt keyed by `(provider, event_id)` in the same transaction as payment/subscription changes. The event-id
   availability and receipt schema are unresolved and not implemented; until resolved, do not claim reliable webhook
   idempotency.
+- **Provider event deduplication is not the same as client command idempotency.** Client retry safety (same tenant/actor
+  scope and key with the same payload replaying a committed result) is a separate API contract documented in
+  `api/API_CONVENTIONS.md` §8. Neither mechanism can be assumed to satisfy the other, and no provider webhook
+  processing exists in the MVP.
 - Return the provider-required response format.
 - Never activate a plan on an unverified webhook.
 - Log the event, not the secret.

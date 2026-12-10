@@ -548,8 +548,10 @@ feature (rate source, refresh, historical rate) that the TZ does not require.
 
 ### Backend consequences
 
-- DTOs accept `currency` as an optional constant (`UZS`), not a free enum; omitting it defaults to `UZS` on the
-  server and is recorded explicitly.
+- DTOs accept `currency` as an optional constant (`UZS`), not a free enum. The behaviour for an **omitted**
+  `currency` is **unresolved**: the recommended decision above forbids defaulting a missing currency, so this bullet
+  must not be read as a server-side default. Omitted, null and empty input is one unresolved API-contract question
+  (Q-02) that must be recorded as one documented behaviour before implementation.
 - Import rejects a non-UZS cell with `UNSUPPORTED_CURRENCY` and reports the row number; it never rewrites the value.
 - Manual payment confirmation requires the payment currency to equal the plan currency (both UZS).
 
@@ -580,8 +582,9 @@ field.
 ### Acceptance criteria
 
 1. Creating or importing an offer with `currency != 'UZS'` fails with `UNSUPPORTED_CURRENCY` and no row is written.
-2. Omitting `currency` on a write stores `UZS` explicitly; an empty or null value is rejected or defaulted
-   consistently (one documented behaviour).
+2. `currency` handling on write distinguishes present, omitted, and null/empty input, with one documented behaviour
+   recorded for each. The behaviour for omitted and for null/empty input is **unresolved**; no server-side default is
+   assumed until that behaviour is recorded.
 3. Plan and payment rows also reject non-UZS values.
 4. Comparison and lowest price operate on one currency; no converted value is stored.
 5. Removing the constraint is documented as RM-37, not done ad hoc.

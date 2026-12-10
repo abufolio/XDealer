@@ -7,10 +7,26 @@
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida 28 ta qaror kartasi bor. Bu son 33 ta eski owner-section kartasi emas: D-04…D-08 texnik qarorlar
-sifatida boshqa bo‘limga o‘tkazildi, Q-13 esa TZ §15’da allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar
-bo‘limida 12 ta item bor: D-04…D-08, TD-01…TD-07. Q-01…Q-03 D-09…D-11 bilan bog‘liq manba IDlari; alohida qayta
-sanalmaydi.
+Quyidagi owner bo‘limida **28 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+
+- **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
+- **10 ta yangi register kartasi:** ODR-P01…P07, ODR-B01…B03.
+
+Kartalar **31 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
+shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
+allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 12 ta item bor: D-04…D-08, TD-01…TD-07.
+
+Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart emas:
+
+| O‘lchov | Soni | Izoh |
+|---|---:|---|
+| Owner kartalari | 28 | 18 legacy + 10 ODR |
+| Kartalardagi IDlar | 31 | 21 manba ID + 10 ODR ID |
+| §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
+
+Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
+qo‘shilmaydi.
 
 Owner uchrashuvida birinchi navbatda MVP scope o‘zgarishi bor-yo‘qligi, branch offer siyosati, price-comparison ma’nosi,
 offer visibility va promotions qarorlari ko‘riladi. Uchrashuv yakunida faqat owner qarorlari logi to‘ldiriladi. Technical
@@ -23,14 +39,16 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 | Jami register item/card | 41 | 28 owner + 12 technical + Q-13 bo‘yicha 1 scope qaydi |
 | Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03 |
 | Yangi register owner IDs | 10 | ODR-P01…P07 va ODR-B01…B03; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 31 | 21 manba ID (D/Q) + 10 ODR ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 12 | D-04…D-08; TD-01…TD-07 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
-| Legal yoki tashqi ekspert input’i zarur bo‘lgan owner kartalari | 3 | Q-05, Q-06, Q-10; provider fiscalization ham keyingi bosqichda legal/accounting ko‘rigini talab qiladi (TD-05) |
+| Legal yoki tashqi ekspert input’i zarur bo‘lgan owner kartalari | 3 | Asosiy basis legal bo‘lganlar: Q-05, Q-06, Q-10. Q-07 advertising/legal ko‘rigini talab qiladi, TD-05 provider fiscalization esa keyingi bosqichda legal/accounting ko‘rigini talab qiladi |
 
 Counts are cards/items, not a claim that all source IDs are separate owner decisions. Q-01…Q-03 mos ravishda D-09…D-11
 bilan bitta owner qarori sifatida yuritiladi. D-07/D-08 technical model va deletion mechanics; owner-facing stale visibility
-qarori ODR-B03, retention esa Q-06/Q-10 ostida yuritiladi.
+qarori ODR-B03, retention esa Q-06/Q-10 ostida yuritiladi. §10 log 27 qator, chunki Q-16 D-11 qatoriga birlashgan —
+bu yo‘qolgan qaror emas, birlashtirilgan yozuv.
 
 ## 2. Dalil va status qoidalari
 
@@ -128,7 +146,17 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-10; `docs/architecture-review/OPEN_QUESTIONS.md` §Q-02;
   `docs/database/DATABASE_RULES.md` §1; TZ §7.2.
 - **Business question:** MVP offer narxi qaysi valyutada qabul qilinadi?
-- **Current documented position:** UZS-only, currency column retained va FX yo‘q — Proposed. D-10 bir joyda missing currency’ni default qilmaslikni, boshqa joyda omission’ni UZS deb default qilishni aytadi. `docs/database/DATABASE_RULES.md` §1 UZS check/FX holatini belgilaydi, API omitted/null/empty behavior’ni emas.
+- **Current documented position:** UZS-only, currency column retained va FX yo‘q — Proposed.
+- **Contradiction location (aniq):** ziddiyat registerda emas, `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-10
+  matnida: “Recommended decision” 3-bandi “No silent conversion to UZS and no defaulting a missing currency” deydi,
+  “Backend consequences” esa “omitting it defaults to `UZS` on the server and is recorded explicitly” deydi, va
+  acceptance criterion 2 “rejected or defaulted consistently (one documented behaviour)” deb ikkalasini ochiq qoldiradi.
+  `docs/database/DATABASE_RULES.md` §1 faqat UZS check/FX holatini belgilaydi, API omitted/null/empty behavior’ni emas.
+- **Responsibility split:**
+  - **Owner qarori:** MVP UZS-only bo‘ladimi (Q-02).
+  - **Technical/API qarori:** omitted, null, empty va invalid currency qiymatlari uchun xatti-harakat — bitta hujjatlashtirilgan
+    behaviour; bu owner siyosati emas va server-side default sifatida taxmin qilinmaydi.
+  - **Database qarori:** `currency` ustuni va `CHECK (currency = 'UZS')` oqibatlari, `[PROPOSED]` holati saqlanadi.
 - **Options:** UZS-only; UZS va USD cross-currency comparison’siz; yoki FX qoidali multi-currency. TZ’da currency alohida saqlanishi ko‘rsatilgan, MVP currency policy aniq emas.
 - **Technical consequences:** currency column va format/check, DTO/import validation — Technical Lead. Missing, null, empty alohida input holatlari API contract’da ajratiladi.
 - **Business consequences:** dealer USD price kiritishi mumkinmi; store mixed-currency narxni qanday tushunadi. FX yo‘q bo‘lsa mixed comparison yaroqsiz.
@@ -162,7 +190,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 | Branch offer eligible: active, valid, region mos, stale emas | Ko‘rsatish policy’si tasdiqlansin | Current proposal: eligible | Branch yutsa fallback yo‘q; boshqa precedence ham tanlanishi mumkin | Branch offer company-wide’ni override qiladimi? | Tanlangan policy’ni bir resolver’da qo‘llash |
 | Branch offer `out_of_stock` | Label bilan ko‘rsatish / hide / filter bilan ko‘rsatish — ochiq | Owner availability’ni eligibility gate qiladimi? | Agar branch ko‘rsatilsa fallback odatda talab qilinmaydi; hide bo‘lsa fallback to‘sadimi — ochiq | Visibility va fallback suppression’ni tanlash | Availability visibility’dan mustaqilmi yoki candidate predicate’ning qismimi |
 | Branch offer expired | Public ko‘rinmasligi — current proposal | Current proposal: ineligible | Eligible company offer bo‘lsa fallback mumkin; owner tasdig‘i kerak | Expired branch fallback’ni to‘sadimi? | Validity check va fallback ketma-ketligi |
-| Branch offer stale | Warning bilan ko‘rsatish yoki yashirish — D-07 policy bilan bog‘liq | Current proposal: stale `hide_stale` ga qarab candidate | Yashirilsa fallback ochiladimi — policy tasdiqlansin | Stale branch override bo‘lib qoladimi? | Freshness filter/fallback order |
+| Branch offer stale | Warning bilan ko‘rsatish yoki yashirish — owner siyosati **ODR-B03** da | Current proposal: stale `hide_stale` ga qarab candidate | Yashirilsa fallback ochiladimi — **ODR-B03** bilan birga tasdiqlansin | Stale branch override bo‘lib qoladimi va stale ko‘rinsinmi? (ODR-B03) | Freshness filter/fallback order; threshold qiymatlari D-07 texnik konfiguratsiyasi |
 | Branch offer store region’dan tashqarida | Store uchun ko‘rinmasligi — current proposal | Ineligible | Region’i mos eligible company offer fallback bo‘lishi mumkin | Region mismatch fallback’ni to‘smasligini tasdiqlash | `offer_regions` bo‘yicha filter |
 | Branch offer yo‘q | N/A | N/A | Company offer eligible va region-matching bo‘lsa ko‘rsatish — proposed | Company-wide offer fallback bo‘lishi mumkinmi? | Candidate existence va scope resolver |
 | Company offer mavjud va eligible | Scope policy’ga qarab | Eligible | Branch eligible bo‘lsa fallback emas; branch yaroqsiz/yo‘q bo‘lsa fallback varianti | Hybrid priority va fallback’ni tasdiqlash | Branch candidates’dan so‘ng company candidate |
@@ -286,7 +314,9 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 - **Source references:** `docs/architecture-review/OPEN_QUESTIONS.md` §Q-11; `docs/requirements/BUSINESS_REQUIREMENTS.md` §BR-027;
   TZ §5.8.
 - **Business question:** staff company’ning barcha branch’lariga kira oladimi yoki faqat tanlangan branch’largami?
-- **Current documented position:** company-scoped membership; TZ branch-level permission requirement bermaydi.
+- **Current documented position:** company-scoped membership. TZ §5.8 faqat rollarni (Owner/Manager/Operator) va har bir
+  xodim harakati qayd etilishini belgilaydi; branch-scope talab qilmaydi (`docs/architecture-review/OPEN_QUESTIONS.md`
+  §Q-11 ham shu xulosani beradi).
 - **Options:** company-wide; membership’da optional branch; alohida branch membership.
 - **Technical consequences:** faqat branch isolation tanlansa membership schema/authorization query kengayadi; permissions table writer alohida TD-01.
 - **Business consequences:** branch manager boshqa branch narxini o‘zgartira oladimi.
@@ -363,11 +393,21 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 
 - **Category:** Product behavior / Trust.
 - **Status:** Unresolved; D-07 implementation decision remains Proposed.
-- **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-07;
-  `docs/database/DATABASE_RULES.md` §§3, 3.1; `docs/backend/BUSINESS_LOGIC.md` §4;
-  `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-14, Q-16; TZ §§5.4, 14.3, 21.
+- **Source references:** TZ §5.4 (4-band), TZ §21-03, TZ §14.3;
+  `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-07; `docs/database/DATABASE_RULES.md` §§3, 3.1;
+  `docs/backend/BUSINESS_LOGIC.md` §4; `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-14, Q-16.
 - **Business question:** stale price public search’da qanday ko‘rsatiladi?
-- **Current documented position:** stale warning yoki settings bo‘yicha hide qilish Proposed; TZ warning/hide qilishni talab qiladi, lekin qaysi variantni tanlamaydi.
+- **TZ evidence (verbatim):**
+  - **TZ §5.4(4):** “Eskirgan taklif foydalanuvchiga alohida ogohlantirish bilan ko‘rsatiladi yoki sozlamaga muvofiq
+    qidiruvdan chiqariladi.” Ya’ni TZ ikkala variantni ham ochiq qoldiradi — tanlov owner’niki.
+  - **TZ §21-03:** “Eskirgan narxlar yashirilishi yoki aniq ogohlantirilishi kerak.”
+  - **TZ §14.3:** platforma kiritilgan narxni avtomatik haqiqat deb tasdiqlamaydi; taklifning faol yoki eskirganligi
+    ko‘rsatiladi.
+- **TZ baseline (default, owner tanlovi emas):** 0–3 kun — yangi narx; 4–7 kun — yangilash tavsiya etiladi;
+  8–14 kun — eskirgan narx; 15+ kun — avtomatik ravishda faol qidiruvdan chiqarish. TZ: “Bu muddatlar admin paneldan
+  o‘zgartiriladigan bo‘lsin” — shuning uchun qiymatlar `system_settings` konfiguratsiyasi, yangi owner threshold qarori
+  emas va bu karta ularni qayta tasdiqlatmaydi.
+- **Current documented position:** stale warning yoki settings bo‘yicha hide qilish Proposed; TZ warning/hide qilishni talab qiladi, lekin qaysi variantni tanlamaydi. Baseline qiymatlar TZ’dan olingan, ixtiro qilinmagan.
 - **Options:** warning bilan ko‘rsatish; default yashirish; explicit filter bilan ko‘rsatish.
 - **Technical consequences:** technical team status/freshness representation va query filter’ni tanlaydi; bu karta schema field tanlamaydi.
 - **Business consequences:** store’ning stale price’ga ishonchi va diler offer’ining ko‘rinishi.
@@ -497,6 +537,10 @@ P07 creation eligibility and P05 later transitions are separate decisions. No ou
 - **Business question:** one import row uchun bir nechta column-less generic error userga ko‘rsatilishi mumkinmi?
 - **Current position:** NULL ma’nosi/multiplicity unresolved; PostgreSQL ordinary UNIQUE bir nechta NULL row’ga ruxsat beradi.
 - **Options:** one generic error per job/row; multiple generic errors; another user-visible grouping. Do not choose a unique key here.
+- **Scope boundary:** owner faqat **user-visible multiplicity**’ni tanlaydi — `IMPLEMENTATION_READINESS_GATE.md` IR-09
+  ham `import_job_errors.column_name` semantikasini owner qarori deb ko‘rsatadi. Error identity, unique key/index va
+  duplicate-suppression da’vosi texnik; ular owner savoli emas va bu karta ularni tanlamaydi. Tasnif: feature-specific
+  (import), whole-schema blocker emas.
 - **Consequences:** import result cardinality and duplicate-error experience.
 - **Recommendation:** owner confirms displayed error multiplicity; architect defines error identity/index after that.
 - **Dependencies:** import review UI/error contract; Prisma/index choice later.
@@ -506,6 +550,24 @@ P07 creation eligibility and P05 later transitions are separate decisions. No ou
 ## 6. Technical Lead / Architecture decisions
 
 These are not owner approvals. Responsible roles make and record technical dispositions, escalating only if the result changes a business requirement. D-series status remains as recorded in the source ADR.
+
+### 6.0 Status vocabulary and approval authority
+
+- `docs/architecture-review/ARCHITECTURE_DECISIONS.md` glossary: **Proposed** — “recommended by this review, awaiting
+  project-owner approval”; **Accepted** — “approved explicitly by the project owner”; va “no decision may be marked
+  Accepted by an agent. Only the project owner can do that”.
+- Demak ikki xil authority bor: **mazmun/tavsiya disposition’i** — Technical Lead/Architect (D-04…D-08, TD-01…TD-07);
+  **status acceptance** — faqat project owner. §11 texnik disposition’ni yozadi; hech bir status `Accepted` ga
+  o‘tkazilmaydi va bu registerda `Accepted` so‘zi holat sifatida ishlatilmaydi.
+- Yuqoridagi “These are not owner approvals” iborasi “D-series Architect tomonidan yopilgan” degani **emas**: u faqat
+  §11 logiga owner biznes qarori yozilmasligini bildiradi. Shuning uchun bu ikki gap ziddiyat emas.
+- **ADR governance:** `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §14 (1–2 bandlar) ADR-001 closure
+  va ADR-002…ADR-005 tasdiqini owner authority deb sanaydi. Bu to‘g‘ri — ADR statusini faqat owner `Accepted` qila
+  oladi. Lekin ADR mazmuni texnik arxitektura tanlovi: owner uni biznes siyosati sifatida emas, governance akti
+  sifatida tasdiqlaydi. Shu bois ADR closure §10 biznes logiga qator bo‘lib qo‘shilmaydi (log 27 qator bo‘lib qoladi)
+  va **TD-06** orqali §11 da yuritiladi.
+- **Joriy ADR holati (o‘zgartirilmaydi):** ADR-001 qisman owner-approved (Prisma, Prisma 7.x Stable, Node.js 24 LTS);
+  qolgan stack tanlovlari Technical Lead va formal closure kutmoqda; ADR-002…ADR-005 tasdiqlanmagan.
 
 ### D-04 — Company context selector and authorization
 
@@ -544,6 +606,15 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - **Responsible role:** Database/Backend Architect.
 - **Technical question:** represent offer lifecycle (`active/archived`) separately from price freshness (`fresh/.../excluded`).
 - **Recommendation:** keep separate state dimensions; availability and freshness remain distinct attributes.
+- **Configuration boundary (TZ §5.4):** boshlang‘ich freshness baseline — 0–3 kun yangi narx, 4–7 kun yangilash tavsiya
+  etiladi, 8–14 kun eskirgan, 15 kundan ortiq avtomatik faol qidiruvdan chiqarish — TZ bergan default qiymatlar; TZ
+  “Bu muddatlar admin paneldan o‘zgartiriladigan bo‘lsin” deydi. Shuning uchun ular `system_settings` orqali
+  boshqariladigan texnik konfiguratsiya, owner approval savoli emas. `docs/database/DATABASE_RULES.md` §3 shu
+  parametrlarni `system_settings` da saqlaydi.
+- **Owner-level policy:** stale offerni ogohlantirish bilan ko‘rsatish yoki yashirish tanlovi — ODR-B03. D-07 faqat
+  representation, filter va query mexanikasini beradi: konfiguratsiya owner siyosatini **bajaradi**, uni tanlamaydi.
+- **Retention / deletion split:** saqlash muddatlari legal/expert input (Q-06, Q-10); o‘chirish mexanikasi texnik (D-08).
+- **Owner approval question:** yo‘q — bu karta owner qarori ochmaydi.
 - **Dependencies:** owner visibility policies ODR-B03 and Q-16; D-11 resolver.
 - **Required evidence/gate:** enum/state transition review and query behavior test cases; stale visibility configuration must implement owner policy, not decide it.
 
@@ -556,6 +627,9 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - **Responsible role:** Database Architect / Security & Privacy reviewer.
 - **Technical question:** select per-table archive, soft-delete, hard-delete, or append-only mechanics that implement approved retention requirements.
 - **Recommendation:** per-table mechanics rather than global `deleted_at`; preserve FK integrity, audit provenance, and feasible deletion/anonymization. This does not set retention periods.
+- **Boundary:** o‘chirish mexanikasi (qaysi jadval `status`/`is_active`/`deleted_at`/append-only ishlatadi) — texnik
+  qaror, owner approval savoli emas. Saqlash muddatlari va lawful basis — legal/expert input (Q-06, Q-10), D-08 ularni
+  belgilamaydi, faqat bajariladigan mexanizm qoldiradi.
 - **Dependencies:** Q-06 legal matrix; Q-10 price-history retention; table lifecycle rules.
 - **Required evidence/gate:** table-by-table deletion/FK matrix; counsel review before production purge jobs; schema must preserve a feasible legal deletion/anonymization path.
 
@@ -610,7 +684,12 @@ These are not owner approvals. Responsible roles make and record technical dispo
   `docs/backend/MODULES.md` §20; TZ §§11.2, 15.
 - **Responsible role:** Payments/Database Architect; legal/accounting for fiscalization.
 - **Technical question:** once a provider is selected, what stable event identity and transactional receipt are required to deduplicate webhook delivery?
-- **Current evidence/conflict:** TZ §15 defers automated payments; `PAYMENT_PROVIDERS.md` says manual payment is MVP but schema/backend “must be ready” for automation. `external_id` identifies provider transaction, not each event; `(provider,event_id)` receipt is unresolved and unimplemented.
+- **Current evidence/conflict:** TZ §15 defers automated payments, lekin **TZ §11.2** o‘zi “ma’lumotlar bazasi va backend
+  keyinchalik avtomatik to‘lov integratsiyasiga tayyor bo‘lishi shart” deb talab qiladi — bu talabnining manbasi TZ,
+  `PAYMENT_PROVIDERS.md` emas. Hujjatlar orasidagi haqiqiy nomuvofiqlik `PAYMENT_PROVIDERS.md` ichida: §4 “The schema
+  does not change to add a provider” deydi, §5 esa event-id va receipt schema “unresolved and not implemented” deb
+  yozadi. `external_id` provider transaction’ni bildiradi, har bir event’ni emas; `(provider,event_id)` receipt
+  unresolved va unimplemented.
 - **Recommendation:** do not implement webhook receipt processing in MVP solely for future extensibility; do not call current design provider-ready until the minimum extension points are documented.
 - **Dependencies:** D-02 payment/subscription contract; D-10 currency; future provider contract.
 - **Required evidence/gate:** provider-specific event ID guarantees, signature rules, replay semantics, and legal receipt requirements before webhook implementation. MVP event receipt processing remains deferred.
@@ -622,7 +701,7 @@ These are not owner approvals. Responsible roles make and record technical dispo
   `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §§2–3, 16.
 - **Responsible role:** ADR decision authority / Technical Lead for evidence.
 - **Technical question:** record formal disposition of selected stack and independent production acceptance criteria for #31144.
-- **Recommendation:** keep ADR closure and Prisma safety disposition separate; no status change without authorized decision.
+- **Recommendation:** keep ADR closure and Prisma safety disposition separate; no status change without authorized decision. ADR statusini faqat project owner `Accepted` qiladi; TD-06 evidence va disposition yozuvini yuritadi, ruxsatni o‘zi bermaydi.
 - **Dependencies:** implementation authorization and selected stack patch.
 - **Required evidence/gate:** signed/recorded ADR outcome; issue-specific reproducible safety evidence before production. No runtime verification is claimed.
 
@@ -657,15 +736,37 @@ These are not owner approvals. Responsible roles make and record technical dispo
 
 - **Status:** Provider webhook integration is phase 2; manual subscription payment is MVP.
 - **Source references:** TZ §§11.2, 15; `docs/integrations/PAYMENT_PROVIDERS.md` §§1–5.
-- **Governance:** future provider extensibility is a technical design question (TD-05/TD-07), not permission to build webhook processing now. The contradictory “schema/backend must be ready” phrase remains unresolved until a minimum boundary is documented.
+- **Governance:** future provider extensibility is a technical design question (TD-05/TD-07), not permission to build webhook processing now. TZ §11.2 does require schema/backend readiness for later automation, so the unresolved part is the **minimum extension boundary** (§4 vs §5 inconsistency), not whether the requirement exists. MVP manual confirmation, future provider extensibility, provider event identity/receipt, and client command idempotency remain four separate concerns.
 
 ## 8. Database Freeze dependency map
 
 Classification applies to the relevant feature/schema; it does not imply every open item blocks the entire database.
+Har bir ochiq item aynan **bitta** kategoriyaga tushadi:
+
+| Kategoriya | Ma’nosi |
+|---|---|
+| **Whole logical schema blocker** | Bir nechta jadvalga ta’sir qiladigan umumiy kontrakt yopilmaguncha to‘liq model muzlatilmaydi |
+| **Feature-specific schema blocker** | Faqat bitta feature/modul jadvallarini muzlatishga to‘sqinlik qiladi; umumiy modelni emas |
+| **Module/API behavior blocker** | Schema shakli emas, endpoint/guard/query xatti-harakati aniqlanmagan |
+| **Implementation/production gate** | Kod yozilgandan keyin o‘lchanadigan/tekshiriladigan gate; logical schema’ni bloklamaydi |
+| **Deferred work** | MVP scope’ida emas; faqat scope o‘zgarsa qayta ochiladi |
 
 ### 8.1 Required before whole logical Database Freeze
 
-Current verdict remains **NO-GO**. Before claiming a whole-model freeze, close the shared core contracts that affect multiple tables:
+**Readiness-gate IR topilmalari (`IMPLEMENTATION_READINESS_GATE.md` §12) — kategoriya xaritasi.** Har biri gate’dagi
+haqiqiy ta’rifga ko‘ra tasniflandi; hammasi avtomatik ravishda whole-schema blocker emas.
+
+| IR | Gate severity / bosqich | Kategoriya | Asos |
+|---|---|---|---|
+| IR-02 | Faqat §12 matritsasida; §5.4 da topilma yozuvi yo‘q | **Evidence gap — tasniflanmagan** | Gate IR-02 ni Database Freeze blocker deb sanaydi, lekin uni repositoryning hech bir joyida ta’riflamaydi. Kategoriyani taxmin qilmasdan aniqlab bo‘lmaydi; faqat gate matritsasi shunday degani uchun freeze ro‘yxatida turadi |
+| IR-03 | CRITICAL; Database Freeze + Initial Migration | Whole logical schema blocker | `products` indekslari `normalized_name`, `search_vector`, `search_text` ustunlariga tayanadi, ular kanonik jadvalda yo‘q |
+| IR-08 | HIGH; Database Freeze (§16 bilan superseded izohi) | Whole logical schema blocker | Quantity precision/formula kontrakti birinchi migratsiyada muzlaydi; qolgan ish — kontrakt review va logical schema review |
+| IR-09 | HIGH; Initial Migration | Whole logical schema blocker (unique keylar) | `search_synonyms`, `product_search_terms`, `import_job_errors` da NULL-distinct teshiklari; indeks migratsiyada tanlanadi |
+| IR-12 | MEDIUM; Promotions module | Feature-specific schema blocker | API `regionId` qabul qiladi, `promotions.region_id` yo‘q; `offer_id` `[PROPOSED]`; `promotion_state` derivatsiyasi aniqlanmagan |
+| IR-13 | MEDIUM; Backend Foundation (guard) / Offers | Module/API behavior blocker | Cross-table/enum invariantlar SQL CHECK bo‘la olmaydi; ularni majburlaydigan modul/guard va test ko‘rsatilmagan |
+
+**Whole-schema bloklovchilari (yuqoridagi xarita bo‘yicha).** Joriy verdict **NO-GO** bo‘lib qoladi: to‘liq model
+freeze’ini e’lon qilishdan oldin bir nechta jadvalga ta’sir qiladigan umumiy kontraktlar yopilishi kerak.
 
 - **D-01/D-09:** owner selects offer scope, then architect derives exact uniqueness and branch-company FK contract.
 - **D-03:** product/offer dimensions and comparison meaning must be consistent across catalog, offers, imports and search.
@@ -725,6 +826,9 @@ Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO
 
 Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. All fields remain blank.
 
+Qatorlar soni 27: 28 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
+owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
+
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
 |---|---|---|---|---|---|
 | D-01 | Offer uniqueness cardinality |  |  |  |  |
@@ -776,12 +880,12 @@ Technical Lead/Architect records disposition and evidence. Rows are not owner ap
 
 ## 12. Evidence gaps and final status
 
-- **D-10:** source D-10 internally conflicts on omitted currency default. The owner question now concerns UZS-only policy; API omitted/null/empty behavior remains a technical documentation correction and must not be inferred.
+- **D-10:** manba ziddiyati (`ARCHITECTURE_DECISIONS.md` §D-10: “no defaulting a missing currency” vs “defaults to `UZS`”) shu manbada aniq **unresolved** bayonot bilan almashtirildi; endi hech qanday xatti-harakat implied emas va server-side default o‘qilmaydi. Owner savoli faqat UZS-only siyosatiga tegishli; API omitted/null/empty xatti-harakati hal qilinmagan texnik kontrakt bo‘lib qoladi va taxmin qilinmaydi.
 - **D-11/Q-16:** no final outcome until owner completes relevant scenario rows. Hidden out-of-stock offer’s effect on fallback is expressly unresolved.
 - **Promotions:** TZ §5.6 and FR-066…069 do not settle target, type-to-price mapping, `new_product`, quantity basis/unit, region cardinality or change transitions. No `min_quantity` precision is assigned.
 - **`import_job_errors`:** column NULL meaning/multiplicity and duplicate-error key need the owner’s user-visible error decision before technical index choice.
 - **`user_permissions`:** MODULES documents read ownership, not writer ownership.
-- **Payment readiness:** TZ defers automated payments; `PAYMENT_PROVIDERS.md` says schema/backend must be provider-ready. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
+- **Payment readiness:** TZ §11.2 requires schema/backend readiness for later automation while MVP confirms payments manually. The documentation inconsistency is internal to `PAYMENT_PROVIDERS.md` (§4 schema-does-not-change vs §5 unresolved receipt/event identity), not a TZ-versus-document conflict. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
 Owner and technical logs remain blank. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
