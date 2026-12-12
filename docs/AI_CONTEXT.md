@@ -38,7 +38,7 @@ credit/nasiya, dealer-to-dealer trading, complex logistics, Android/iOS apps (ph
 
 **Technical Lead selected; ADR closure pending:** NestJS 12; PostgreSQL 18; pnpm 12 and pnpm Workspace;
 Vitest; Supertest; Testcontainers with PostgreSQL 18; Playwright; Prisma Migrate with reviewed custom SQL.
-Redis/BullMQ is deferred until justified by workload. These selections are not owner approvals.
+Redis/BullMQ is deferred by owner decision O-1 (`ODR-A01`) until a separately justified decision selects a backend. The other technology selections are not owner approvals.
 
 Other technologies in [ADR-001](decisions/ADR-001-TECHNOLOGY-STACK.md) retain their documented status. Overall ADR-001
 status is **Proposed — awaiting resolution of remaining decisions**.
@@ -162,7 +162,8 @@ D-11 eligible-branch precedence with a scope-limited company-wide fallback.
 
 ## 21. Current development status
 
-- Documentation: baseline plus architecture review (73 documents; 65 before the review).
+- Documentation: 75 documents (65 before the 2026-12-04 review, 73 after it; the readiness gate and the owner
+  decision register were added after the review).
 - Technology selections are documented; only Prisma, Prisma 7.x Stable and Node.js 24 LTS are owner-approved.
   Technical Lead selections await ADR closure. Review verdict remains conditional for schema implementation;
   Q-01, Q-02 and Q-03 remain owner decisions with unapproved recommendations (D-09…D-11).

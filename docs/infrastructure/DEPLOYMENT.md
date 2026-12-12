@@ -20,15 +20,13 @@ flowchart TB
     NG -->|"/"| WEB["web container :3000"]
     NG -->|"/api/*"| API["api container :4000"]
     API --> PG[("PostgreSQL :5432")]
-    API --> RD[("Redis :6379")]
     API --> S3[("S3 / MinIO")]
     WRK["worker container"] --> PG
-    WRK --> RD
     WRK --> S3
     NG --> ST["Static assets (cached)"]
 ```
 
-`[PROPOSED]` The MVP can run on one server with Docker Compose; scaling uses managed DB/Redis when needed.
+`[PROPOSED]` The MVP can run on one server with Docker Compose; scaling uses a managed DB when needed. A cache or queue service is added only if a later decision selects it.
 
 ## 3. Server prerequisites
 
@@ -77,9 +75,18 @@ curl -fsS https://api.xdealer.uz/api/v1/health
 | Endpoint | Checks |
 |---|---|
 | `GET /api/v1/health` | Process alive |
-| `GET /api/v1/health/ready` | DB + Redis + S3 reachable |
+| `GET /api/v1/health/ready` | Database reachable. Redis is checked only if later selected. |
 
-`/health/ready` is used by the load balancer and monitoring.
+`/health/ready` is used by the load balancer and monitoring. Core readiness needs the database only.
+
+Core catalog, search and offer-comparison readiness must not fail when upload storage is unavailable. Report the
+S3-compatible storage as a separate dependency capability, not as part of core readiness. When storage is
+unavailable, upload operations return `DEPENDENCY_UNAVAILABLE` (503, `backend/ERROR_HANDLING.md` §3).
+
+`[PROPOSED]` S3-compatible is the interface baseline from the TZ. It is not an approved vendor: the storage vendor
+decision (O-3) remains open and no production provider is selected. Local development may use MinIO.
+
+The runtime health endpoints above are a documentation target. The repository does not implement them yet.
 
 ## 7. Secrets
 

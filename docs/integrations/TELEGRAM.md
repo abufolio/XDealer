@@ -44,7 +44,7 @@ and operations.
 
 - Verify secret path and, if configured, `X-Telegram-Bot-Api-Secret-Token`.
 - Respond 200 quickly; process asynchronously.
-- Idempotent by `update_id` (store processed ids briefly in Redis).
+- Idempotent by `update_id` (store processed ids briefly in a shared store; the store is not selected, ADR-001).
 - Unknown update types are ignored, not errored.
 
 ## 6. Notifications and deep links

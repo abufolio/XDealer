@@ -1,28 +1,28 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** qarorlar tayyorlanmoqda; bu hujjat hech bir qarorni qabul qilmaydi yoki `Accepted` deb belgilamaydi.
+- **Holat:** O-1 (`ODR-A01`) owner tomonidan tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
 - **Sana:** 2026-12-08.
 - **Database Freeze:** **NO-GO**.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **28 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **29 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **10 ta yangi register kartasi:** ODR-P01…P07, ODR-B01…B03.
+- **11 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03.
 
-Kartalar **31 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **32 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
-allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 12 ta item bor: D-04…D-08, TD-01…TD-07.
+allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 16 ta item bor: D-04…D-08, TD-01…TD-11.
 
 Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart emas:
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 28 | 18 legacy + 10 ODR |
-| Kartalardagi IDlar | 31 | 21 manba ID + 10 ODR ID |
+| Owner kartalari | 29 | 18 legacy + 11 ODR |
+| Kartalardagi IDlar | 32 | 21 manba ID + 11 ODR ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -36,11 +36,11 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 41 | 28 owner + 12 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03 |
-| Yangi register owner IDs | 10 | ODR-P01…P07 va ODR-B01…B03; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 31 | 21 manba ID (D/Q) + 10 ODR ID; 3 juftlik bittadan kartada |
-| Technical Lead / Architecture qarorlari | 12 | D-04…D-08; TD-01…TD-07 |
+| Jami register item/card | 46 | 29 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03. O-1 (`ODR-A01`) approved, pending emas |
+| Yangi register owner IDs | 11 | ODR-A01, ODR-P01…P07 va ODR-B01…B03; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 32 | 21 manba ID (D/Q) + 11 ODR ID; 3 juftlik bittadan kartada |
+| Technical Lead / Architecture qarorlari | 16 | D-04…D-08; TD-01…TD-11 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
 | Legal yoki tashqi ekspert input’i zarur bo‘lgan owner kartalari | 3 | Asosiy basis legal bo‘lganlar: Q-05, Q-06, Q-10. Q-07 advertising/legal ko‘rigini talab qiladi, TD-05 provider fiscalization esa keyingi bosqichda legal/accounting ko‘rigini talab qiladi |
@@ -61,18 +61,31 @@ aylantirilmaydi.
 - **Deferred:** tegishli funksiya hozirgi MVP scope’ida emas.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
-Owner-approved stack: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
+Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS va O-1 cache/queue deferrali (`ODR-A01`).
+Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
 Manbalar: `docs/decisions/ADR-001-TECHNOLOGY-STACK.md` — Context/Decision boundaries;
 `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §§2–3, 16.
 
 **Hech bir D-series Proposed statusi yoki Q-series Open statusi o‘zgartirilmaydi.** Ushbu registerdagi yangi `ODR-*` va
-`TD-07` IDlari faqat shu register uchun kuzatuv IDlaridir.
+`TD-01`…`TD-11` IDlari faqat shu register uchun kuzatuv IDlaridir.
 
 ## 3. Owner qarorlari
 
 Quyidagi kartalarda owner biznes natijani tanlaydi. Schema, index, API header, decimal encoding va transaction mexanikasini
 Technical Lead/Architect alohida hujjatlashtiradi.
+
+### ODR-A01 — MVP cache/queue backend siyosati (O-1)
+
+- **Category:** Architecture / Operations / Cost.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-12 (yagona yozuv shu karta).
+- **Source references:** `docs/decisions/ADR-001-TECHNOLOGY-STACK.md` §C; `docs/backend/BACKGROUND_JOBS.md`; TZ §§2.1, 8.3 (Redis — tavsiya, majburiyat emas).
+- **Owner decision:** MVP bootstrap uchun umumiy cache backend ham, navbat (queue) backend ham tanlanmaydi. Redis/BullMQ faqat alohida asoslangan qaror bilan qaytishi mumkin; u qaror workload, operatsion talablar va xarajatni hujjatlashtiradi.
+- **Mandatory requirements (saqlanadi):** durable job execution, retries, idempotency, persisted job status va failure recovery — Excel import/export implementatsiyasidan oldin. Distributed rate limiting multi-instance production’dan oldin hal qilinadi.
+- **Scope:** bu qaror texnologiya tanlovi emas — deferral. Redis/BullMQ deployment, monitoring yoki readiness talabiga kirmaydi.
+- **Consequences:** monitoring va readiness Redis’ga bog‘lanmaydi; Telegram/Mini App Redis’ga bog‘liq funksiyalar o‘z scope va architecture qarorlariga shartli qoladi.
+- **Not:** bu qaror ADR-001 statusini `Accepted` qilmaydi va Database Freeze, migration yoki Prisma #31144 gate’larini ochmaydi.
+- **Owner approval question:** yopilgan — javob yuqoridagi “Owner decision” bandi.
 
 ### D-01 — Offer uniqueness qoidasi
 
@@ -556,7 +569,7 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - `docs/architecture-review/ARCHITECTURE_DECISIONS.md` glossary: **Proposed** — “recommended by this review, awaiting
   project-owner approval”; **Accepted** — “approved explicitly by the project owner”; va “no decision may be marked
   Accepted by an agent. Only the project owner can do that”.
-- Demak ikki xil authority bor: **mazmun/tavsiya disposition’i** — Technical Lead/Architect (D-04…D-08, TD-01…TD-07);
+- Demak ikki xil authority bor: **mazmun/tavsiya disposition’i** — Technical Lead/Architect (D-04…D-08, TD-01…TD-11);
   **status acceptance** — faqat project owner. §11 texnik disposition’ni yozadi; hech bir status `Accepted` ga
   o‘tkazilmaydi va bu registerda `Accepted` so‘zi holat sifatida ishlatilmaydi.
 - Yuqoridagi “These are not owner approvals” iborasi “D-series Architect tomonidan yopilgan” degani **emas**: u faqat
@@ -756,9 +769,11 @@ Har bir ochiq item aynan **bitta** kategoriyaga tushadi:
 **Readiness-gate IR topilmalari (`IMPLEMENTATION_READINESS_GATE.md` §12) — kategoriya xaritasi.** Har biri gate’dagi
 haqiqiy ta’rifga ko‘ra tasniflandi; hammasi avtomatik ravishda whole-schema blocker emas.
 
+**Izoh:** jadval topilmaning turini ko‘rsatadi; u Gate §12 verdict bloklovchilari ro‘yxatiga ID qo‘shmaydi va olib tashlamaydi. Karta darajasidagi tasnif va gate verdict a’zoligi alohida narsa.
+
 | IR | Gate severity / bosqich | Kategoriya | Asos |
 |---|---|---|---|
-| IR-02 | Faqat §12 matritsasida; §5.4 da topilma yozuvi yo‘q | **Evidence gap — tasniflanmagan** | Gate IR-02 ni Database Freeze blocker deb sanaydi, lekin uni repositoryning hech bir joyida ta’riflamaydi. Kategoriyani taxmin qilmasdan aniqlab bo‘lmaydi; faqat gate matritsasi shunday degani uchun freeze ro‘yxatida turadi |
+| IR-02 | **UNDEFINED** — mavzu, severity va bosqich hujjatlarda yozilmagan; topilma §12 matritsasi va §5.4 dagi qisqa yozuvda uchraydi | **Evidence gap — tasniflanmagan** | Gate IR-02 ni Database Freeze blocker deb sanaydi, lekin mavzusi, severity’si va bosqichi repositoryda aniqlanmagan. Kategoriyani taxmin qilmasdan aniqlab bo‘lmaydi; Database Freeze ro‘yxatidagi o‘rni o‘zgarmaydi |
 | IR-03 | CRITICAL; Database Freeze + Initial Migration | Whole logical schema blocker | `products` indekslari `normalized_name`, `search_vector`, `search_text` ustunlariga tayanadi, ular kanonik jadvalda yo‘q |
 | IR-08 | HIGH; Database Freeze (§16 bilan superseded izohi) | Whole logical schema blocker | Quantity precision/formula kontrakti birinchi migratsiyada muzlaydi; qolgan ish — kontrakt review va logical schema review |
 | IR-09 | HIGH; Initial Migration | Whole logical schema blocker (unique keylar) | `search_synonyms`, `product_search_terms`, `import_job_errors` da NULL-distinct teshiklari; indeks migratsiyada tanlanadi |
@@ -789,7 +804,7 @@ freeze’ini e’lon qilishdan oldin bir nechta jadvalga ta’sir qiladigan umum
 ### 8.3 Required before a specific module/API is implemented
 
 - **D-04:** company-context selector and membership revocation protocol before protected company write APIs.
-- **D-07/ODR-B03/Q-14:** freshness representation is a technical schema choice; owner visibility and notification policies precede their respective search/notification behavior.
+- **D-07/ODR-B03/Q-14:** freshness representation is a technical schema choice; owner visibility and notification policies precede their respective search/notification behavior. ODR-B03 D-07 dan faqat offers freshness ifodalash bog‘liqligini meros oladi; D-07 ning whole-Freeze tasnifini meros olmaydi va o‘zi schema field tanlamaydi.
 - **D-11/Q-15/Q-16:** branch resolution, ranking and stock/fallback policy before public offer resolver and search acceptance tests; these are not intrinsically new schema fields.
 - **Q-04/Q-05/Q-07/Q-08/Q-12:** registration channel, moderation conflict policy, ad monetization, subscription limits/trial, and public history before their respective endpoints/workflows.
 - **Q-09:** recovery SLA before production backup/restore service design, not logical schema.
@@ -818,7 +833,7 @@ freeze’ini e’lon qilishdan oldin bir nechta jadvalga ta’sir qiladigan umum
 5. **Promotions:** follow P01 → P02 → P06 → P07 → P03 → P04 → P05. P03/P04 may be parallel after P01 only if their meaning is not type-dependent.
 6. **Currency and subscription:** decide D-10 currency policy and D-02 paid activation independently; Q-08 Free/trial is related but should receive its own answer.
 7. **Security/legal/operations and remaining policy:** Q-04, Q-05, Q-06, Q-07, Q-09, Q-10, Q-11, Q-12. Q-05/Q-06/Q-10 require legal/security expert input as noted; no need to wait on unrelated decisions.
-8. **Technical disposition outside owner agenda:** Technical Lead/Architect closes D-04…D-08 and TD-01…TD-07 after business dependencies. TD-03/TD-06 implementation gates remain before migration/production, not owner business approvals.
+8. **Technical disposition outside owner agenda:** Technical Lead/Architect closes D-04…D-08 and TD-01…TD-11 after business dependencies. TD-03/TD-06 implementation gates remain before migration/production, not owner business approvals.
 
 Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO/RTO and Q-14 cadence; Q-12 public history and Q-05 dual-role policy. D-09 precedes D-01; P01 precedes target-dependent promotion decisions; D-11/Q-16 must be resolved as a combined visibility/fallback contract.
 
@@ -826,8 +841,10 @@ Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO
 
 Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. All fields remain blank.
 
-Qatorlar soni 27: 28 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
+Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
+O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u §3 da yozilgan va bu logda alohida qator
+olmaydi. Shu sababli log 27 qator bo‘lib qoladi.
 
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
 |---|---|---|---|---|---|
@@ -861,7 +878,18 @@ owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qato
 
 ## 11. Technical disposition log
 
-Technical Lead/Architect records disposition and evidence. Rows are not owner approvals. All fields remain blank.
+Technical Lead/Architect records disposition and evidence. Rows are not owner approvals. TD-06, TD-08, TD-09, TD-10 and
+TD-11 carry recorded technical dispositions; every other field remains blank.
+
+**ID allocation rule (owner-approved, 2026-12-12):** new TD IDs are allocated sequentially from the highest existing TD
+ID + 1, only after a search of the complete documentation set for duplicate IDs, collisions, reserved IDs and existing
+references. The `OWNER_DECISION_REGISTER` document owner formalizes the allocation. TD IDs are register tracking
+identifiers only. Technical decision content stays with the responsible Technical Lead/Architect role, and owner
+approval of decision status stays with the project owner; allocating an ID does not approve a decision or change any
+governance status.
+
+**Stage A status wording (2026-12-12):** technical selections recorded; implementation remains separately gated. This is
+a technical disposition, not ADR-001 governance acceptance. ADR-001 stays `Proposed` and no owner decision status changes.
 
 | Technical ID | Decision | Responsible role | Disposition | Evidence/reference | Date | Notes |
 |---|---|---|---|---|---|---|
@@ -875,8 +903,19 @@ Technical Lead/Architect records disposition and evidence. Rows are not owner ap
 | TD-03 | Prisma 7 index/migration mapping | Prisma/Database Architect |  |  |  |  |
 | TD-04 | Client command idempotency | API Architect / OffersModule owner |  |  |  |  |
 | TD-05 | Automated payment event identity/receipt | Payments/Database Architect |  |  |  |  |
-| TD-06 | ADR closure and Prisma #31144 evidence gate | ADR authority / Technical Lead |  |  |  |  |
+| TD-06 | ADR closure and Prisma #31144 evidence gate | ADR authority / Technical Lead | **Issue gate recorded; ADR acceptance not given.** Issue #31144 stays open: production transaction-safety acceptance is deferred until a verified fix is released and tested. No transaction-safety claim is made and no workaround is adopted. `7.10.1` is only the version on which the issue was reproduced, not a decision of this row. The separate development-only version pin is recorded as TD-11 in §11. | Stage A research pack, 2026-12-12: #31144 open, no merge and no release; reproduced on 7.10.1 and `v7`; npm `latest` for `prisma` is an 8.0.0 release candidate. | 2026-12-12 | Does not close ADR-001 and does not change any gate verdict. |
 | TD-07 | Provider-ready extension boundary | Technical Lead / Payments Architect |  |  |  |  |
+| TD-08 | Node.js `24.24.0` version pin | Technical Lead | **Proposed technical selection; not an owner decision.** Pin `24.24.0` in `engines.node`, `.nvmrc` or `.node-version`, Docker base image and CI. No file created or changed. | Stage A research pack, 2026-12-12: Node 24.24.0 'Krypton' LTS security release, 2026-12-09; NestJS 12 CLI needs Node 24.15+ | 2026-12-12 | Does not change ADR-001 or any gate verdict; not a production deployment approval. |
+| TD-09 | PostgreSQL `postgres:18.7-trixie` image pin | Technical Lead | **Proposed technical selection; not an owner decision.** Version-tag pin only, not a digest pin; the same string for Compose and Testcontainers. No image pulled and no Compose/Testcontainers file changed. | Stage A research pack, 2026-12-12: PostgreSQL 18.7 released 2026-11-12 | 2026-12-12 | Not a production deployment approval; a version tag is not an immutable reference. |
+| TD-10 | Prisma configuration contract | Prisma/Database Architect | **Proposed technical contract; not an owner decision.** Config at `apps/api/prisma.config.ts`; schema `prisma/schema.prisma`; migrations `prisma/migrations`; `DATABASE_URL` and `SHADOW_DATABASE_URL` in the config datasource; generator output `./generated` resolving to `apps/api/prisma/generated`. Config file not created; `prisma validate` and every other Prisma command not run and not permitted by the gate. | Stage A research pack, 2026-12-12: Prisma config file reference (config at package root, paths relative to the config file) | 2026-12-12 | Not permission to create the config or run Prisma; does not change TD-03 scope; no gate verdict changes. |
+| TD-11 | Prisma 7.10.1 development-only version pin | Prisma/Database Architect | **Development-only pin proposal; not an owner decision.** `prisma`, `@prisma/client` and `@prisma/adapter-pg` at `7.10.1`; recheck the latest stable 7.x at installation time. `pg` comes from the future lockfile (adapter declares `^8.16.3`) and is not fixed here. | Stage A research pack, 2026-12-12: npm `latest` for `prisma` points to an 8.0.0 release candidate, so unpinned `prisma@latest` is not allowed | 2026-12-12 | Not a production transaction-safety acceptance; the #31144 gate stays open under TD-06; not installed. |
+
+### 11.1 Pending technical entries
+
+No entry is pending as of 2026-12-12. The four Stage A proposals moved into the §11 table under the §11 ID allocation
+rule: TD-08 Node.js pin, TD-09 PostgreSQL image pin, TD-10 Prisma configuration contract, TD-11 Prisma development pin.
+They stay Technical Lead / Prisma-Database Architect proposals, not owner approvals, not ADR acceptance and not an
+implementation permission.
 
 ## 12. Evidence gaps and final status
 
@@ -888,4 +927,5 @@ Technical Lead/Architect records disposition and evidence. Rows are not owner ap
 - **Payment readiness:** TZ §11.2 requires schema/backend readiness for later automation while MVP confirms payments manually. The documentation inconsistency is internal to `PAYMENT_PROVIDERS.md` (§4 schema-does-not-change vs §5 unresolved receipt/event identity), not a TZ-versus-document conflict. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
-Owner and technical logs remain blank. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
+The owner log remains blank. The only recorded owner approval is O-1 (`ODR-A01`) in §3; it is a technology/operations policy, so it gets no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
+entry without an ID. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**

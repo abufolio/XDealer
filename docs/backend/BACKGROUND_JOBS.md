@@ -1,6 +1,8 @@
 # Background Jobs
 
-BullMQ on Redis `[ARCHITECTURE_DECISION]`. Heavy work never blocks a request `[FROM_TZ §17.1]`.
+Background work must be durable. The queue and execution backend is deferred (ADR-001, owner decision `ODR-A01`).
+Heavy work never blocks a request `[FROM_TZ §17.1]`. Durable execution, retries, idempotency, persisted job status
+and failure recovery are required before Excel import/export implementation.
 
 ## 1. Queues
 
@@ -81,7 +83,7 @@ All transitions are idempotent and audited when performed by an admin action rat
 
 ## 5. Scheduling
 
-- Use a single scheduler for cron (`@nestjs/schedule`) with a distributed lock in Redis so only one instance runs.
+- Use a single scheduler for cron (`@nestjs/schedule`) with a distributed single-runner guarantee so only one instance runs. The lock mechanism follows the deferred backend choice.
 - Cron jobs are idempotent.
 - Long jobs report progress to the row and to the UI.
 
@@ -105,6 +107,6 @@ All transitions are idempotent and audited when performed by an admin action rat
 ## 8. Testing
 
 - Unit tests for processors with a mocked queue.
-- Integration tests with a test Redis (or in-memory adapter).
+- Integration tests with a test double for the selected job backend. No Redis container is required while Redis is deferred.
 - E2E: upload a small Excel and observe job completion.
 - Failure tests: malformed file, provider failure, timeout.

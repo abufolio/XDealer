@@ -3,7 +3,7 @@
 - **Sana:** 2026-12-07
 - **Rol:** Principal Software Architect / Senior Backend Engineer
 - **Rejim (gate auditi):** faqat o'qish — audit paytida kod, schema, migration yoki konfiguratsiya o'zgartirilmagan. Ushbu hujjat keyinchalik owner tasdiqlagan ADR-001 texnologiya qarorlarini qayd etish uchun yangilandi; readiness verdict va DB blocker'lari o'zgarmadi.
-- **Manbalar:** `docs/` dagi barcha hujjatlar (73 Markdown), `docs/decisions/ADR-001…005`, `docs/architecture-review/*`, `docs/database/*`, `docs/api/*`, `docs/backend/*`, `docs/infrastructure/*`
+- **Manbalar:** `docs/` dagi barcha hujjatlar (75 Markdown), `docs/decisions/ADR-001…005`, `docs/architecture-review/*`, `docs/database/*`, `docs/api/*`, `docs/backend/*`, `docs/infrastructure/*`
 - **Asosiy savol:** backend development va database implementation'ni xavfsiz boshlash uchun barcha zarur qarorlar yetarlicha aniqlanganmi?
 - **Yakuniy xulosa:** **CONDITIONAL GO** — repo bootstrap va identity/tenancy modelini boshlash mumkin; **Database Freeze va to'liq Prisma schema — NO-GO**
 
@@ -119,7 +119,7 @@ Barchasi `Proposed`. Jadval faqat hujjatdagi mazmunga tayanadi.
 | Identity (users/sessions/roles) | **Ready** | Yo'q | `DATA_DICTIONARY` Identity | — |
 | Tenancy (companies/members/branches) | **Ready with ownership risk** | Ha (IR-04) | `DATABASE_DESIGN` §3, `MODULES` §3–5 | `company_members`/`company_branches` egasini tanlash |
 | Catalog (`products`) | **Not ready** | **Ha (IR-03)** | `DATABASE_DESIGN` §3/§4; `SEARCH_ARCHITECTURE_REVIEW` §3.3 | Search ustunlarini rasmiylashtirish |
-| Offers | **Ready with precision gap** | Ha (IR-08) | `DATABASE_DESIGN` dealer_offers; `DATABASE_RULES` §2.6 | `min_order_qty` aniqligi |
+| Offers | **Ready — precision settled, semantics open** | Ha (IR-08) | `DATABASE_DESIGN` dealer_offers; `DATABASE_RULES` §2.6 | Base/pack/min-order quantity uchun `NUMERIC(12,3)`; promotion quantity precision va `min_order_qty` birlik semantikasi ochiq |
 | Promotions | **Not ready** | Ha (IR-12) | `DEALER_ENDPOINTS` §5 vs `DATABASE_DESIGN` promotions | `offer_id` va `region_id` qarori |
 | Billing | **Ready** (D-02 asosida) | Yo'q (owner tasdig'i) | `DATABASE_RULES` §11 | D-02 tasdig'i |
 | Search support (`product_search_terms`, `search_synonyms`) | **Not fully ready** | Ha (IR-09) | `DATA_DICTIONARY` Search support | NULL-locale unique qoidasi |
@@ -155,10 +155,24 @@ Quyidagi jadval avvalgi audit paytidagi hujjat holatini saqlaydi; u joriy toolin
 - **Talab:** `products` ga `search_vector tsvector`, `normalized_name text` (yoki yagona manba sifatida `product_translations.normalized_name` qoldirish) qarori; indekslar shu qarorga moslansin.
 - **Bloklaydigan bosqich:** Database Freeze, Initial Migration.
 
+#### IR-01 — Prisma schema va raw SQL chegarasi (hujjat holati)
+- **Hujjat:** `architecture-review/IMPLEMENTATION_READINESS_GATE.md` §5.3; `backend/BACKEND_ARCHITECTURE.md`
+- **Hozirgi holat:** chegara hujjatda yozilgan: Prisma Migrate — yagona migration history, PSL qo'llab-quvvatlaydigan obyektlar schema'da, qolganlari reviewed SQL migration ichida. Prisma 7 partial indexlari Preview; predicate va round-trip xulqi tanlangan patch'da tekshiriladi.
+- **Nega muhim:** hujjat darajasidagi bo'shliq yopilgan, lekin config, migration, extension va Client generation workflow'i implementatsiya qilinmagan va runtime'da tasdiqlanmagan.
+- **Bloklaydigan bosqich:** Prisma Schema Implementation (implementation/runtime verification); Database Freeze va Initial Migrations bloklovchilari ro'yxatiga kirmaydi.
+
+#### IR-02 — Ta'riflanmagan topilma (evidence gap)
+- **Hujjat:** `architecture-review/IMPLEMENTATION_READINESS_GATE.md` §12 (faqat matritsa); `architecture-review/OWNER_DECISION_REGISTER.md` §8.1
+- **Hozirgi holat:** IR-02 §12 Database Freeze bloklovchilari ro'yxatida turadi, lekin repositoryda uning mavzusi, severity'si va bosqichi aniqlanmagan. Bu yozuv mavzuni taxmin qilmaydi.
+- **Nega muhim:** mazmuni noma'lum bloklovchini yopish yoki yopilganini tekshirish mumkin emas; Database Freeze NO-GO bo'lib qoladi.
+- **Qolgan ish:** topilma mavzusi, severity'si va tegishli bosqichi dalil bilan aniqlanishi kerak; ro'yxatni o'zgartirish vakolati UNDEFINED.
+- **Bloklaydigan bosqich:** Database Freeze (§12 bo'yicha; o'zgarmaydi).
+
 #### IR-08 — Quantity precision va formula nomuvofiqligi (avvalgi audit holati; §16 bilan superseded)
 - **Severity:** HIGH
 - **Hujjat:** `database/DATABASE_DESIGN.md` `dealer_offers`; `database/DATABASE_RULES.md` §2.4, §2.6
 - **Hozirgi holat:** bu matn audit paytidagi ziddiyatni qayd etadi. Joriy proposed quantity/price contract `DATABASE_RULES` §§1–2 da; `offer_minor_quantity` ishlatilmaydi. Promotion quantity precision remains unresolved. Bu logical schema yoki runtime tasdig'i emas.
+- **Ochiq savollar:** base/pack/min-order quantity uchun `NUMERIC(12,3)` — yagona qaror; promotion quantity precision va `min_order_qty` birlik semantikasi hali yozilmagan.
 - **Nega muhim:** ustun tipi migratsiyada muzlatiladi; formula ikki xil o'qiladi.
 - **Qolgan ish:** contractni owner/architect ko'rib chiqishi, logical schema review va keyinchalik alohida Prisma/migration verification.
 - **Bloklaydigan bosqich:** Database Freeze.
@@ -355,7 +369,7 @@ Umumiy baho: **kontraktlar to'liq va izchil, birinchi implementatsiya qilinadiga
 | Redis/BullMQ configuration | **Deferred**; not an initial dependency. Add only after workload decision | `ADR-001`, `DOCKER.md`, `ENVIRONMENT_VARIABLES.md` |
 | Env var ro'yxati | **Ha**, 60+ kalit, 3 muhit qoidasi | `ENVIRONMENT_VARIABLES.md` §1–§3 |
 | Docker Compose local dev | **Ha** | `DOCKER.md` §2 |
-| Health check | **Ha** — liveness + readiness (DB/S3); Redis only if later selected | `DEPLOYMENT.md` §6 |
+| Health check | **Ha** — liveness va readiness alohida. Core readiness faqat database mavjudligiga bog'liq; Redis keyinchalik tanlansa qo'shiladi (O-1 approved deferral). S3-compatible storage — alohida capability/dependency signal: storage ishlamasa core catalog/search/offer-comparison readiness buzilmaydi, upload `DEPENDENCY_UNAVAILABLE` qaytaradi. O-3 open; production storage vendor tanlanmagan | DEPLOYMENT.md §6; MONITORING.md §6 |
 | Logging/error monitoring | **Ha** — pino JSON, Sentry, redaction | `MONITORING.md` §3/§4 |
 | Backup/recovery | **Ha**, lekin RPO/RTO `[ASSUMPTION]` (Q-09) | `BACKUP_AND_RECOVERY.md` §1 |
 | CI quality gate'lar | **Ha** — 10 blocking gate | `CI_CD.md` §2, `QUALITY_GATES.md` §1 |
@@ -402,8 +416,9 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 - **Dependencies:** 0, 1
 - **Prerequisites:** ADR-001, IR-01 (raw SQL chegarasi), IR-19 (shadow DB)
 - **Selected policy / prerequisites:** NestJS 12 ESM, Node.js 24.15+ tooling floor (exact patch pinned at bootstrap),
-  API-owned `apps/api/prisma` schema/config/migrations/client output, `@prisma/adapter-pg`, datasource URL via Prisma
-  config, separate shadow DB, explicit client generation, Prisma Migrate with reviewed custom SQL. Partial-index
+  API-owned `apps/api/prisma` schema/migrations/client output with the config at `apps/api/prisma.config.ts`,
+  `@prisma/adapter-pg`, datasource URL via Prisma config, separate shadow DB, explicit client generation, Prisma
+  Migrate with reviewed custom SQL. Partial-index
   predicates need selected-patch verification; not all partial indexes require SQL. Existing DB blockers remain.
 - **Deliverables:** `schema.prisma` skeleti, `prisma migrate` skriptlari, extension/enum strategiyasi va tanlangan custom SQL chegarasi
 - **Acceptance:** migration va generation workflow'i hujjatlashtiriladi; Prisma CLI local/pinned ishlatiladi; `migrate diff` CI'da o'tadi
@@ -416,6 +431,7 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
   unsupported constraints/indexes/extensions in reviewed SQL migrations
 - **Acceptance:** `DATABASE_RULES` §13/§15 bo'yicha migratsiya; 2 filial bir mahsulotga offer qo'ya oladi; `dealer_offers` foreign branch rad etadi
 - **Blockers:** D-09/D-10/D-11 tasdig'i yoki aniq vaqtinchalik default; IR-03/08/09
+- **Izoh:** hozirda tasdiqlangan vaqtinchalik default yo'q. Vaqtinchalik default e'lon qilish vakolati hujjatlarda belgilanmagan (UNDEFINED); bu gate bunday vakolat yaratmaydi.
 
 ### 5. Authentication
 - **Dependencies:** 4 (users, sessions), 1, 2
@@ -480,6 +496,8 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 
 ## 12. Final Readiness Matrix
 
+**Matritsa o'qilishi:** "Blockers" ustuni faqat verdict bloklovchilarini sanaydi. Topilmaning birinchi migratsiyaga aloqasi (masalan §1 dagi D-09/D-10/D-11) uni avtomatik verdict bloklovchisi qilmaydi — bu ikki alohida narsa.
+
 | Stage | GO / NO-GO | Blockers | Required Actions |
 |---|---|---|---|
 | **Architecture Freeze** | **NO-GO** | ADR-001…005 Proposed (ADR-001 partially owner-approved); IR-04; IR-05; D-09…D-11 | ADR remaining decisions, 11 D qarorlari, egalik va dependency masalalari |
@@ -487,6 +505,8 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 | **Prisma Schema Implementation** | **CONDITIONAL GO** | IR-01 implementation/runtime verification; existing DB blockers | Faqat identity/tenancy modeli bilan boshlash; documented schema/SQL policy'ni implementatsiya va runtime'da tekshirish |
 | **Initial Database Migrations** | **NO-GO** | IR-03, IR-08, IR-09, D-10 | Database Freeze bajarilishi |
 | **Backend Foundation** | **CONDITIONAL GO** | IR-04, IR-05 | Bootstrap/config/health/error envelope darhol; module skeleti egalik qaroridan keyin |
+
+**Eslatma — IR-13:** IR-13 Database Freeze verdict bloklovchisi bo'lib qoladi. §11 da u 4- va 6-bosqichlarning prerequisite'i sifatida ham turadi; bu eslatma verdict bloklovchilari ro'yxatini o'zgartirmaydi va Backend Foundation bloklovchilari (IR-04, IR-05) o'zgarmaydi.
 
 ---
 
@@ -506,7 +526,7 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 
 | # | Qaror | Bloklaydi | Hujjatdagi tavsiya |
 |---|---|---|---|
-| 1 | ADR-001: record/close Technical Lead selections (NestJS 12, PostgreSQL 18, pnpm 12 Workspace, Vitest/Supertest/Testcontainers/Playwright, Prisma Migrate + reviewed SQL, Redis/BullMQ deferral) | Repo foundation; database schema policy | Node.js 24 LTS, Prisma and Prisma 7.x Stable owner-approved; other selections are not owner-approved yet |
+| 1 | ADR-001: record/close Technical Lead selections (NestJS 12, PostgreSQL 18, pnpm 12 Workspace, Vitest/Supertest/Testcontainers/Playwright, Prisma Migrate + reviewed SQL, Redis/BullMQ deferral) | Repo foundation; database schema policy | Node.js 24 LTS, Prisma and Prisma 7.x Stable owner-approved; the O-1 cache/queue deferral is owner-approved (`ODR-A01`); other selections are not owner-approved yet |
 | 2 | ADR-002…ADR-005 tasdig'i (arxitektura freeze) | Architecture Freeze | — |
 | 3 | **D-09 / Q-01** — filial narxi ixtiyoriymi? | Offers, schema | Variant C (hybrid) |
 | 4 | **D-10 / Q-02** — MVP faqat UZS? | Schema CHECK, pricing | Variant A |
@@ -527,7 +547,7 @@ Q-05, Q-07, Q-10…Q-14, Q-16 — implementatsiya davomida yopilishi mumkin.
 **Shartli — ha.** Repo bootstrap, config, health, error envelope, CI va logging bugun boshlanishi mumkin. Modul skeleti va biznes modullari uchun IR-04/IR-05 yopilishi kerak.
 
 **2. Database Freeze qilishga tayyormi?**
-**Yo'q.** 6 ta hujjat teshigi (IR-03, IR-08, IR-09, IR-12, IR-13, IR-02) va D-09/D-10/D-11 tasdig'i kerak.
+**Yo'q.** 6 ta hujjat teshigi (IR-03, IR-08, IR-09, IR-12, IR-13, IR-02) va D-09/D-10/D-11 tasdig'i kerak. Vaqtinchalik default e'lon qilish vakolati UNDEFINED; hozirda tasdiqlangan default yo'q.
 
 **3. Prisma schema yozishni boshlash mumkinmi?**
 **Shartli — ha, faqat identity/tenancy qismi.** `users`, `user_sessions`, `refresh_tokens`, `roles`, `permissions`, `companies`, `company_members`, `company_branches`, `stores`, `dealers` modellari hujjatga mos va barqaror. Catalog/offer/billing modellari IR-03/08/09/12 yopilmaguncha yozilmasin; unsupported constraint/index/extension SQL migration strategy amal qilishi kerak. Partial indexlarning Prisma 7 Preview predicate support'i selected patch'da tekshiriladi.

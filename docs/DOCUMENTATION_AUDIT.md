@@ -38,8 +38,11 @@ Audit of the documentation baseline v1.0 against the task requirements and the T
 ## 2. Documents created
 
 65 markdown documents across 13 directories (the root plus 12 subdirectories), plus the original PDF.
-After the 2026-12-04 architecture review the set is 73 documents across 14 directories
-([architecture-review/](architecture-review/REVIEW_REPORT.md) added 8).
+The 2026-12-04 architecture review raised the set to 73 documents across 14 directories
+([architecture-review/](architecture-review/REVIEW_REPORT.md) added 8). Two documents added later,
+`IMPLEMENTATION_READINESS_GATE.md` (2026-12-07) and `OWNER_DECISION_REGISTER.md` (2026-12-08), bring the current
+set to **75 documents**. Counting rule: every Markdown file under `docs/`, recursive, without the TZ PDF and
+without the root-level `hisobot.md` report.
 
 | Directory | Count |
 |---|---|
@@ -56,7 +59,7 @@ After the 2026-12-04 architecture review the set is 73 documents across 14 direc
 | testing | 3 |
 | roadmap | 3 |
 | decisions | 5 |
-| architecture-review | 8 |
+| architecture-review | 10 |
 
 No empty files. No application source, `package.json`, migration or dependency was created or modified.
 

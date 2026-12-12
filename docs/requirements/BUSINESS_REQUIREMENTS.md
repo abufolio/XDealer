@@ -28,7 +28,7 @@ one database `[FROM_TZ §2]`.
 
 ## BR-006 — Responsive web first
 Store, dealer and admin are responsive web; the backend is a REST API; PostgreSQL is the database; files use
-S3-compatible storage; caching uses Redis; notifications use SMS/Telegram, push later `[FROM_TZ §2.1]`.
+S3-compatible storage; the TZ recommends Redis for caching `[FROM_TZ §2.1, §8.3]`, and no cache backend is selected for MVP bootstrap (ADR-001, owner decision `ODR-A01`); notifications use SMS/Telegram, push later `[FROM_TZ §2.1]`.
 Acceptance: the site works on phone, tablet and desktop.
 
 ## BR-007 — No separate mobile apps in phase 1

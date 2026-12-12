@@ -55,7 +55,7 @@ flowchart LR
     T["Template download"] --> U["Dealer fills Excel"]
     U --> V["Upload to S3"]
     V --> API["POST /dealer/import/excel"]
-    API --> Q["BullMQ imports queue"]
+    API --> Q["job runner (backend deferred)"]
     Q --> P["Parse + normalize rows"]
     P --> M["Match by barcode/size/brand"]
     M --> R{"Row result"}
@@ -80,17 +80,11 @@ sequenceDiagram
     participant W as Web
     participant API as API
     participant DB as DB
-    participant R as Redis
 
     S->>W: query / filters
     W->>API: GET /search?q=&region=&sort=
-    API->>R: cache key (q, filters) short TTL
-    alt cache hit
-        R-->>API: cached ids
-    else cache miss
-        API->>DB: FTS + pg_trgm + filters (verified dealers only)
-        DB-->>API: product ids
-    end
+    API->>DB: FTS + pg_trgm + filters (verified dealers only)
+    DB-->>API: product ids
     API->>DB: offers for products + region + freshness
     DB-->>API: offers (prices in unit)
     API->>DB: insert searches row

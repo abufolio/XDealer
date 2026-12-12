@@ -1,6 +1,7 @@
 # CI/CD
 
-GitHub Actions `[FROM_TZ §8.3]`. The pipeline must prevent regressions and produce deployable artifacts.
+GitHub Actions is a `[PROPOSED]` Technical Lead candidate. The TZ does not explicitly require it. The choice remains
+pending ADR/project-owner closure. The pipeline must prevent regressions and produce deployable artifacts.
 
 ## 1. Pipeline stages
 

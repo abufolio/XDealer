@@ -49,15 +49,22 @@ shared/distributed mechanism. No alternative infrastructure is selected here.
 | `COOKIE_SECURE` | `true` | yes |
 
 ### Storage
+
+S3-compatible is an interface recommendation, not an approved vendor; the storage vendor decision (O-3) remains open.
+These keys are required only when upload features are enabled in a deployed environment. A missing storage key must not
+fail startup while upload features are disabled. Core API readiness needs `DATABASE_URL` only; storage is a separate
+dependency capability. When storage is unavailable, upload operations return `DEPENDENCY_UNAVAILABLE`. Local
+development may use MinIO.
+
 | Key | Example | Required |
 |---|---|---|
-| `S3_ENDPOINT` | `https://s3.example.com` | yes |
+| `S3_ENDPOINT` | `https://s3.example.com` | when upload features are enabled |
 | `S3_REGION` | `us-east-1` | no |
-| `S3_BUCKET_PUBLIC` | `xdealer-public` | yes |
-| `S3_BUCKET_PRIVATE` | `xdealer-private` | yes |
-| `S3_ACCESS_KEY_ID` | `__change__` | yes |
-| `S3_SECRET_ACCESS_KEY` | `__change__` | yes |
-| `S3_PUBLIC_BASE_URL` | `https://cdn.xdealer.uz` | yes |
+| `S3_BUCKET_PUBLIC` | `xdealer-public` | when upload features are enabled |
+| `S3_BUCKET_PRIVATE` | `xdealer-private` | when upload features are enabled |
+| `S3_ACCESS_KEY_ID` | `__change__` | when upload features are enabled |
+| `S3_SECRET_ACCESS_KEY` | `__change__` | when upload features are enabled |
+| `S3_PUBLIC_BASE_URL` | `https://cdn.xdealer.uz` | when upload features are enabled |
 
 ### Telegram
 

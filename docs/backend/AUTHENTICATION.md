@@ -97,7 +97,7 @@ Rules:
 
 1. Verify `initData` on the backend. Parse `user` only **after** the signature is valid.
 2. Reject when `auth_date` is older than `TELEGRAM_INITDATA_MAX_AGE_SECONDS` (300) or more than 60 s in the future.
-3. Replay protection: `SET NX EX 600` on `sha256(initData)` in Redis; a repeated payload is rejected with
+3. Replay protection: atomic set-if-absent for 600 s on `sha256(initData)` (the store is not selected; ADR-001); a repeated payload is rejected with
    `TELEGRAM_INIT_DATA_REPLAY`. The Mini App sends `initData` exactly once at bootstrap.
 4. Never trust the frontend's claimed identity, name or phone.
 5. Linking: an existing `telegram_id` logs in; an unknown one requires phone OTP or an explicit link from an

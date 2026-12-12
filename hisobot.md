@@ -2,7 +2,7 @@
 
 > Fayl: `hisobot.md` (loyiha ildiz papkasida; `docs/` dan tashqarida)
 > Sana: 2026-12-10
-> Tahlil manbasi: `docs/` hujjat to‘plami (73 ta markdown), `XDealer_Texnik_Topshiriq_TZ.pdf` (23 sahifa),
+> Tahlil manbasi: `docs/` hujjat to‘plami (75 ta markdown), `XDealer_Texnik_Topshiriq_TZ.pdf` (23 sahifa),
 > `git` tarixi (5 ta commit), arxitektura review (2026-12-04) va Owner Decision Register (2026-12-08).
 
 ---
@@ -18,12 +18,13 @@ MVP’da bor.
 Loyiha **documentation-first**: hozirgacha hech qanday ilova kodi yozilmagan, faqat texnik hujjatlar va
 TZ asosidagi analiz. DB schema loyihalangan, lekin implement qilinmagan.
 
-Arxitektura review (2026-12-04) natijasi: **4 ta critical, 8 ta high, 8 ta medium, 3 ta low** topilma.
+Arxitektura review (2026-12-04) natijasi: **4 ta critical, 8 ta high, 11 ta medium, 3 ta low** topilma.
 Barcha critical topilmalar remediation qilingan (hujjat darajasida). Umumiy verdict: **conditionally ready**
 (schema implementation uchun shartli tayyor), 3 ta bloklovchi biznes qaror (Q-01/Q-02/Q-03) owner tasdig‘ini kutmoqda.
 
-Owner Decision Register (2026-12-08) bo‘yicha: **Database Freeze — NO-GO**. 28 ta owner qaror kartasi va
-12 ta texnik qaror; barcha loglar bo‘sh (qarorlar qabul qilinmagan).
+Owner Decision Register (2026-12-08) bo‘yicha: **Database Freeze — NO-GO**. 29 ta owner qaror kartasi va
+16 ta texnik qaror. Faqat bitta owner qarori tasdiqlangan: O-1 (`ODR-A01`) — MVP bootstrap uchun cache/queue backend
+tanlanmaydi. Boshqa owner qarorlari hali tasdiqlanmagan.
 
 ---
 
@@ -149,7 +150,7 @@ Severity: CRITICAL (schema yoki TZ’ni buzadi), HIGH (xavfsizlik/ambiguous cont
 | AR-11 | Offer state duplicated: `status` vs `freshness` ziddiyat. Yechim: `status ∈ {active, archived}`, `freshness` derived. |
 | AR-12 | Soft delete global qo‘llanilgan; append-only jadvallarda noto‘g‘ri. Per-table policy. |
 
-### 8.3 Medium (8 ta) va Low (3 ta)
+### 8.3 Medium (11 ta) va Low (3 ta)
 
 Medium: money derived values (AR-13), plans.limits schema (AR-14), module count mismatch (AR-15, 27 vs 25),
 audit redaction/retention (AR-16), notifications untyped (AR-17), promotions offer link (AR-18), missing
@@ -183,10 +184,11 @@ Hech biri Accepted emas; faqat owner qabul qila oladi.
 ## 10. Owner Decision Register (2026-12-08)
 
 - **Database Freeze: NO-GO.**
-- 28 ta owner qaror kartasi (18 legacy ID + 10 yangi ODR ID), 31 ta ID (3 juftlik bittadan kartada).
-- 12 ta texnik qaror (D-04…D-08, TD-01…TD-07).
+- 29 ta owner qaror kartasi (18 legacy ID + 11 yangi ODR ID), 32 ta ID (3 juftlik bittadan kartada).
+- **O-1 (`ODR-A01`) owner tasdiqlangan:** MVP bootstrap uchun cache/queue backend tanlanmaydi; Redis/BullMQ faqat alohida asoslangan qaror bilan qaytadi.
+- 16 ta texnik qaror (D-04…D-08, TD-01…TD-11).
 - 27 ta owner approval log qatori (barchasi bo‘sh).
-- 12 ta texnik disposition log qatori (barchasi bo‘sh).
+- 16 ta texnik disposition log qatori (TD-06 va TD-08…TD-11 to‘ldirilgan; qolganlari bo‘sh).
 
 **Owner qarorlari (asosiy):**
 - D-01 (offer uniqueness cardinality), D-02 (paid activation), D-03 (price comparison), D-09/Q-01 (branch pricing),
@@ -194,6 +196,15 @@ Hech biri Accepted emas; faqat owner qabul qila oladi.
   Q-06 (personal data retention/legal), Q-07 (ad monetization), Q-08 (Free vs trial), Q-09 (RPO/RTO), Q-10 (price history retention),
   Q-11 (staff branch scope), Q-12 (public price history), Q-14 (freshness cadence), Q-15 (branch ranking),
   ODR-P01…P07 (promotions), ODR-B01 (min order basis), ODR-B02 (import errors), ODR-B03 (stale visibility).
+
+**O-1 / Redis-BullMQ yangilanishi (2026-12-12):**
+
+- Owner O-1 qarorini tasdiqladi; u `ODR-A01` sifatida `OWNER_DECISION_REGISTER.md` §3 da yozildi (boshqa qaror statusi o‘zgarmadi).
+- `ADR-001` §A–§E bo‘limlariga ajratildi: approved, Technical Lead selections, deferred cache/queue, frontend baseline, future gates. Status `Proposed` qoldi.
+- 12 hujjatdagi Redis/BullMQ matni deferral siyosatiga moslandi; readiness va monitoring endi Redis’ga bog‘liq emas.
+- `BACKGROUND_JOBS.md` dagi noto‘g‘ri `[ARCHITECTURE_DECISION]` yorlig‘i olib tashlandi; durable job talablari saqlandi.
+- Ochiq owner qarorlari: O-2 (Sentry), O-3 (storage vendor), O-4 (Technical Lead delegation).
+- Bloklovchilar o‘zgarmadi: Database Freeze NO-GO, Prisma #31144 (TD-06), TD-03, migration va schema implementatsiyasi.
 
 **Promotion dependency sequence:** `P01 → P02 → P06 → P07 → P03 → P04 → P05`.
 
@@ -204,11 +215,11 @@ D-01/D-09, D-03, D-07, D-08/Q-06/Q-10, D-10, Q-11, search projection (D-05/TD-02
 
 ## 11. Hujjatlar va tuzilma
 
-- 73 ta markdown hujjat, 14 ta katalog (`docs/`).
+- 75 ta markdown hujjat, 14 ta katalog (`docs/`).
 - Asosiy hujjatlar: `README.md`, `AI_CONTEXT.md`, `PROJECT_OVERVIEW.md`, `GLOSSARY.md`, `DOCUMENTATION_AUDIT.md`,
   `CHANGELOG.md`, `XDealer_Texnik_Topshiriq_TZ.pdf`.
 - Subkataloglar: requirements (6), architecture (6), database (5), backend (6), frontend (5), api (6), ui-ux (3),
-  integrations (5), infrastructure (6), testing (3), roadmap (3), decisions (5), architecture-review (8).
+  integrations (5), infrastructure (6), testing (3), roadmap (3), decisions (5), architecture-review (10).
 - Hech qanday bo‘sh fayl; ilova kodi, `package.json`, migration yoki dependency yo‘q.
 
 ---
@@ -261,7 +272,7 @@ Database implementation uchun exit criteria:
 
 ## 15. Tavsiya etilgan keyingi qadamlar
 
-1. Owner uchrashuvini o‘tkazish va 28 ta owner qaror kartasini (D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16,
+1. Owner uchrashuvini o‘tkazish va qolgan 28 ta owner qaror kartasini (D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16,
    ODR-P01…P07, ODR-B01…B03) hal qilish — `OWNER_DECISION_REGISTER.md` §9 sequence bo‘yicha.
 2. Promotion qarorlarini `P01 → P02 → P06 → P07 → P03 → P04 → P05` tartibida yopish.
 3. P0 bloklovchilarni (D-01/D-09, D-03, D-07, D-08/Q-06/Q-10, D-10, Q-11, search projection) hal qilish.
@@ -286,5 +297,5 @@ Database implementation uchun exit criteria:
 XDealer — hujjat darajasida puxta tayyorlangan, arxitektura review orqali ichki ziddiyatlar tozalangan B2B FMCG
 katalog platformasi. Asosiy texnik model (Product ≠ Offer, unit normalization, subscription state machine,
 company isolation, search) aniq va implement qilishga yaroqli. Qolgan ish: owner biznes qarorlarini qabul qilish
-(28 ta karta), ADR closure va Prisma safety gate, shundan keyin DB schema va kod implementatsiyasi. Hozirgi
+(29 ta karta, shundan 1 tasi — O-1 — tasdiqlangan), ADR closure va Prisma safety gate, shundan keyin DB schema va kod implementatsiyasi. Hozirgi
 holat: **conditionally ready for schema implementation; Database Freeze — NO-GO**.

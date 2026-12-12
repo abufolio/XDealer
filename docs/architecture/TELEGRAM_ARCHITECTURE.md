@@ -48,7 +48,7 @@ sequenceDiagram
    time. `user` is parsed only after the signature is valid.
 2. `auth_date` must be fresh (≤ `TELEGRAM_INITDATA_MAX_AGE_SECONDS`, default 300) and not more than 60 s in the
    future.
-3. Replay: the payload hash is inserted into Redis with `SET NX EX 600`; a second use is rejected
+3. Replay: the payload hash is stored with an atomic set-if-absent marker for 600 s (the store is not selected; ADR-001); a second use is rejected
    (`TELEGRAM_INIT_DATA_REPLAY`). The Mini App sends `initData` once at bootstrap, so this has no UX cost.
 4. Never trust `user.id`, name, or phone supplied only by the frontend.
 5. Linking strategy: if `telegram_id` is linked → log in. If not linked but a verified phone exists → require an

@@ -17,7 +17,7 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Purpose:** phone OTP registration/login, JWT issuance, refresh rotation, sessions, Telegram initData exchange.
 - **Entities:** `otp_codes`, `refresh_tokens`, `user_sessions`.
 - **Operations:** `register`, `login`, `sendOtp`, `verifyOtp`, `refresh`, `logout`, `telegramSession`.
-- **Dependencies:** UsersModule, TelegramModule (verify), Redis (rate limit).
+- **Dependencies:** UsersModule, TelegramModule (verify). The rate-limit store is not selected (ADR-001); distributed limiting is required before multi-instance production.
 - **Authorization:** public endpoints; rate-limited.
 - **Rules:** OTP TTL/attempts/resend limits; refresh rotation with reuse detection; password hashing.
 - **Events:** `user.registered`, `user.logged_in`.

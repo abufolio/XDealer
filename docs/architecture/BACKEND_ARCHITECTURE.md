@@ -11,7 +11,7 @@
 | Runtime | Node.js 24 LTS | **Owner-approved** |
 | Database | PostgreSQL 18 | Technical Lead selected; ADR closure pending |
 | Package manager/workspace | pnpm 12 + pnpm Workspace | Technical Lead selected; ADR closure pending |
-| Cache/queue | Redis + BullMQ deferred pending workload justification | Technical Lead recommendation; ADR closure pending |
+| Cache/queue | None selected for MVP bootstrap; Redis + BullMQ deferred | **Owner decision O-1 (`ODR-A01`)**; deferral approved |
 | Files | S3-compatible storage | `[FROM_TZ §2.1]` |
 | Docs | Swagger/OpenAPI generated from decorators | `[FROM_TZ §8.1]` |
 | Logging | Structured JSON (pino) + Sentry | `[FROM_TZ §8.3]` |
@@ -73,7 +73,8 @@ apps/
 │   │   ├── config/         # env schema, validated at boot
 │   │   ├── modules/        # auth, users, companies, catalog, offers, etc.
 │   │   └── workers/        # optional workers; execution technology TBD
-│   ├── prisma/             # schema, Prisma config, migrations, generated client
+│   ├── prisma.config.ts    # Prisma CLI configuration, at the API package root
+│   ├── prisma/             # schema, migrations, generated client (target: prisma/generated)
 │   └── test/
 └── web/                    # main Next.js Web app: store, dealer and admin
 packages/

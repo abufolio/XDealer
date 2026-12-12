@@ -202,7 +202,7 @@ Rules:
 
 Mitigation:
 
-- Redis key `tg:init:<sha256(initData)>` with `SET NX EX 600`; a second use within the window is rejected with
+- A short-lived set-if-absent marker on `sha256(initData)`, e.g. key `tg:init:<hash>` with a 600 s TTL; a second use within the window is rejected with
   `TELEGRAM_INIT_DATA_REPLAY`. This is safe because the Mini App sends `initData` exactly once at bootstrap.
 - Bind the issued session to the verified `telegram_id`; a session created by `telegram` auth is invalid if the
   user's `telegram_id` changes (unlink + relink).
@@ -224,7 +224,7 @@ token is therefore backend-only and rotatable (BotFather `/revoke`), with a docu
 ### 5.4 Webhook
 
 - Secret path segment **and** `X-Telegram-Bot-Api-Secret-Token` header, both compared in constant time.
-- Idempotent by `update_id` (unique insert or Redis marker); a duplicate update is acknowledged and skipped.
+- Idempotent by `update_id` (unique insert or a short-lived marker; store not selected); a duplicate update is acknowledged and skipped.
 - Unknown path → `404`, no processing, no body.
 - `[PROPOSED]` Max body size limit (Telegram updates are small); reject larger.
 
@@ -255,9 +255,9 @@ token is therefore backend-only and rotatable (BotFather `/revoke`), with a docu
 | `/admin/*` | not documented | Add `[PROPOSED]`: 300/min per user, with audit on 429 |
 | Webhook | not documented | Secret + size limit; Telegram retries are expected, so do not rate-limit by IP |
 
-Storage: Redis counters with a fixed window is acceptable; a sliding window or token bucket is preferable for
+Storage: the counter store is not selected (ADR-001); a shared store is required before multi-instance production. A fixed window is acceptable, and a sliding window or token bucket is preferable for
 `/auth/*` to avoid boundary bursts. Limits must fail **closed** for auth and fail **open** (with alert) for read-only
-catalog, so a Redis outage does not take the store experience down. This trade-off was not documented; now it is.
+catalog, so a counter-store outage does not take the store experience down. This trade-off was not documented; now it is.
 
 ## 8. Input validation
 
@@ -293,7 +293,7 @@ catalog, so a Redis outage does not take the store experience down. This trade-o
 |---|---|
 | JWT signing key | ≥ 256-bit random, env/secret store, rotation procedure with overlapping `kid` |
 | Bot token | Backend only; never in the frontend bundle, never in a Mini App URL |
-| DB / Redis / S3 | Env or instance role; least privilege |
+| DB / S3 / (cache if selected) | Env or instance role; least privilege |
 | SMS / payment keys | Env; separate per environment |
 | `.env` | Never committed; `.env.example` with placeholders; CI secret scanning |
 | Logs / errors | No secret may appear in Sentry breadcrumbs; `beforeSend` scrubber |
@@ -330,7 +330,7 @@ Coverage is defined in [DATABASE_REVIEW.md](DATABASE_REVIEW.md) §11.2. Security
 | Price scraping by competitors | Medium | Rate limits, no bulk export for guests, contact data behind auth; partial mitigation at best |
 | Malicious dealer uploads (XLSX) | Medium | Streaming parser, caps, no formula execution, AV hook proposed |
 | Insider moderator abuse | Medium | Audit + permission separation; conflict-of-interest policy `[OPEN_QUESTION]` |
-| Redis outage disabling rate limits | Medium | Fail-closed for auth, fail-open for catalog; alerting |
+| Counter-store outage disabling rate limits (if a shared store is selected) | Medium | Fail-closed for auth, fail-open for catalog; alerting |
 | Legal non-compliance (data retention, ads) | High | `[OPEN_QUESTION]`, requires legal review, not an engineering decision |
 
 ## 14. Verdict

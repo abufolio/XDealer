@@ -11,7 +11,7 @@ Cross-company data leakage and IDOR are the highest-priority risks for XDealer.
 | Tampering | Dealer changes another dealer's price | Object-level authorization + audit |
 | Repudiation | Admin denies an action | Append-only `audit_logs` with actor/IP |
 | Information disclosure | Store reads another company's offers | Company-scoped repositories, 404 for foreign IDs |
-| Denial of service | OTP/resend/search flooding | Rate limits, Redis counters, WAF |
+| Denial of service | OTP/resend/search flooding | Rate limits, WAF. The counter store is not selected; distributed limiting is required before multi-instance production. |
 | Elevation of privilege | Store account calls dealer endpoints | Permission guard + role checks per company |
 | Enumeration | Guessing dealer/product UUIDs | UUIDv4/v7, pagination limits, scoped queries |
 
@@ -39,7 +39,7 @@ Cross-company data leakage and IDOR are the highest-priority risks for XDealer.
   `secret = HMAC_SHA256("WebAppData", bot_token)`, then HMAC over the sorted data-check-string, compared in constant
   time.
 - Require a fresh `auth_date` (≤ 300 s, not more than 60 s in the future).
-- Reject a replayed payload within the freshness window (Redis `SET NX EX 600` on `sha256(initData)`).
+- Reject a replayed payload within the freshness window with an atomic set-if-absent marker on `sha256(initData)` for 600 s. The store is not selected (ADR-001); Redis would be one option.
 - Never trust frontend-provided user id; resolve from verified `initData`.
 - Persist nothing from `initData`. `user_sessions.auth_method='telegram'` records how the session was created;
   the former `telegram_init` boolean was removed (AR-06).
@@ -141,7 +141,7 @@ Rules: `.env` never committed; `.env.example` lists keys with fake values; stagi
 | Telegram webhook | Secret + body size; no per-IP limit (Telegram retries) |
 
 Failure mode: rate limiting **fails closed** for authentication and **fails open with an alert** for read-only catalog
-routes, so a Redis outage does not take the store experience down. Storage is Redis (sliding window for auth).
+routes, so a cache-store outage must not take the store experience down. The counter store is not selected (ADR-001). A shared store is required before multi-instance production, with a sliding window for auth.
 
 ## 9. Audit logging
 

@@ -3,7 +3,8 @@
 ## 1. Architectural style
 
 **Modular monolith** `[FROM_TZ §8.3 + ARCHITECTURE_DECISION]`. One NestJS deployable containing clearly separated
-modules, one PostgreSQL database, Redis for cache/queues and S3-compatible object storage. Microservices are not
+modules, one PostgreSQL database and S3-compatible object storage. No shared cache backend and no queue backend are
+selected for MVP bootstrap (ADR-001; owner decision `ODR-A01`). Microservices are not
 introduced at the MVP stage (see [ADR-002](../decisions/ADR-002-MODULAR-MONOLITH.md)).
 
 ## 2. System context
@@ -21,9 +22,8 @@ flowchart TB
     subgraph XDealer["XDealer Platform"]
         Web["Next.js web app<br/>store / dealer / admin"]
         API["NestJS REST API<br/>/api/v1"]
-        Worker["Background workers<br/>(BullMQ)"]
+        Jobs["Background job runner<br/>(backend deferred)"]
         DB[("PostgreSQL")]
-        Cache[("Redis")]
         S3[("S3-compatible storage")]
     end
 
@@ -34,11 +34,10 @@ flowchart TB
     TG -->|"initData / webhook"| API
     Web -->|"HTTPS JSON"| API
     API --> DB
-    API --> Cache
     API --> S3
-    API --> Worker
-    Worker --> DB
-    Worker --> S3
+    API --> Jobs
+    Jobs --> DB
+    Jobs --> S3
     API --> SMS
     API --> Pay
     API --> Maps
@@ -53,9 +52,9 @@ flowchart TB
 |---|---|---|
 | Web app | Next.js + TypeScript + Tailwind + shadcn/ui | Store, dealer, admin UIs; server components fetch API; Mini App reuses it. |
 | API | NestJS REST, `/api/v1` | Business logic, authN/authZ, validation, OpenAPI. |
-| Workers | BullMQ on Redis | Excel import, exports, notifications, freshness recalculation. |
+| Workers | backend deferred (ADR-001) | Excel import, exports, notifications, freshness recalculation. Durable execution, retries, idempotency, status and recovery are required. |
 | Database | PostgreSQL | Persistent relational data. |
-| Cache | Redis | Session/OTP rate limits, cache, queue backend. |
+| Cache | none selected | No shared cache for bootstrap. Distributed rate limiting is required before multi-instance production. |
 | Object storage | S3-compatible | Product images, logos, import files, exports. |
 | Reverse proxy | Nginx | TLS, static caching, rate limiting, routing. |
 | Monitoring | Sentry + server metrics | Error tracking, alerts. |
@@ -68,14 +67,12 @@ sequenceDiagram
     participant N as Nginx
     participant W as Next.js
     participant A as NestJS API
-    participant R as Redis
     participant P as PostgreSQL
     participant S as S3
 
     B->>N: HTTPS request
     N->>W: page / static
     W->>A: fetch /api/v1/... (server side)
-    A->>R: rate limit / cache
     A->>P: query (company-scoped)
     P-->>A: rows
     A-->>W: JSON
@@ -149,7 +146,7 @@ Rule: a module never writes another module's tables directly; cross-module chang
 
 | Environment | Purpose |
 |---|---|
-| Local | Docker Compose: postgres, redis, api, web, mailhog. |
+| Local | Docker Compose: postgres, api, web, mailhog. A Redis container is added only if a later decision selects one. |
 | Staging | Production-like, separate DB, test data, payment sandbox. |
 | Production | Namangan launch, real data, backups, monitoring. |
 
@@ -157,7 +154,7 @@ Rule: a module never writes another module's tables directly; cross-module chang
 
 1. Vertical scaling of API/database.
 2. Read replicas for search/list queries.
-3. Redis cache for hot catalog pages.
+3. An optional short-TTL cache for hot catalog pages. The backend is not selected; add it only after a measured workload decision (ADR-001).
 4. Move search to a dedicated engine only if measured `pg_trgm`/FTS latency fails NFR-002.
 5. Extract a module into a service only when justified by measured load (see ADR-002).
 

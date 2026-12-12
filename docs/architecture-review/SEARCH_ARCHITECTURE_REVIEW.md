@@ -218,7 +218,7 @@ is not justified until a real page-depth problem is measured.
 
 ### 3.8 Caching
 
-- Redis key: `search:v1:<sha1(normalized_query|filters|locale)>`, TTL 60 s.
+- No cache backend is selected (ADR-001). If a cache is added later, a provisional key is `search:v1:<sha1(normalized_query|filters|locale)>` with a 60 s TTL.
 - Cache only the **id list**, never the offer prices (freshness is a correctness signal).
 - Invalidate by TTL, not by event: price updates are too frequent to invalidate precisely, and 60 s of stale
   ordering is acceptable while prices themselves are re-read.
@@ -269,7 +269,7 @@ name stems (five cola variants), and 5 % of products with no active offer.
 3. Warm 100 queries; then run each of the 40 benchmark queries 50 times with 20 concurrent clients.
 4. Record p50, p95, p99, and `EXPLAIN (ANALYZE, BUFFERS)` for the slowest 5.
 5. Repeat with a cold cache (restart, no warm) to measure the worst realistic case.
-6. Run once more with the Redis cache disabled, to isolate SQL cost.
+6. If a cache is later selected, run once more with it disabled to isolate SQL cost.
 
 ### 5.3 Targets `[PROPOSED]`
 

@@ -68,7 +68,7 @@ Terms are given in Uzbek (Latin) with Russian and English equivalents where rele
 | Price history | Append-only record of every offer price change. |
 | Export (Excel/CSV) | Dealer export of products/statistics; admin export of reports. |
 | Import job | Background job processing an Excel upload. |
-| Background job | Async work (BullMQ) for imports, notifications, exports. |
+| Background job | Async work for imports, notifications and exports. The execution mechanism is deferred (ADR-001). |
 | Full-text search | Search across product name, brand, category, barcode and synonyms. Implemented with PostgreSQL FTS + `pg_trgm` `[ARCHITECTURE_DECISION]` (ADR-005) — the technology is not the definition. |
 | Pagination | Server-side paged list responses. |
 | Rate limiting | Per-IP / per-user request throttling. |

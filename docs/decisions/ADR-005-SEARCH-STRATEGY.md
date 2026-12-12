@@ -38,7 +38,7 @@ Use PostgreSQL as the search engine at the MVP stage:
 2. `tsvector` full-text column/index for ranked term matching (language configuration per locale).
 3. Query pipeline: exact barcode → exact normalized match → trigram similarity → FTS rank.
 4. Filters (region, brand, category, price, min order) applied in SQL joins over offers.
-5. Server-side pagination; caching of hot queries in Redis with short TTL.
+5. Server-side pagination; an optional short-TTL cache for hot queries. No cache backend is selected (ADR-001).
 6. Every query recorded in `searches`.
 7. A dedicated engine is added only if measured latency fails NFR-002.
 
@@ -79,7 +79,7 @@ CREATE INDEX product_translations_name_trgm
 
 | Risk | Mitigation |
 |---|---|
-| p95 > 500 ms at 100k offers | Load test at stage 5; add composite indexes; Redis cache |
+| p95 > 500 ms at 100k offers | Load test at stage 5; add composite indexes; optional short-TTL cache (backend not selected) |
 | Poor typo tolerance for Cyrillic | Normalization dictionary; test corpus |
 | Relevance feels wrong | Weighted ranking + curated synonyms table `[PROPOSED]` |
 | Index bloat/write cost | Monitor; tune `pg_trgm` settings |

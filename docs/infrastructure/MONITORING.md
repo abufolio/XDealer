@@ -11,7 +11,7 @@ Server monitoring, error logging and Sentry are required `[FROM_TZ §8.3, §14.6
 | App errors | Exceptions, stack traces | Sentry |
 | Logs | Structured JSON logs | Loki/ELK or provider `[PROPOSED]` |
 | Database | Connections, slow queries, size | Postgres exporter `[PROPOSED]` |
-| Queues | Depth, failures, latency | BullMQ metrics |
+| Queues | Depth, failures, latency | only after a queue backend is selected (ADR-001) |
 | HTTP | p50/p95 latency, 5xx rate | Nginx logs / APM |
 
 ## 2. Required alerts
@@ -20,7 +20,6 @@ Server monitoring, error logging and Sentry are required `[FROM_TZ §8.3, §14.6
 |---|---|---|
 | API down | Health check fails 3× | Critical |
 | DB down | Readiness fails | Critical |
-| Redis down | Readiness/degraded | High |
 | Error rate | 5xx > 2% for 5 min | High |
 | Search latency | p95 > 800 ms for 10 min | High |
 | Queue backlog | imports > 50 for 15 min | Medium |
@@ -75,7 +74,12 @@ Anomaly alerts (e.g. fresh-offer share drops sharply) are `[PROPOSED]`.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/health` | Liveness |
-| `GET /api/v1/health/ready` | Readiness (DB, Redis, S3) |
+| `GET /api/v1/health/ready` | Readiness (database only). Redis is not part of readiness while deferred. |
+| Storage capability | Separate signal for the S3-compatible interface. It does not affect core readiness. |
+
+A storage outage must not mark the API unready. Upload operations return `DEPENDENCY_UNAVAILABLE`. S3-compatible is
+an interface recommendation, not an approved vendor; the storage vendor decision (O-3) remains open. The health
+endpoints are a documentation target and are not implemented in the repository yet.
 
 ## 7. Dashboards
 

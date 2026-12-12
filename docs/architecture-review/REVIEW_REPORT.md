@@ -4,7 +4,7 @@
 - **Scope:** the complete `docs/` documentation set (65 documents) and the original TZ PDF.
 - **Review type:** architecture, database, security and search review of documentation only.
 - **Result:** the documentation baseline is **not ready** for schema implementation as-is. 4 critical, 8 high,
-  8 medium and 3 low findings were identified. All four critical findings have a documented remediation that does
+  11 medium and 3 low findings were identified. All four critical findings have a documented remediation that does
   **not** change any TZ business requirement.
 
 Labels follow the project convention: `[FROM_TZ]`, `[FROM_TASK_BRIEF]`, `[ARCHITECTURE_DECISION]`, `[PROPOSED]`,
