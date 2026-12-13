@@ -74,12 +74,15 @@ Anomaly alerts (e.g. fresh-offer share drops sharply) are `[PROPOSED]`.
 | Endpoint | Purpose |
 |---|---|
 | `GET /api/v1/health` | Liveness |
-| `GET /api/v1/health/ready` | Readiness (database only). Redis is not part of readiness while deferred. |
+| `GET /health/ready` | Readiness (database only). Redis is not part of readiness while deferred. |
 | Storage capability | Separate signal for the S3-compatible interface. It does not affect core readiness. |
 
 A storage outage must not mark the API unready. Upload operations return `DEPENDENCY_UNAVAILABLE`. S3-compatible is
-an interface recommendation, not an approved vendor; the storage vendor decision (O-3) remains open. The health
-endpoints are a documentation target and are not implemented in the repository yet.
+an interface recommendation, not an approved vendor; the storage vendor decision (O-3) remains open.
+
+Readiness sits outside the `/api/v1` global prefix. Do not add a version segment to the readiness path.
+Both endpoints exist today. Readiness returns `503` with `status: "not_ready"` and
+`database: "not_configured"` until the database client exists, so an alert on it will fire before that step.
 
 ## 7. Dashboards
 

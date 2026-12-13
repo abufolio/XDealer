@@ -28,6 +28,11 @@ flowchart TB
 
 `[PROPOSED]` The MVP can run on one server with Docker Compose; scaling uses a managed DB when needed. A cache or queue service is added only if a later decision selects it.
 
+Binding: the API container sets `HOST=0.0.0.0`, so Nginx reaches it on the container network. The same value
+listens on every interface of the container, so the published port stays behind Nginx and the firewall. A run on
+the server host itself keeps the default `HOST=127.0.0.1`. See
+[ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md) for the key rules.
+
 ## 3. Server prerequisites
 
 - Ubuntu 22.04/24.04 LTS `[ASSUMPTION]`.
@@ -75,9 +80,10 @@ curl -fsS https://api.xdealer.uz/api/v1/health
 | Endpoint | Checks |
 |---|---|
 | `GET /api/v1/health` | Process alive |
-| `GET /api/v1/health/ready` | Database reachable. Redis is checked only if later selected. |
+| `GET /health/ready` | Database reachable. Redis is checked only if later selected. |
 
-`/health/ready` is used by the load balancer and monitoring. Core readiness needs the database only.
+`/health/ready` is used by the load balancer and monitoring. It is the one route outside the `/api/v1` global
+prefix, so the path has no version segment. Core readiness needs the database only.
 
 Core catalog, search and offer-comparison readiness must not fail when upload storage is unavailable. Report the
 S3-compatible storage as a separate dependency capability, not as part of core readiness. When storage is
@@ -86,7 +92,9 @@ unavailable, upload operations return `DEPENDENCY_UNAVAILABLE` (503, `backend/ER
 `[PROPOSED]` S3-compatible is the interface baseline from the TZ. It is not an approved vendor: the storage vendor
 decision (O-3) remains open and no production provider is selected. Local development may use MinIO.
 
-The runtime health endpoints above are a documentation target. The repository does not implement them yet.
+Runtime status: `GET /api/v1/health` answers `200` today. `GET /health/ready` answers `503` with
+`{"status":"not_ready","dependencies":{"database":"not_configured","storage":"not_configured"}}` until the
+database client exists. A probe must not count this `503` as a broken deployment yet.
 
 ## 7. Secrets
 

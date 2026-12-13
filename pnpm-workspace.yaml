@@ -1,0 +1,8 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+# Fail the install when the running Node.js does not satisfy engines (>=24.15.0).
+engineStrict: true
+minimumReleaseAgeExclude:
+  - eslint-scope@9.1.3
+  - eslint@10.17.0

@@ -1,0 +1,398 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ConfigValidationError,
+  DEFAULT_DATABASE_POOL_SIZE,
+  DEFAULT_LOG_LEVEL,
+  loadConfig,
+  validateConfig,
+} from './env.js';
+
+/** Minimal valid environment. Tests override single keys from here. */
+function validEnv(): Record<string, string> {
+  return {
+    NODE_ENV: 'development',
+    PORT: '4000',
+    API_BASE_URL: 'http://localhost:4000',
+    WEB_BASE_URL: 'http://localhost:3000',
+    CORS_ORIGINS: 'http://localhost:3000',
+    DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
+  };
+}
+
+function withEnv(overrides: Record<string, string | undefined>): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...validEnv() };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
+function expectIssues(env: Record<string, string | undefined>): ConfigValidationError {
+  try {
+    validateConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigValidationError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected a ConfigValidationError');
+}
+
+function issueKeys(error: ConfigValidationError): string[] {
+  return error.issues.map((issue) => issue.key);
+}
+
+describe('valid configuration', () => {
+  it('maps a complete environment to a typed config', () => {
+    const config = validateConfig(validEnv());
+
+    expect(config.nodeEnv).toBe('development');
+    expect(config.isProduction).toBe(false);
+    expect(config.host).toBe('127.0.0.1');
+    expect(config.port).toBe(4000);
+    expect(config.apiBaseUrl).toBe('http://localhost:4000');
+    expect(config.webBaseUrl).toBe('http://localhost:3000');
+    expect(config.corsOrigins).toEqual(['http://localhost:3000']);
+    expect(config.database.url).toBe(
+      'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
+    );
+    expect(config.database.shadowUrl).toBeUndefined();
+    expect(config.database.poolSize).toBe(DEFAULT_DATABASE_POOL_SIZE);
+    expect(config.logLevel).toBe(DEFAULT_LOG_LEVEL);
+  });
+
+  it('accepts a comma separated origin list and removes duplicates', () => {
+    const config = validateConfig(
+      withEnv({ CORS_ORIGINS: 'http://localhost:3000, http://localhost:3000 ,http://localhost:4000' }),
+    );
+
+    expect(config.corsOrigins).toEqual(['http://localhost:3000', 'http://localhost:4000']);
+  });
+
+  it('accepts a distinct shadow database URL', () => {
+    const config = validateConfig(
+      withEnv({
+        SHADOW_DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer_shadow?schema=public',
+      }),
+    );
+
+    expect(config.database.shadowUrl).toBe(
+      'postgresql://xdealer:dev-password@localhost:5432/xdealer_shadow?schema=public',
+    );
+  });
+});
+
+describe('required variables', () => {
+  const requiredKeys = [
+    'NODE_ENV',
+    'PORT',
+    'API_BASE_URL',
+    'WEB_BASE_URL',
+    'CORS_ORIGINS',
+    'DATABASE_URL',
+  ];
+
+  for (const key of requiredKeys) {
+    it(`fails when ${key} is missing`, () => {
+      const error = expectIssues(withEnv({ [key]: undefined }));
+
+      expect(issueKeys(error)).toContain(key);
+      expect(error.message).toContain(`${key}: is required but not set`);
+    });
+  }
+
+  it('fails when a required value is an empty string', () => {
+    for (const key of requiredKeys) {
+      const error = expectIssues(withEnv({ [key]: '' }));
+      expect(issueKeys(error)).toContain(key);
+    }
+  });
+
+  it('reports every failing variable in one error', () => {
+    const error = expectIssues(withEnv({ PORT: undefined, NODE_ENV: 'staging' }));
+
+    expect(issueKeys(error)).toEqual(expect.arrayContaining(['PORT', 'NODE_ENV']));
+  });
+});
+
+describe('HOST binding address', () => {
+  it('defaults to loopback when HOST is not set', () => {
+    const config = validateConfig(withEnv({ HOST: undefined }));
+
+    expect(config.host).toBe('127.0.0.1');
+  });
+
+  it('keeps an explicit loopback address', () => {
+    expect(validateConfig(withEnv({ HOST: '127.0.0.1' })).host).toBe('127.0.0.1');
+  });
+
+  it('accepts the container wildcard address', () => {
+    expect(validateConfig(withEnv({ HOST: '0.0.0.0' })).host).toBe('0.0.0.0');
+  });
+
+  it('accepts another IPv4 literal', () => {
+    expect(validateConfig(withEnv({ HOST: '192.168.1.10' })).host).toBe('192.168.1.10');
+  });
+
+  it('accepts IPv6 literals', () => {
+    // A zone index is part of an IPv6 address on a link-local interface.
+    for (const raw of ['::', '::1', '0:0:0:0:0:0:0:1', 'fe80::1%eth0']) {
+      expect(validateConfig(withEnv({ HOST: raw })).host).toBe(raw);
+    }
+  });
+
+  it('reports only HOST when the address is a hostname', () => {
+    const error = expectIssues(withEnv({ PORT: '4000', HOST: 'localhost' }));
+
+    expect(issueKeys(error)).toEqual(['HOST']);
+  });
+
+  it('rejects a hostname', () => {
+    for (const raw of ['localhost', 'api', 'api.xdealer.uz', 'example.com']) {
+      const error = expectIssues(withEnv({ HOST: raw }));
+
+      expect(issueKeys(error)).toContain('HOST');
+      expect(error.issues[0]?.reason).toBe(
+        'must be an IPv4 or IPv6 address literal, not a hostname',
+      );
+    }
+  });
+
+  it('rejects a malformed address', () => {
+    for (const raw of ['256.0.0.1', '127.0.0', '0.0.0.0.0', '::gg', '127.0.0.1:4000']) {
+      expect(issueKeys(expectIssues(withEnv({ HOST: raw })))).toContain('HOST');
+    }
+  });
+
+  it('rejects whitespace around the address', () => {
+    for (const raw of [' 127.0.0.1', '127.0.0.1 ', '127.0.0.1\t']) {
+      expect(issueKeys(expectIssues(withEnv({ HOST: raw })))).toContain('HOST');
+    }
+  });
+
+  it('rejects a URL instead of an address', () => {
+    expect(issueKeys(expectIssues(withEnv({ HOST: 'http://127.0.0.1' })))).toContain('HOST');
+  });
+
+  it('rejects an empty HOST instead of falling back to the default', () => {
+    const error = expectIssues(withEnv({ HOST: '' }));
+
+    expect(issueKeys(error)).toEqual(['HOST']);
+    expect(error.issues[0]?.reason).toBe('must not be empty when set');
+  });
+
+  it('keeps HOST in the validated runtime config', () => {
+    const config = validateConfig(withEnv({ HOST: '0.0.0.0' }));
+
+    expect(config).toHaveProperty('host', '0.0.0.0');
+  });
+
+  it('never echoes the HOST value in the error message', () => {
+    const marker = 'marker-host-secret';
+    const error = expectIssues(withEnv({ HOST: `${marker}.example` }));
+
+    expect(error.message).toContain('HOST');
+    expect(error.message).not.toContain(marker);
+  });
+
+  it('reports HOST together with the other failing keys', () => {
+    const error = expectIssues(withEnv({ HOST: 'localhost', PORT: undefined }));
+
+    expect(issueKeys(error)).toEqual(expect.arrayContaining(['HOST', 'PORT']));
+  });
+});
+
+describe('PORT format', () => {
+  const malformed = ['4000abc', '4000.5', '   4000', '4000 ', '0x0fa0', '-4000', 'four thousand', '04000'];
+
+  for (const raw of malformed) {
+    it(`rejects ${JSON.stringify(raw)}`, () => {
+      const error = expectIssues(withEnv({ PORT: raw }));
+
+      expect(issueKeys(error)).toContain('PORT');
+      expect(error.issues[0]?.reason).toBe('must be a plain integer between 1 and 65535');
+    });
+  }
+
+  it('rejects an empty PORT value', () => {
+    const error = expectIssues(withEnv({ PORT: '' }));
+
+    expect(issueKeys(error)).toContain('PORT');
+    expect(error.issues[0]?.reason).toBe('must not be empty');
+  });
+});
+
+describe('PORT range', () => {
+  for (const raw of ['0', '65536', '99999999999999999999']) {
+    it(`rejects ${raw}`, () => {
+      const error = expectIssues(withEnv({ PORT: raw }));
+
+      expect(issueKeys(error)).toContain('PORT');
+    });
+  }
+
+  it('accepts the range edges', () => {
+    expect(validateConfig(withEnv({ PORT: '1' })).port).toBe(1);
+    expect(validateConfig(withEnv({ PORT: '65535' })).port).toBe(65535);
+  });
+});
+
+describe('optional variables and defaults', () => {
+  it('uses the documented defaults when optional values are absent', () => {
+    const config = validateConfig(validEnv());
+
+    expect(config.database.poolSize).toBe(10);
+    expect(config.logLevel).toBe('info');
+    expect(config.database.shadowUrl).toBeUndefined();
+  });
+
+  it('keeps explicit optional values', () => {
+    const config = validateConfig(withEnv({ DATABASE_POOL_SIZE: '25', LOG_LEVEL: 'debug' }));
+
+    expect(config.database.poolSize).toBe(25);
+    expect(config.logLevel).toBe('debug');
+  });
+
+  it('rejects an unknown log level', () => {
+    expect(issueKeys(expectIssues(withEnv({ LOG_LEVEL: 'verbose' })))).toContain('LOG_LEVEL');
+  });
+
+  it('rejects a bad pool size', () => {
+    for (const raw of ['0', '10.5', 'many', '1001']) {
+      expect(issueKeys(expectIssues(withEnv({ DATABASE_POOL_SIZE: raw })))).toContain(
+        'DATABASE_POOL_SIZE',
+      );
+    }
+  });
+
+  it('rejects an empty optional value that is set', () => {
+    const error = expectIssues(withEnv({ SHADOW_DATABASE_URL: '' }));
+
+    expect(error.issues[0]?.reason).toBe('must not be empty when set');
+  });
+
+  it('rejects a shadow URL equal to the main URL', () => {
+    const error = expectIssues(withEnv({ SHADOW_DATABASE_URL: validEnv()['DATABASE_URL'] }));
+
+    expect(error.issues[0]).toEqual({
+      key: 'SHADOW_DATABASE_URL',
+      reason: 'must differ from DATABASE_URL',
+    });
+  });
+});
+
+describe('production validation', () => {
+  function productionEnv(): Record<string, string> {
+    return {
+      NODE_ENV: 'production',
+      PORT: '4000',
+      API_BASE_URL: 'https://api.xdealer.uz',
+      WEB_BASE_URL: 'https://xdealer.uz',
+      CORS_ORIGINS: 'https://xdealer.uz',
+      DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
+    };
+  }
+
+  it('accepts a production environment over https', () => {
+    const config = validateConfig(productionEnv());
+
+    expect(config.isProduction).toBe(true);
+    expect(config.nodeEnv).toBe('production');
+  });
+
+  it('rejects http base URLs in production', () => {
+    const error = expectIssues({
+      ...productionEnv(),
+      API_BASE_URL: 'http://api.xdealer.uz',
+      WEB_BASE_URL: 'http://xdealer.uz',
+    });
+
+    expect(issueKeys(error)).toEqual(expect.arrayContaining(['API_BASE_URL', 'WEB_BASE_URL']));
+  });
+
+  it('rejects http and wildcard origins in production', () => {
+    expect(issueKeys(expectIssues({ ...productionEnv(), CORS_ORIGINS: 'http://xdealer.uz' }))).toContain(
+      'CORS_ORIGINS',
+    );
+    expect(issueKeys(expectIssues({ ...productionEnv(), CORS_ORIGINS: '*' }))).toContain(
+      'CORS_ORIGINS',
+    );
+  });
+
+  it('rejects a loopback database in production', () => {
+    const error = expectIssues({
+      ...productionEnv(),
+      DATABASE_URL: 'postgresql://xdealer:prod-password@localhost:5432/xdealer?schema=public',
+    });
+
+    expect(error.issues[0]).toEqual({
+      key: 'DATABASE_URL',
+      reason: 'must not point to a loopback host in production',
+    });
+  });
+
+  it('still accepts http in development', () => {
+    expect(validateConfig(validEnv()).isProduction).toBe(false);
+  });
+});
+
+describe('secret redaction', () => {
+  it('does not echo a database password in the error message', () => {
+    const secret = 's3cr3t-pass';
+    const error = expectIssues(
+      withEnv({ DATABASE_URL: `mysql://xdealer:${secret}@db.internal:3306/xdealer` }),
+    );
+
+    expect(error.message).toContain('DATABASE_URL');
+    expect(error.message).toContain('must use the postgresql or postgres scheme');
+    expect(error.message).not.toContain(secret);
+  });
+
+  it('does not echo a malformed URL or the whole environment', () => {
+    const error = expectIssues(
+      withEnv({ API_BASE_URL: 'not-a-url-with-a-token', WEB_BASE_URL: 'ftp://files.example.com' }),
+    );
+
+    expect(error.message).not.toContain('not-a-url-with-a-token');
+    expect(error.message).not.toContain('ftp://files.example.com');
+    expect(error.message).not.toContain(validEnv()['DATABASE_URL'] ?? '');
+  });
+
+  it('lists only variable names and rules', () => {
+    const error = expectIssues(withEnv({ PORT: '4000abc', NODE_ENV: 'staging' }));
+
+    for (const issue of error.issues) {
+      expect(Object.keys(issue).sort()).toEqual(['key', 'reason']);
+    }
+  });
+});
+
+describe('loadConfig', () => {
+  it('returns the validated configuration from the process environment', () => {
+    const saved = { ...process.env };
+    try {
+      Object.assign(process.env, validEnv());
+      const config = loadConfig(process.env);
+
+      expect(config.port).toBe(4000);
+      expect(config.nodeEnv).toBe('development');
+    } finally {
+      for (const key of Object.keys(process.env)) {
+        if (!(key in saved)) {
+          delete process.env[key];
+        }
+      }
+      Object.assign(process.env, saved);
+    }
+  });
+
+  it('throws a ConfigValidationError instead of returning a partial config', () => {
+    expectIssues(withEnv({ PORT: undefined }));
+  });
+});

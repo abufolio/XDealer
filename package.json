@@ -1,0 +1,25 @@
+{
+  "name": "xdealer",
+  "version": "0.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24.15.0",
+    "pnpm": ">=12.29.0"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r test",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "test:boundaries": "node scripts/verify-dependency-rules.mjs && node scripts/verify-manifest-rules.mjs",
+    "check:manifests": "node scripts/manifest-policy.mjs"
+  },
+  "devDependencies": {
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  }
+}

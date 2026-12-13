@@ -1,0 +1,429 @@
+// ============================================================================
+// XDealer — Identity & Tenancy PRISMA SCHEMA DRAFT
+// ============================================================================
+// STATUS: DRAFT ONLY. NOT A FROZEN SCHEMA.
+//
+// Scope: the ten models authorized by docs/architecture-review/
+// IMPLEMENTATION_READINESS_GATE.md §15 Q3:
+//   User, UserSession, RefreshToken, Role, Permission,
+//   Company, CompanyMember, CompanyBranch, Store, Dealer
+//
+// This file does NOT authorize:
+//   - Database Freeze (still NO-GO)
+//   - migrations (Initial Migrations stage is NO-GO, IR-03/IR-08/IR-09/D-10)
+//   - database access, seeding or Prisma Client generation
+//
+// It was NOT validated. `prisma validate`, `prisma format`, generation and
+// `prisma migrate` were NOT run. No Prisma CLI or package exists in this
+// repository (no package.json, no lockfile).
+//
+// Excluded on purpose (outside the authorized ten):
+//   role_permissions, user_roles, user_permissions, otp_codes,
+//   regions, districts, audit_logs, dealer_service_regions
+//
+// Comment tags used below:
+//   SOURCE-DEFINED            — written in the architecture/database documents
+//   TECHNICAL ASSUMPTION (T)  — my draft choice; NOT owner-approved
+//   UNRESOLVED — DO NOT FREEZE — gap that must close before Database Freeze
+//
+// Sources: docs/database/DATABASE_DESIGN.md §3, docs/database/
+// DATA_DICTIONARY.md, docs/database/DATABASE_RULES.md §9 §13 §13.1,
+// docs/database/ENTITY_RELATIONSHIPS.md, docs/backend/MODULES.md,
+// docs/backend/AUTHENTICATION.md, docs/backend/AUTHORIZATION.md,
+// docs/architecture/BACKEND_ARCHITECTURE.md, ADR-001 (Proposed),
+// docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md §11 §15.
+// ============================================================================
+
+// --- Configuration boundary (T) ---------------------------------------------
+// provider "postgresql": SOURCE-DEFINED (ADR-001 PostgreSQL; Gate §11 stage 3).
+// `url` is deliberately absent: BACKEND_ARCHITECTURE.md says the CLI datasource
+// URL moves to the Prisma config file in Prisma 7. That config file
+// (apps/api/prisma.config.ts) is NOT part of this task, so this datasource block
+// is incomplete until stage 3 is authorized. (T) — do not treat as runnable.
+// `datasource db` has no relations to external models. No shadow URL is set.
+datasource db {
+  provider = "postgresql"
+}
+
+// Generator: SOURCE-DEFINED direction is the Prisma 7 `prisma-client` generator
+// owned by the API (BACKEND_ARCHITECTURE.md). The BACKEND_ARCHITECTURE.md
+// workspace tree puts the generated client inside apps/api/prisma/, so `output`
+// is aligned to `./generated`, which resolves to apps/api/prisma/generated/.
+// (T) — the path is aligned, not frozen.
+// No client file is generated and no directory is created by this draft.
+// ADR-001 is Proposed, so this block is not authorized configuration.
+generator client {
+  provider = "prisma-client"
+  output   = "./generated"
+}
+
+// ============================================================================
+// INSERT AND TIMESTAMP CONTRACT — documentation only. No trigger, no SQL.
+// ============================================================================
+// TIMESTAMPS
+//   - Every `@updatedAt` field in this file is managed by Prisma Client.
+//     Prisma Client writes the value on create and on update.
+//   - It is NOT a PostgreSQL trigger and NOT a database default. This draft
+//     defines no trigger and no DEFAULT clause for `updated_at`.
+//   - A raw SQL UPDATE must set `updated_at` explicitly, or the value stays old.
+//   - A raw SQL INSERT, a seed or a migration must supply `updated_at`
+//     explicitly, because the column has no database default.
+//   - Database-level trigger behaviour needs a separate architecture decision.
+//     It is not part of this draft.
+//
+// REQUIRED FIELDS WITHOUT DEFAULTS
+//   - A field has no default here when the source documents give no default.
+//   - The creating application or service must supply such a field explicitly:
+//     users.status, companies.status, company_members.status,
+//     company_branches.is_main, company_branches.is_active, roles.scope,
+//     companies.type, user_sessions.auth_method.
+//   - No assumed default is added for these fields. An insert that omits one
+//     fails; the draft does not hide the gap with an invented value.
+//   - Source-defined defaults are unchanged, for example
+//     users.preferred_language = 'uz-Latn' and created_at = now().
+// ============================================================================
+
+// ============================================================================
+// ENUMS — all values SOURCE-DEFINED in DATABASE_RULES.md §9.
+// No enum value is added, removed or renamed here.
+// ============================================================================
+
+enum UserStatus {
+  active
+  blocked
+  deleted
+}
+
+enum AuthMethod {
+  otp
+  password
+  telegram
+}
+
+enum RoleScope {
+  platform
+  company
+}
+
+enum CompanyType {
+  store
+  dealer
+  distributor
+}
+
+enum CompanyStatus {
+  pending
+  verified
+  rejected
+  suspended
+  inactive
+}
+
+enum MemberStatus {
+  active
+  removed
+}
+
+// ============================================================================
+// IDENTITY
+// ============================================================================
+
+/// users — DATA_DICTIONARY.md §Identity > users.
+/// IR-04/IR-05 do not apply: UsersModule owns this table (Gate §6.1).
+model User {
+  id                String     @id @db.Uuid
+  // SOURCE-DEFINED: varchar(20), NOT NULL, unique, E.164.
+  phone             String     @unique @db.VarChar(20)
+  // SOURCE-DEFINED: varchar(255), NULL, optional. No uniqueness is documented,
+  // so no @unique is added (email is not a login identifier).
+  email             String?    @db.VarChar(255)
+  // SOURCE-DEFINED: text, NULL — Argon2id hash; null for phone-only accounts.
+  passwordHash      String?    @map("password_hash") @db.Text
+  // SOURCE-DEFINED: varchar(150), NOT NULL.
+  fullName          String     @map("full_name") @db.VarChar(150)
+  // SOURCE-DEFINED: bigint, NULL, unique when present. Multiple NULLs valid.
+  // "Specified, not implemented" (DATABASE_RULES §13.1) — unique is kept here.
+  telegramId        BigInt?    @unique @map("telegram_id") @db.BigInt
+  // SOURCE-DEFINED: varchar(8), NOT NULL, default `uz-Latn`.
+  // Kept as varchar, NOT an invented enum (only uz-Latn and ru are named).
+  preferredLanguage String     @default("uz-Latn") @map("preferred_language") @db.VarChar(8)
+  // SOURCE-DEFINED: enum, NOT NULL. No default is documented.
+  // UNRESOLVED — DO NOT FREEZE: default status (`active` is proposed, unapproved).
+  status            UserStatus
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz
+  // SOURCE-DEFINED: created_at / updated_at / deleted_at (soft delete, RULES §8).
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz
+
+  sessions         UserSession[]
+  refreshTokens    RefreshToken[]
+  memberships      CompanyMember[]
+  ownedCompanies   Company[]      @relation("CompanyOwner")
+  verifiedCompanies Company[]     @relation("CompanyVerifier")
+
+  @@map("users")
+}
+
+/// user_sessions — DATA_DICTIONARY.md §Identity > user_sessions (AR-06).
+/// AuthModule owns it (Gate §6.1). TelegramModule writes only through AuthModule.
+model UserSession {
+  id           String     @id @db.Uuid
+  userId       String     @map("user_id") @db.Uuid
+  // SOURCE-DEFINED: enum(otp, password, telegram). Replaces telegram_init.
+  authMethod   AuthMethod @map("auth_method")
+  userAgent    String?    @map("user_agent") @db.VarChar(255)
+  // SOURCE-DEFINED: varchar(64), salted hash; raw IP is never stored.
+  ipHash       String?    @map("ip_hash") @db.VarChar(64)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  lastSeenAt   DateTime   @map("last_seen_at") @db.Timestamptz
+  // SOURCE-DEFINED: equals the refresh lifetime. No TTL value is documented.
+  expiresAt    DateTime   @map("expires_at") @db.Timestamptz
+  revokedAt    DateTime?  @map("revoked_at") @db.Timestamptz
+
+  user         User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  refreshTokens RefreshToken[]
+
+  // JUSTIFIED INDEX: documented session listing and revocation queries
+  // (AUTHENTICATION.md §4 and the revoke-all flow) filter by user_id.
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+/// refresh_tokens — DATA_DICTIONARY.md §Identity > refresh_tokens.
+/// AUTHENTICATION.md §4 requires whole-family revocation.
+/// UNRESOLVED — DO NOT FREEZE: no family identifier exists and none is added.
+/// Token-family tracking and refresh-token retention policy are both unresolved.
+/// `replaced_by` is a self-reference (T); the documented FK target is absent.
+model RefreshToken {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  sessionId  String    @map("session_id") @db.Uuid
+  // SOURCE-DEFINED: text UNIQUE. "Specified, not implemented" (RULES §13.1);
+  // the rule itself is documented, so @unique is kept.
+  tokenHash  String    @unique @map("token_hash") @db.Text
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+  // (T) The column is documented; the relation to another token is not.
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session        UserSession    @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  // (T) Self-relation on replaced_by. Target model/column is NOT documented.
+  // Cardinality is one-to-many and unchanged: `replaced_by` is not unique and
+  // no family_id exists. UNRESOLVED — DO NOT FREEZE: token-family tracking and
+  // refresh-token retention policy.
+  replacedByToken RefreshToken? @relation("TokenReplacement", fields: [replacedBy], references: [id], onDelete: Restrict)
+  replacementOf   RefreshToken[] @relation("TokenReplacement")
+
+  // JUSTIFIED INDEX: documented current-session token lookup and revocation
+  // (AUTHENTICATION.md §4 rotation) filter by session_id.
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+/// roles — DATA_DICTIONARY.md §Identity > roles.
+/// No created_at/updated_at in the dictionary, so none are added.
+/// UNRESOLVED — DO NOT FREEZE: no module owns this table (Gate §6.1 omits it,
+/// MODULES.md assigns no writer). No seed rows are created here.
+model Role {
+  id    String    @id @db.Uuid
+  // SOURCE-DEFINED: varchar(40), NOT NULL, unique.
+  code  String    @unique @db.VarChar(40)
+  name  String    @db.VarChar(80)
+  scope RoleScope
+
+  members CompanyMember[]
+
+  @@map("roles")
+}
+
+/// permissions — DATA_DICTIONARY.md §Identity > permissions.
+/// role_permissions is OUTSIDE this draft, so this model has no relation.
+/// UNRESOLVED — DO NOT FREEZE: permission resolution is therefore empty at the
+/// database level; every role effectively resolves to deny.
+/// UNRESOLVED — DO NOT FREEZE: no writer module is documented.
+model Permission {
+  id          String  @id @db.Uuid
+  // SOURCE-DEFINED: varchar(80), NOT NULL, unique.
+  code        String  @unique @db.VarChar(80)
+  // SOURCE-DEFINED: varchar(255), NULL.
+  description String? @db.VarChar(255)
+
+  @@map("permissions")
+}
+
+// ============================================================================
+// TENANCY
+// ============================================================================
+
+/// companies — DATA_DICTIONARY.md §Tenancy > companies.
+/// companies is the tenancy root (ENTITY_RELATIONSHIPS.md §10).
+/// CompaniesModule owns it (MODULES.md §3).
+model Company {
+  id             String        @id @db.Uuid
+  // SOURCE-DEFINED: enum(store, dealer, distributor).
+  type           CompanyType
+  name           String        @db.VarChar(200)
+  // SOURCE-DEFINED: varchar(20), NULL, unique when present; multiple NULLs
+  // valid. Required for dealers by TZ §5.1, but the CHECK is not expressible
+  // here. UNRESOLVED — DO NOT FREEZE: conditional STIR CHECK needs reviewed SQL.
+  stir           String?       @unique @db.VarChar(20)
+  legalAddress   String?       @map("legal_address") @db.Text
+  // GEOGRAPHY SCALARS (T): no Prisma relation — `regions` and `districts` are
+  // outside the authorized ten. No FK will exist in PostgreSQL.
+  regionId       String?       @map("region_id") @db.Uuid   // → regions.id (outside draft)
+  districtId     String?       @map("district_id") @db.Uuid // → districts.id (outside draft)
+  logoUrl        String?       @map("logo_url") @db.Text
+  description    String?       @db.Text
+  // SOURCE-DEFINED: enum, NOT NULL. Single source of verification.
+  // UNRESOLVED — DO NOT FREEZE: no default (`pending` is proposed, unapproved).
+  status         CompanyStatus
+  verifiedAt     DateTime?     @map("verified_at") @db.Timestamptz
+  // `verified_by` is documented as "uuid | Admin verification". The meaning is
+  // source-defined; the FK to users is NOT stated in any source document.
+  // It carries the TECHNICAL ASSUMPTION tag explained on the relations below.
+  verifiedBy     String?       @map("verified_by") @db.Uuid
+  suspendedAt    DateTime?     @map("suspended_at") @db.Timestamptz
+  suspendedReason String?      @map("suspended_reason") @db.Text
+  // SOURCE-DEFINED: uuid, NOT NULL, "Owner". No FK is documented.
+  // TECHNICAL ASSUMPTION (T): the FK to users.id is not source-defined.
+  // Notification semantics for the owner remain unresolved.
+  primaryUserId  String        @map("primary_user_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz
+
+  // TECHNICAL ASSUMPTION — NOT SOURCE-DEFINED, NOT OWNER-APPROVED.
+  // Company.primaryUserId → users.id. The column is source-defined ("Owner"),
+  // but no source document declares this foreign key. Distinct relation names
+  // are required because Company has two relations to User.
+  owner           User            @relation("CompanyOwner", fields: [primaryUserId], references: [id], onDelete: Restrict)
+  // TECHNICAL ASSUMPTION — NOT SOURCE-DEFINED, NOT OWNER-APPROVED.
+  // Company.verifiedBy → users.id. The column is source-defined, but no source
+  // document declares this foreign key. Nullable, because verified_by is NULL
+  // until an admin verifies the company.
+  verifier        User?           @relation("CompanyVerifier", fields: [verifiedBy], references: [id], onDelete: Restrict)
+  members         CompanyMember[]
+  branches        CompanyBranch[]
+  store           Store?
+  dealer          Dealer?
+
+  @@index([status, type])
+  @@map("companies")
+}
+
+/// company_members — DATA_DICTIONARY.md §Tenancy > company_members.
+/// IR-04 (two declared owners) is NOT resolved here and changes nothing in the
+/// column set. `branch_id` is deliberately absent (Q-11 deferred).
+model CompanyMember {
+  id         String       @id @db.Uuid
+  companyId  String       @map("company_id") @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  // SOURCE-DEFINED: FK roles, scope=company. Scope is a service rule, not a FK.
+  roleId     String       @map("role_id") @db.Uuid
+  // SOURCE-DEFINED: enum(active, removed).
+  // UNRESOLVED — DO NOT FREEZE: no default documented.
+  status     MemberStatus
+  // SOURCE-DEFINED: uuid, NULL ("invited_by"). FK to users is not stated,
+  // so it stays a scalar. No relation is added.
+  invitedBy  String?      @map("invited_by") @db.Uuid
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  role    Role    @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, userId])
+  // JUSTIFIED INDEX: documented user-to-company membership resolution
+  // (AUTHORIZATION.md) filters by user_id, not by company_id.
+  @@index([userId])
+  @@map("company_members")
+}
+
+/// company_branches — DATA_DICTIONARY.md §Tenancy > company_branches.
+/// IR-04 ownership conflict does not change this column set.
+model CompanyBranch {
+  id           String   @id @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  name         String   @db.VarChar(150)
+  address      String?  @db.Text
+  // SOURCE-DEFINED: uuid, NOT NULL for both (branch service area).
+  // GEOGRAPHY SCALARS (T): no relation — targets are outside the ten.
+  regionId     String   @map("region_id") @db.Uuid     // → regions.id (outside draft)
+  districtId   String   @map("district_id") @db.Uuid   // → districts.id (outside draft)
+  // SOURCE-DEFINED: boolean, NOT NULL, "at most one per company".
+  // The partial unique index is NOT created here; it is a custom-SQL item.
+  // UNRESOLVED — DO NOT FREEZE: index predicate, Prisma 7 Preview support at the
+  // selected patch, the default value, and any first-branch rule.
+  isMain       Boolean  @map("is_main")
+  isActive     Boolean  @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  // SOURCE-DEFINED: unique (id, company_id), needed by dealer_offers' composite
+  // FK. That consumer table is outside this draft.
+  @@unique([id, companyId])
+  @@map("company_branches")
+}
+
+/// stores — DATA_DICTIONARY.md §Tenancy > stores (one-line entry only).
+/// There is no status, no name (both live on companies) and no region_id.
+/// Nullability is NOT documented for phone/district_id/address.
+/// UNRESOLVED — DO NOT FREEZE: nullability, and the rule that a store belongs
+/// only to companies.type='store' (a cross-table CHECK; custom SQL, blocked).
+model Store {
+  id         String   @id @db.Uuid
+  // SOURCE-DEFINED: uuid, UNIQUE (1:1 with companies).
+  companyId  String   @unique @map("company_id") @db.Uuid
+  // UNRESOLVED — DO NOT FREEZE: nullable used as the least restrictive draft.
+  phone      String?  @db.VarChar(20)
+  // GEOGRAPHY SCALAR (T): no relation — `districts` is outside the ten.
+  districtId String?  @map("district_id") @db.Uuid // → districts.id (outside draft)
+  address    String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@map("stores")
+}
+
+/// dealers — DATA_DICTIONARY.md §Tenancy > dealers (profile only).
+/// No status: visibility is companies.status (AR-02).
+/// UNRESOLVED — DO NOT FREEZE: DATABASE_DESIGN.md §3 lists `description` in the
+/// dealer profile, but DATA_DICTIONARY.md and ER_DIAGRAM.md do not. It is NOT
+/// included. Nullability of the three listed fields is also undocumented, so
+/// the least restrictive nullable form is used.
+/// telegram_username has NO documented uniqueness, so no @unique is added.
+model Dealer {
+  id                String   @id @db.Uuid
+  companyId         String   @unique @map("company_id") @db.Uuid
+  responsiblePerson String?  @map("responsible_person") @db.VarChar(150) // UNRESOLVED — DO NOT FREEZE: nullability
+  telegramUsername  String?  @map("telegram_username") @db.VarChar(64)   // UNRESOLVED — DO NOT FREEZE: nullability
+  phone             String?  @db.VarChar(20)                             // UNRESOLVED — DO NOT FREEZE: nullability
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@map("dealers")
+}
+
+// ============================================================================
+// DELIBERATELY EXCLUDED FROM THIS DRAFT
+// ============================================================================
+// Relations to external models: regions, districts, role_permissions,
+//   user_roles, user_permissions, otp_codes (otp_codes is keyed by phone).
+// External FKs in PostgreSQL: none of the five scalar references is enforced.
+// Partial unique indexes: company_branches.is_main, user_permissions (x2),
+//   dealer_service_regions (x2), subscriptions live-unique.
+// CHECK constraints: STIR required for dealers, role scope match,
+//   store/dealer type match, one main branch rule.
+// RLS, custom SQL, enums additions/removals, seed data, migrations.
+// UUID defaults (uuid(7) is `[PROPOSED]`, not approved): IDs are supplied by
+//   the application; every `id` has no database default here.
+// ============================================================================

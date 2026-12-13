@@ -1,0 +1,78 @@
+name: CI
+
+# Continuous integration only. No deploy, no release, no database work.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Read-only. The job needs nothing else, and no secret is required.
+permissions:
+  contents: read
+
+# One run per branch or pull request. A newer push cancels the old run.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        # actions/setup-node v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+
+      - name: Set up pnpm
+        # pnpm/action-setup v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.29.0
+          run_install: false
+
+      - name: Verify toolchain versions
+        run: |
+          set -eu
+          echo "node: $(node --version)"
+          echo "pnpm: $(pnpm --version)"
+          if command -v corepack >/dev/null 2>&1; then
+            echo "corepack: $(corepack --version)"
+          else
+            echo "corepack: not present (pnpm comes from pnpm/action-setup)"
+          fi
+          test "$(node --version)" = "v24.24.0"
+          test "$(pnpm --version)" = "12.29.0"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Source-based checks: the boundary graph reads source, not dist.
+      # They run before the build on purpose.
+      - name: Check architecture boundaries and manifests
+        run: pnpm check:boundaries
+
+      - name: Run boundary negative tests
+        run: pnpm test:boundaries
+
+      - name: Build
+        run: pnpm build
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test

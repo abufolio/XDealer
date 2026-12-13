@@ -1,0 +1,82 @@
+/**
+ * Application wiring.
+ *
+ * `main.ts` and the tests use this one function, so the middleware order, the
+ * CORS policy and the global filter/pipe/interceptor cannot drift apart.
+ *
+ * Order:
+ *   security headers → request id → CORS → routes → pipe → interceptor → filter
+ */
+
+import helmet from 'helmet';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+
+import { AppModule } from './app.module.js';
+import { AllExceptionsFilter } from './common/all-exceptions.filter.js';
+import { requestIdMiddleware } from './common/request-context.js';
+import { REQUEST_ID_HEADER } from './common/request-id.js';
+import { RequestLoggingInterceptor } from './common/request-logging.interceptor.js';
+import { createValidationPipe } from './common/validation.pipe.js';
+import type { AppConfig } from './config/env.js';
+import type { AppLogger } from './logging/logger.js';
+
+export const API_PREFIX = 'api/v1';
+
+/**
+ * Minimal cross-origin surface. `CORS_ORIGINS` is an explicit allowlist and a
+ * wildcard never passes validation. `credentials` stays false until cookie auth
+ * is decided, so no origin gets credentialed access in advance.
+ */
+const ALLOWED_METHODS = ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'] as const;
+const ALLOWED_HEADERS = [
+  'Accept',
+  'Accept-Language',
+  'Authorization',
+  'Content-Type',
+  'X-Company-Id',
+  'X-Request-ID',
+] as const;
+
+export function configureApplication(
+  app: INestApplication,
+  config: AppConfig,
+  logger: AppLogger,
+): void {
+  app.setGlobalPrefix(API_PREFIX, { exclude: ['health/ready'] });
+
+  // Security headers. HSTS only in production: a local http server must not
+  // teach a browser to force https on localhost.
+  app.use(
+    helmet({
+      hsts: config.isProduction ? { maxAge: 15_552_000, includeSubDomains: true } : false,
+    }),
+  );
+
+  app.use(requestIdMiddleware);
+
+  app.enableCors({
+    origin: [...config.corsOrigins],
+    credentials: false,
+    methods: [...ALLOWED_METHODS],
+    allowedHeaders: [...ALLOWED_HEADERS],
+    exposedHeaders: [REQUEST_ID_HEADER],
+    maxAge: 600,
+    optionsSuccessStatus: 204,
+  });
+
+  app.useGlobalPipes(createValidationPipe());
+  app.useGlobalInterceptors(new RequestLoggingInterceptor(logger));
+  app.useGlobalFilters(new AllExceptionsFilter(app.getHttpAdapter(), logger));
+  app.enableShutdownHooks();
+}
+
+export async function createApplication(
+  config: AppConfig,
+  logger: AppLogger,
+): Promise<INestApplication> {
+  const app = await NestFactory.create(AppModule, { logger, bufferLogs: true });
+  app.useLogger(logger);
+  configureApplication(app, config, logger);
+  return app;
+}

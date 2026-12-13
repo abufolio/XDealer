@@ -1,0 +1,436 @@
+/**
+ * Central environment configuration for the API.
+ *
+ * Source of truth: docs/infrastructure/ENVIRONMENT_VARIABLES.md (core, database,
+ * observability). The rules below implement Task 02.4:
+ *
+ * - Validation runs once during startup, before the HTTP server listens.
+ * - Every error names the variable and the reason. Values never appear in an
+ *   error, so a password inside a URL cannot reach the logs.
+ * - A missing required value never falls back to a default. Only the optional
+ *   values declared here have defaults.
+ * - Variables that the schema does not declare are ignored. The process
+ *   environment also carries PATH, CI and shell variables; the API must not
+ *   reject them and must not log them.
+ * - No dependency is added for this layer. The checks are plain TypeScript.
+ */
+
+import { isIP } from 'node:net';
+
+export type NodeEnv = 'development' | 'test' | 'production';
+
+export type LogLevel = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+
+export const NODE_ENVS: readonly NodeEnv[] = ['development', 'test', 'production'];
+
+export const LOG_LEVELS: readonly LogLevel[] = [
+  'fatal',
+  'error',
+  'warn',
+  'info',
+  'debug',
+  'trace',
+  'silent',
+];
+
+export const DEFAULT_DATABASE_POOL_SIZE = 10;
+export const DEFAULT_LOG_LEVEL: LogLevel = 'info';
+
+/**
+ * Local default. A developer machine binds loopback only, so the API is never
+ * reachable from the network by accident. A container deployment overrides it
+ * with `HOST=0.0.0.0` explicitly.
+ */
+export const DEFAULT_HOST = '127.0.0.1';
+
+export const MIN_PORT = 1;
+export const MAX_PORT = 65535;
+export const MIN_DATABASE_POOL_SIZE = 1;
+export const MAX_DATABASE_POOL_SIZE = 1000;
+
+const LOOPBACK_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '::1', '[::1]'];
+
+export interface DatabaseConfig {
+  readonly url: string;
+  readonly shadowUrl: string | undefined;
+  readonly poolSize: number;
+}
+
+export interface AppConfig {
+  readonly nodeEnv: NodeEnv;
+  readonly isProduction: boolean;
+  readonly host: string;
+  readonly port: number;
+  readonly apiBaseUrl: string;
+  readonly webBaseUrl: string;
+  readonly corsOrigins: readonly string[];
+  readonly database: DatabaseConfig;
+  readonly logLevel: LogLevel;
+}
+
+export interface ConfigIssue {
+  /** Variable name only. Never a value. */
+  readonly key: string;
+  /** Static explanation of the rule that failed. Never a value. */
+  readonly reason: string;
+}
+
+export type EnvSource = Readonly<Record<string, string | undefined>>;
+
+/** Safe, value-free summary of the failed rules. */
+export function formatConfigIssues(issues: readonly ConfigIssue[]): string {
+  const lines = issues.map((issue) => `  - ${issue.key}: ${issue.reason}`);
+  return ['Invalid environment configuration:', ...lines].join('\n');
+}
+
+export class ConfigValidationError extends Error {
+  readonly issues: readonly ConfigIssue[];
+
+  constructor(issues: readonly ConfigIssue[]) {
+    super(formatConfigIssues(issues));
+    this.name = 'ConfigValidationError';
+    this.issues = issues;
+  }
+}
+
+type ParseResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly reason: string };
+
+function ok<T>(value: T): ParseResult<T> {
+  return { ok: true, value };
+}
+
+function fail<T>(reason: string): ParseResult<T> {
+  return { ok: false, reason };
+}
+
+/**
+ * Accepts a plain base-10 integer. A prefix (`4000abc`), a fraction
+ * (`4000.5`), whitespace, a sign or a leading zero (`04000`) is rejected.
+ */
+export function parsePort(raw: string): ParseResult<number> {
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    return fail('must be a plain integer between 1 and 65535');
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < MIN_PORT || value > MAX_PORT) {
+    return fail(`must be between ${MIN_PORT} and ${MAX_PORT}`);
+  }
+  return ok(value);
+}
+
+function parseCount(raw: string, min: number, max: number): ParseResult<number> {
+  if (!/^[1-9][0-9]*$/.test(raw)) {
+    return fail(`must be a plain integer between ${min} and ${max}`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    return fail(`must be between ${min} and ${max}`);
+  }
+  return ok(value);
+}
+
+function toUrl(raw: string): URL | undefined {
+  try {
+    return new URL(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Accepts an IP address literal only: a dotted-quad IPv4 address or an IPv6
+ * address. A hostname is rejected on purpose. A name would need a DNS lookup
+ * with a result the operator cannot see, and `localhost` may resolve to two
+ * families. The address is used as given, so the bound interface is exactly
+ * the value in the environment.
+ */
+export function parseHost(raw: string): ParseResult<string> {
+  if (isIP(raw) === 0) {
+    return fail('must be an IPv4 or IPv6 address literal, not a hostname');
+  }
+  return ok(raw);
+}
+
+/** Absolute http(s) URL without credentials, query or fragment. */
+export function parseHttpUrl(raw: string): ParseResult<string> {
+  const url = toUrl(raw);
+  if (url === undefined) {
+    return fail('must be an absolute http(s) URL');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return fail('must use the http or https scheme');
+  }
+  if (url.username !== '' || url.password !== '') {
+    return fail('must not contain credentials');
+  }
+  if (url.search !== '' || url.hash !== '') {
+    return fail('must not contain a query or a fragment');
+  }
+  // Normalise: `http://host:4000/` and `http://host:4000` are the same base.
+  return ok(url.pathname === '/' ? url.origin : `${url.origin}${url.pathname}`);
+}
+
+/** Origin-only list, comma separated. `*` is never accepted. */
+export function parseCorsOrigins(
+  raw: string,
+  isProduction: boolean,
+): ParseResult<readonly string[]> {
+  const entries = raw.split(',').map((entry) => entry.trim());
+  if (entries.some((entry) => entry === '')) {
+    return fail('must be a comma separated list of origins without empty entries');
+  }
+
+  const origins: string[] = [];
+  for (const entry of entries) {
+    if (entry === '*') {
+      return fail('must not contain a wildcard origin');
+    }
+    const url = toUrl(entry);
+    if (url === undefined) {
+      return fail('must be a comma separated list of absolute http(s) origins');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return fail('every origin must use the http or https scheme');
+    }
+    if (url.username !== '' || url.password !== '') {
+      return fail('every origin must not contain credentials');
+    }
+    if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+      return fail('every entry must be an origin only, without a path');
+    }
+    if (isProduction && url.protocol !== 'https:') {
+      return fail('every origin must use https in production');
+    }
+    if (!origins.includes(url.origin)) {
+      origins.push(url.origin);
+    }
+  }
+
+  if (origins.length === 0) {
+    return fail('must contain at least one origin');
+  }
+  return ok(origins);
+}
+
+/** A PostgreSQL connection URL. The database and its password are not opened here. */
+export function parsePostgresUrl(raw: string): ParseResult<string> {
+  const url = toUrl(raw);
+  if (url === undefined) {
+    return fail('must be an absolute postgresql:// URL');
+  }
+  if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
+    return fail('must use the postgresql or postgres scheme');
+  }
+  if (url.hostname === '') {
+    return fail('must contain a host');
+  }
+  if (url.pathname === '' || url.pathname === '/') {
+    return fail('must contain a database name');
+  }
+  return ok(raw);
+}
+
+function isLoopbackUrl(raw: string): boolean {
+  const url = toUrl(raw);
+  return url !== undefined && LOOPBACK_HOSTS.includes(url.hostname);
+}
+
+function readRequired(
+  source: EnvSource,
+  key: string,
+  add: (issue: ConfigIssue) => void,
+): string | undefined {
+  const raw = source[key];
+  if (raw === undefined) {
+    add({ key, reason: 'is required but not set' });
+    return undefined;
+  }
+  if (raw.trim() === '') {
+    add({ key, reason: 'must not be empty' });
+    return undefined;
+  }
+  return raw;
+}
+
+function readOptional(
+  source: EnvSource,
+  key: string,
+  add: (issue: ConfigIssue) => void,
+): string | undefined {
+  const raw = source[key];
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (raw.trim() === '') {
+    add({ key, reason: 'must not be empty when set' });
+    return undefined;
+  }
+  return raw;
+}
+
+/** Validate a whole environment. Throws on the first pass that finds any issue. */
+export function validateConfig(source: EnvSource): AppConfig {
+  const issues: ConfigIssue[] = [];
+  const add = (issue: ConfigIssue): void => {
+    issues.push(issue);
+  };
+
+  const rawNodeEnv = readRequired(source, 'NODE_ENV', add);
+  let nodeEnv: NodeEnv = 'development';
+  if (rawNodeEnv !== undefined) {
+    if ((NODE_ENVS as readonly string[]).includes(rawNodeEnv)) {
+      nodeEnv = rawNodeEnv as NodeEnv;
+    } else {
+      add({ key: 'NODE_ENV', reason: `must be one of ${NODE_ENVS.join(', ')}` });
+    }
+  }
+  const isProduction = nodeEnv === 'production';
+
+  let host = DEFAULT_HOST;
+  const rawHost = readOptional(source, 'HOST', add);
+  if (rawHost !== undefined) {
+    const parsed = parseHost(rawHost);
+    if (parsed.ok) {
+      host = parsed.value;
+    } else {
+      add({ key: 'HOST', reason: parsed.reason });
+    }
+  }
+
+  let port = 0;
+  const rawPort = readRequired(source, 'PORT', add);
+  if (rawPort !== undefined) {
+    const parsed = parsePort(rawPort);
+    if (parsed.ok) {
+      port = parsed.value;
+    } else {
+      add({ key: 'PORT', reason: parsed.reason });
+    }
+  }
+
+  let apiBaseUrl = '';
+  const rawApiBaseUrl = readRequired(source, 'API_BASE_URL', add);
+  if (rawApiBaseUrl !== undefined) {
+    const parsed = parseHttpUrl(rawApiBaseUrl);
+    if (parsed.ok) {
+      apiBaseUrl = parsed.value;
+      if (isProduction && !apiBaseUrl.startsWith('https://')) {
+        add({ key: 'API_BASE_URL', reason: 'must use https in production' });
+      }
+    } else {
+      add({ key: 'API_BASE_URL', reason: parsed.reason });
+    }
+  }
+
+  let webBaseUrl = '';
+  const rawWebBaseUrl = readRequired(source, 'WEB_BASE_URL', add);
+  if (rawWebBaseUrl !== undefined) {
+    const parsed = parseHttpUrl(rawWebBaseUrl);
+    if (parsed.ok) {
+      webBaseUrl = parsed.value;
+      if (isProduction && !webBaseUrl.startsWith('https://')) {
+        add({ key: 'WEB_BASE_URL', reason: 'must use https in production' });
+      }
+    } else {
+      add({ key: 'WEB_BASE_URL', reason: parsed.reason });
+    }
+  }
+
+  let corsOrigins: readonly string[] = [];
+  const rawCorsOrigins = readRequired(source, 'CORS_ORIGINS', add);
+  if (rawCorsOrigins !== undefined) {
+    const parsed = parseCorsOrigins(rawCorsOrigins, isProduction);
+    if (parsed.ok) {
+      corsOrigins = parsed.value;
+    } else {
+      add({ key: 'CORS_ORIGINS', reason: parsed.reason });
+    }
+  }
+
+  let databaseUrl = '';
+  const rawDatabaseUrl = readRequired(source, 'DATABASE_URL', add);
+  if (rawDatabaseUrl !== undefined) {
+    const parsed = parsePostgresUrl(rawDatabaseUrl);
+    if (parsed.ok) {
+      databaseUrl = parsed.value;
+      if (isProduction && isLoopbackUrl(databaseUrl)) {
+        add({ key: 'DATABASE_URL', reason: 'must not point to a loopback host in production' });
+      }
+    } else {
+      add({ key: 'DATABASE_URL', reason: parsed.reason });
+    }
+  }
+
+  let shadowUrl: string | undefined;
+  const rawShadowUrl = readOptional(source, 'SHADOW_DATABASE_URL', add);
+  if (rawShadowUrl !== undefined) {
+    const parsed = parsePostgresUrl(rawShadowUrl);
+    if (parsed.ok) {
+      shadowUrl = parsed.value;
+      if (databaseUrl !== '' && shadowUrl === databaseUrl) {
+        add({ key: 'SHADOW_DATABASE_URL', reason: 'must differ from DATABASE_URL' });
+      }
+    } else {
+      add({ key: 'SHADOW_DATABASE_URL', reason: parsed.reason });
+    }
+  }
+
+  let poolSize = DEFAULT_DATABASE_POOL_SIZE;
+  const rawPoolSize = readOptional(source, 'DATABASE_POOL_SIZE', add);
+  if (rawPoolSize !== undefined) {
+    const parsed = parseCount(rawPoolSize, MIN_DATABASE_POOL_SIZE, MAX_DATABASE_POOL_SIZE);
+    if (parsed.ok) {
+      poolSize = parsed.value;
+    } else {
+      add({ key: 'DATABASE_POOL_SIZE', reason: parsed.reason });
+    }
+  }
+
+  let logLevel: LogLevel = DEFAULT_LOG_LEVEL;
+  const rawLogLevel = readOptional(source, 'LOG_LEVEL', add);
+  if (rawLogLevel !== undefined) {
+    if ((LOG_LEVELS as readonly string[]).includes(rawLogLevel)) {
+      logLevel = rawLogLevel as LogLevel;
+    } else {
+      add({ key: 'LOG_LEVEL', reason: `must be one of ${LOG_LEVELS.join(', ')}` });
+    }
+  }
+
+  if (issues.length > 0) {
+    throw new ConfigValidationError(issues);
+  }
+
+  return {
+    nodeEnv,
+    isProduction,
+    host,
+    port,
+    apiBaseUrl,
+    webBaseUrl,
+    corsOrigins,
+    database: { url: databaseUrl, shadowUrl, poolSize },
+    logLevel,
+  };
+}
+
+let loadedConfig: AppConfig | undefined;
+
+/**
+ * Validate the environment and remember the result for `getConfig()`.
+ * Pass a plain object in tests; the default reads `process.env`.
+ */
+export function loadConfig(source: EnvSource = process.env): AppConfig {
+  const config = validateConfig(source);
+  loadedConfig = config;
+  return config;
+}
+
+/** The configuration validated during startup. Throws if startup skipped validation. */
+export function getConfig(): AppConfig {
+  if (loadedConfig === undefined) {
+    throw new Error('Configuration is not loaded. Call loadConfig() before the app starts.');
+  }
+  return loadedConfig;
+}
