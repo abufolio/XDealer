@@ -130,18 +130,55 @@ Rules: `.env` never committed; `.env.example` lists keys with fake values; stagi
 
 ## 8. Rate limiting
 
-| Endpoint group | Limit (proposed) |
-|---|---|
-| `POST /auth/*` | Strict per phone **and** per IP |
-| `GET /search` | Per IP, generous but bounded; short-query and filter caps |
-| `POST /contact-events` | Per user/IP, with dedupe of identical events |
-| `POST /dealer/import/excel` | Per company; one concurrent import |
-| `POST /telegram/session` | Per IP + replay cache |
-| `/admin/*` | 300/min per user, 429 audited |
-| Telegram webhook | Secret + body size; no per-IP limit (Telegram retries) |
+Owner decisions `ODR-R01`…`ODR-R07`, approved 2026-12-13, set this policy.
 
-Failure mode: rate limiting **fails closed** for authentication and **fails open with an alert** for read-only catalog
-routes, so a cache-store outage must not take the store experience down. The counter store is not selected (ADR-001). A shared store is required before multi-instance production, with a sliding window for auth.
+**Layers (`ODR-R05`).** Nginx edge and the API application share the work. The same limit is not enforced twice. A
+company identifier is used as a key only after the membership check.
+
+| Layer | Job |
+|---|---|
+| Nginx edge | General per-IP protection; coarse IP-based traffic limit |
+| API application | Per-phone auth/OTP limits; per-user admin and contact-events limits; per-dealer Excel import limit; IP and identity limits together where needed |
+
+| Operation | Approved limit (`ODR-R04`) |
+|---|---|
+| Auth — phone | 5/min |
+| Auth — IP | 20/min |
+| Search | 60/min |
+| Contact-events | 30/min |
+| Excel import | 5/hour |
+| Telegram session | 20/min |
+| Admin | 300/min |
+
+These are the initial Namangan MVP pilot limits. Dedupe of identical contact events, the session replay cache and
+request caps on expensive queries stay separate requirements, not rate-limit decisions.
+
+**Topology (`ODR-R01`).** The MVP pilot runs one API instance. In-process counters are lost on a process restart; this
+limit is accepted for the pilot. The decision does not permit multi-instance production.
+
+**Failure policy (`ODR-R03`).** Auth/OTP and Excel import **fail closed**. Catalog and search **fail open**.
+Contact-events relies on the Nginx edge limit in the pilot. "Fail open with an alert" is not stated, because no alert
+channel is selected (`O-2` open).
+
+**Distributed limiting (`ODR-R02`).** Distributed rate limiting is mandatory before multi-instance production. The
+technology is chosen in a later technical evaluation. Redis is not mandatory: PostgreSQL counters, edge plus DB, or
+another solution are evaluated then, with evidence. No counter store is selected now (`ODR-A01` is preserved).
+
+**Trusted proxy preconditions (`ODR-R06`), mandatory:**
+
+1. Only a named trusted proxy IP/CIDR is trusted.
+2. A global `trust proxy = true` is forbidden.
+3. Nginx rewrites `X-Forwarded-For` safely.
+4. The API origin is not reachable directly from an external network.
+5. `req.ip` is integration-tested on the real deployment topology.
+6. IPv4-mapped IPv6 addresses are normalized.
+7. The proxy hop count is not assumed; it comes from the real topology.
+
+Exact CIDR, Docker network address and hop count are not set yet. They are found from the real topology, not chosen here.
+
+**Implementation status (2026-12-13).** No limiter exists: no edge rule and no application guard. The `429` envelope
+and the `RATE_LIMITED` code exist, but `Retry-After` is not sent yet. Window and algorithm (fixed, sliding or token
+bucket), IPv6 prefix, HMAC rotation, alert channel and the Telegram webhook limit policy remain open.
 
 ## 9. Audit logging
 

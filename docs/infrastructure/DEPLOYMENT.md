@@ -33,6 +33,9 @@ listens on every interface of the container, so the published port stays behind 
 the server host itself keeps the default `HOST=127.0.0.1`. See
 [ENVIRONMENT_VARIABLES.md](./ENVIRONMENT_VARIABLES.md) for the key rules.
 
+Nginx is the trusted public entry point (`ODR-R06`, approved 2026-12-13). The API origin must not be directly
+reachable from an external network; requests enter through Nginx.
+
 ## 3. Server prerequisites
 
 - Ubuntu 22.04/24.04 LTS `[ASSUMPTION]`.
@@ -50,9 +53,29 @@ the server host itself keeps the default `HOST=127.0.0.1`. See
 | Web | `proxy_pass` to `web:3000` |
 | API | `proxy_pass` to `api:4000` |
 | Uploads | `client_max_body_size` for Excel (e.g. 25m) |
-| Rate limits | `limit_req` on auth/search `[PROPOSED]` |
+| Rate limits | General per-IP edge protection; approved limits in `API_CONVENTIONS.md` §9 (`ODR-R04`, `ODR-R05`); no Nginx rule exists yet |
 | Static | Cache immutable assets |
-| Headers | `X-Forwarded-For`, `X-Forwarded-Proto` |
+| Headers | `X-Forwarded-For` overwritten by Nginx (client-supplied values are not trusted); `X-Forwarded-Proto` |
+
+### Client IP and trusted proxy (`ODR-R06`)
+
+Owner decision `ODR-R06`, approved 2026-12-13, requires:
+
+- Trust only the exact trusted Nginx proxy IP/CIDR. The application must not trust forwarded headers from any other source.
+- A blanket `trust proxy = true` setting is prohibited.
+- Nginx overwrites or safely rewrites `X-Forwarded-For`; client-supplied values are not trusted.
+- The API origin is not directly reachable from an external network; requests enter through Nginx.
+- Actual `req.ip` behavior is verified by an integration test in the real Docker/Nginx/API topology.
+- IPv4-mapped IPv6 addresses are normalized before use.
+- Proxy hop count comes from the actual topology; it is never guessed.
+
+Not established yet: the exact trusted proxy CIDR, the Docker network/subnet and the proxy hop count. No value is
+stated here.
+
+Implementation status (2026-12-13): the API has no trust-proxy setting and no environment key for it. `req.ip` is not
+verified in the deployed topology. Rate limiting is approved policy (`ODR-R01`…`ODR-R07`) and is not enforced: Nginx
+does general per-IP protection and the API does identity-aware limits only after a limiter is built; the same limit is
+not enforced twice. The MVP pilot runs one API instance (`ODR-R01`).
 
 ## 5. Release procedure
 

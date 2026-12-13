@@ -79,6 +79,15 @@ OTP and API rate limiting remain required. The initial deployment must select an
 limiting is only suitable for development or a single process; production multi-instance limiting requires a
 shared/distributed mechanism. No alternative infrastructure is selected here.
 
+### Trusted proxy — not configured
+
+Status: **Not configured**. Owner decision `ODR-R06` (approved 2026-12-13) requires the application to trust only the
+exact trusted Nginx proxy IP/CIDR and prohibits a blanket `trust proxy = true`. No runtime setting implements this
+today: `apps/api/src/config/env.ts` declares no key for it, `.env.example` lists none, and no code sets trust proxy.
+Do not assume a variable exists or works. Whether a dedicated variable should expose this configuration, and its name
+if so, is unresolved. The exact CIDR, Docker network address and hop count are also unresolved, and no sample value
+is given. See [DEPLOYMENT.md](./DEPLOYMENT.md) §4.
+
 ### Auth — reserved
 
 Status: **Reserved**. No auth code exists yet, so startup does not read, validate or require these keys. A

@@ -16,8 +16,40 @@
 | PUT | Full replace (e.g. service regions) | 200 |
 | DELETE | Soft delete/archive | 200/204 |
 
-Statuses: `202` for background jobs, `400/422` validation, `401` auth, `403` permission, `404` not found,
-`409` conflict, `429` rate limit, `500`, `503`.
+Statuses: `202` for background jobs, `400` for DTO validation and other bad requests, `401` auth, `403` permission,
+`404` not found, `409` conflict, `422` business-rule failure, `429` rate limit, `500`, `503`.
+
+### 2.1 Error code and message contract
+
+Owner decisions `ODR-E01`…`ODR-E08`, approved 2026-12-13, fix these rules. The envelope is in
+[ERROR_HANDLING](../backend/ERROR_HANDLING.md) §1; the code and message details are in its §2.1–§2.4.
+
+| Status | Meaning | Default code |
+|---|---|---|
+| 400 | DTO validation failed | `VALIDATION_FAILED` |
+| 400 | Another bad request (not DTO validation) | `BAD_REQUEST` |
+| 409 | Conflict with the current state | `CONFLICT` |
+| 422 | Business-rule failure | `UNPROCESSABLE_ENTITY` |
+
+- **400** — a malformed, missing, unknown or ill-typed field is `400`. `VALIDATION_FAILED` is reserved for DTO
+  validation. Every other plain 400 uses `BAD_REQUEST`.
+- **422** — a request that is well formed but breaks a business rule. Price at or below zero, a promotion price that
+  is not lower than the offer price, and a plan limit are 422 cases. DTO validation never becomes 422.
+- **Feature-specific code precedence** — a feature-specific code replaces the default code for its status. One code
+  per response; no second code in `details` and no `HTTP_<status>` value. The initial code set is in
+  [ERROR_HANDLING](../backend/ERROR_HANDLING.md) §3.
+- **Client-visible messages are server-controlled** — `message` comes from a server-managed, pre-approved catalog and
+  is localizable. An arbitrary exception message is never sent to the client, and `details` never carries a secret,
+  token, password, OTP value or `initData`.
+- **404** always answers `Resource not found.`; a framework path or an internal route is never echoed.
+- **503** answers `Service unavailable.` with code `DEPENDENCY_UNAVAILABLE`.
+- **Contract transition** — the 400 classification and the 409/422 values change the current contract. Values a client
+  reads today (`HTTP_409`, `HTTP_422`, one `VALIDATION_FAILED` for every 400) will differ, so this is not an additive
+  change. The migration cost was low because no frontend API integration existed at decision time.
+- **Runtime status (Task 02.18, 2026-12-13)** — `ODR-E01`…`ODR-E07` are implemented. The API sends the approved
+  default codes, and its client-visible text comes from the server-managed catalog. Localization (`Accept-Language`)
+  and code-to-status consistency enforcement are not implemented yet. `ODR-E08` production DTO integration is
+  pending: the nested rule is proven only with test-only DTO fixtures (Task 02.19).
 
 ## 3. Authentication
 
@@ -59,7 +91,31 @@ GET /products?page=2&limit=20
 
 ## 7. Validation
 
-- `class-validator` DTOs; reject unknown fields.
+- `class-validator` DTOs; reject unknown fields. This includes unknown fields inside a nested DTO.
+- Nested DTOs are mandatory in this form (`ODR-E08`):
+
+```ts
+class AddressDto {
+  @IsString()
+  city!: string;
+}
+
+class CreateDealerDto {
+  @ValidateNested()
+  @Type(() => AddressDto)
+  address!: AddressDto;
+
+  @ValidateNested({ each: true })
+  @Type(() => AddressDto)
+  branches!: AddressDto[];
+}
+```
+
+- `@ValidateNested()` alone does not convert a plain object into the DTO class. `@Type(() => NestedDto)` supplies the
+  class, so the nested rules can run. Both decorators are required together.
+- Nested arrays need `@ValidateNested({ each: true })` with `@Type(() => NestedDto)`.
+- A nested object case and a nested array case each need a validation test: a valid payload is accepted, and an
+  invalid nested field is rejected with `400 VALIDATION_FAILED` and a `details` entry that names the full path.
 - Length, range and enum checks.
 - Barcode: digits only, allowed lengths 8/12/13/14, spaces and dashes stripped.
 - `packQuantity` is required when `sellingUnit='box'` and forbidden otherwise.
@@ -79,15 +135,35 @@ GET /products?page=2&limit=20
 
 ## 9. Rate limits
 
-| Group | Limit `[PROPOSED]` |
-|---|---|
-| `/auth/*` | 5/min per phone + 20/min per IP |
-| `/search` | 60/min per IP |
-| `/contact-events` | 30/min per user/IP |
-| `/dealer/import/excel` | 5/hour per dealer |
-| `/telegram/session` | 20/min per IP |
+Owner decisions `ODR-R01`…`ODR-R07`, approved 2026-12-13, fix the values below. They are the **initial limits of the
+Namangan MVP pilot** and can be reviewed with pilot metrics.
 
-Responses include `Retry-After` on `429`.
+| Operation | Approved limit (`ODR-R04`) |
+|---|---|
+| Auth — phone | 5/min |
+| Auth — IP | 20/min |
+| Search | 60/min |
+| Contact-events | 30/min |
+| Excel import | 5/hour |
+| Telegram session | 20/min |
+| Admin | 300/min |
+
+Layers (`ODR-R05`): Nginx edge does general per-IP protection; the API application does identity-aware limits. The same
+limit is not enforced twice. A company identifier is used only after the membership check.
+
+429 contract (`ODR-R07`): `Retry-After` is a mandatory response header, in seconds. `RATE_LIMITED` is the general code;
+`AUTH_TOO_MANY_ATTEMPTS` is used only for the OTP attempt limit. `X-RateLimit-*` headers are not required for MVP. The
+error envelope does not change.
+
+Still unresolved — not approved values:
+
+- Window and algorithm: fixed window, sliding window or token bucket.
+- IPv6 prefix selection, HMAC rotation policy and alert channel.
+- Telegram webhook limit policy and extra global limits.
+- Exact trusted proxy CIDR and hop count.
+
+Implementation status: no limiter, guard or edge rule exists yet, so no limit is enforced. The `429` response does not
+carry `Retry-After` yet and CORS does not expose it.
 
 ## 10. Caching headers
 

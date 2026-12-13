@@ -323,7 +323,7 @@ Umumiy baho: **kontraktlar to'liq va izchil, birinchi implementatsiya qilinadiga
 - **Talab:** bitta endpoint nomenklaturasi; company registration kontraktini yozish (aks holda store/dealer onboarding implementatsiya qilinmaydi).
 - **Bloklaydigan bosqich:** Auth + Companies.
 
-**Qolgan API jihatlar:** versioning `/api/v1` ✅, error envelope ✅, DTO validation qoidalari ✅, rate limit ✅, OpenAPI generatsiyasi ✅, idempotency `[PROPOSED]` ⚠️.
+**Qolgan API jihatlar:** versioning `/api/v1` ✅, error envelope ✅, DTO validation qoidalari ✅, rate limit policy tasdiqlangan (`ODR-R04`, 2026-12-13), enforcement yo'q ⚠️, OpenAPI generatsiyasi ✅, idempotency `[PROPOSED]` ⚠️.
 
 ---
 
@@ -338,9 +338,11 @@ Umumiy baho: **kontraktlar to'liq va izchil, birinchi implementatsiya qilinadiga
 | 5 | Cross-tenant access (IDOR) | **Specified, not tested** | **High** | `SECURITY_REVIEW`, RM-19 Open |
 | 6 | Platform admin vs company admin | **Ready** — `scope` + reserved permissions | — | `DATABASE_RULES` §7 |
 | 7 | Audit logging | **Ready** — redaction list, INSERT-only role | Medium (redaction ro'yxati testi yo'q) | `SECURITY_ARCHITECTURE` §9 |
-| 8 | Rate limiting | **Ready** — fail-closed auth, fail-open catalog | — | `SECURITY_ARCHITECTURE` §8 |
+| 8 | Rate limiting | **Specified, not implemented** — 429 error envelope tayyor; kodda limiter, guard yoki edge qoidasi yo'q; limit qiymatlari tasdiqlangan (`ODR-R04`, 2026-12-13) lekin qo'llanmaydi; trusted proxy va deployment shartlari hal qilinmagan; multi-instance production'dan oldin distributed limiting hal qilinishi shart (`ODR-A01`) | **High** (auth abuse), Medium (catalog) | `SECURITY_ARCHITECTURE` §8; `API_CONVENTIONS` §9 |
 | 9 | Session/token lifecycle | **Ready**, **bitta ziddiyat** | **High (IR-10)** | `AUTH_ENDPOINTS` §4 vs `AUTHENTICATION` §6.6 |
 | 10 | File upload security | **Ready** — magic-byte, allowlist, formula-injection | — | `SECURITY_ARCHITECTURE` §5 |
+
+> **Rate limiting izohi (Task 02.28/02.30, 2026-12-13):** 429 javob qobig'i implementatsiya qilingan, lekin bu limiter ishlayotganini anglatmaydi. Limit qiymatlari va failure policy owner tomonidan tasdiqlangan (`ODR-R01`…`ODR-R07`, 2026-12-13), ammo runtime'da qo'llanmaydi va `Retry-After` yuborilmaydi. Bu holat backend foundation ishlarini umumiy NO-GO qilmaydi: rate limiting auth/first public endpoint va multi-instance production gate'larida alohida shart sifatida yopiladi. Ochiq savollar `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` da — u proposal, qaror emas.
 
 #### IR-10 — Telegram unlink qoidasi ikki xil
 - **Severity:** HIGH

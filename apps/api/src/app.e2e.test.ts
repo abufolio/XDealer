@@ -15,17 +15,21 @@ import 'reflect-metadata';
 import { Writable } from 'node:stream';
 
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
+  ForbiddenException,
   Get,
   HttpException,
   Module,
+  NotFoundException,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { IsInt, IsString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsArray, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import type { INestApplication } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -53,6 +57,28 @@ class LookupDto {
   page!: number;
 }
 
+/**
+ * Fixtures for ODR-E08. No production DTO has a nested property yet (the API
+ * exposes the health module only), so the nested rule is proven with these
+ * test-only DTOs through the real global pipe and HTTP wiring.
+ */
+class NestedAddressDto {
+  @IsString()
+  city!: string;
+}
+
+class NestedDealerDto {
+  @ValidateNested()
+  @Type(() => NestedAddressDto)
+  address!: NestedAddressDto;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => NestedAddressDto)
+  branches?: NestedAddressDto[];
+}
+
 @Controller('probe')
 class ProbeController {
   @Get('teapot')
@@ -70,6 +96,73 @@ class ProbeController {
     throw new UnauthorizedException();
   }
 
+  @Get('forbidden')
+  forbidden(): never {
+    throw new ForbiddenException();
+  }
+
+  @Get('rate-limited')
+  rateLimited(): never {
+    throw new HttpException('Too many requests.', 429);
+  }
+
+  @Get('dependency-unavailable')
+  dependencyUnavailable(): never {
+    // An explicit code passes through the filter unchanged. The 5xx message is
+    // generic, so the thrown text must never reach the client.
+    throw new HttpException(
+      { code: 'DEPENDENCY_UNAVAILABLE', message: 'Database connection failed.' },
+      503,
+    );
+  }
+
+  @Get('bad-request')
+  badRequest(): never {
+    throw new BadRequestException('Reset failed for token=marker-leak-secret');
+  }
+
+  @Get('conflict-code')
+  conflictCode(): never {
+    throw new HttpException(
+      { code: 'OFFER_DUPLICATE', message: 'Duplicate offer marker-conflict-secret' },
+      409,
+    );
+  }
+
+  @Get('conflict-placeholder-code')
+  conflictPlaceholderCode(): never {
+    // `HTTP_409` is not a contract value: the filter falls back to `CONFLICT`.
+    throw new HttpException({ code: 'HTTP_409', message: 'placeholder text' }, 409);
+  }
+
+  @Get('unknown-code')
+  unknownCode(): never {
+    throw new HttpException({ code: 'SOMETHING_CUSTOM', message: 'custom text' }, 409);
+  }
+
+  @Get('missing')
+  missing(): never {
+    throw new NotFoundException('Dealer 42 not found marker-idor-secret');
+  }
+
+  @Get('unprocessable')
+  unprocessable(): never {
+    throw new HttpException('Promotion rule failed marker-rule-secret', 422);
+  }
+
+  @Get('unprocessable-code')
+  unprocessableCode(): never {
+    throw new HttpException(
+      { code: 'PROMOTION_PRICE_NOT_LOWER', message: 'not lower marker-promo-secret' },
+      422,
+    );
+  }
+
+  @Get('unavailable-plain')
+  unavailablePlain(): never {
+    throw new HttpException('Database connection failed marker-db-secret', 503);
+  }
+
   @Get('boom')
   boom(): never {
     throw new Error('database failure password=marker-stack-secret');
@@ -80,6 +173,15 @@ class ProbeController {
     return createValidationPipe().transform(body, {
       type: 'body',
       metatype: LookupDto,
+      data: '',
+    });
+  }
+
+  @Post('nested')
+  nested(@Body() body: unknown): unknown {
+    return createValidationPipe().transform(body, {
+      type: 'body',
+      metatype: NestedDealerDto,
       data: '',
     });
   }
@@ -190,22 +292,26 @@ describe('request id', () => {
 });
 
 describe('error envelope', () => {
-  it('keeps the status of a known HttpException', async () => {
+  it('does not echo the thrown text for a status without a canonical code', async () => {
     const response = await fetch(`${probe.base}/api/v1/probe/teapot`);
-    const body = (await response.json()) as { error: Record<string, unknown> };
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
 
     expect(response.status).toBe(418);
-    expect(body.error['message']).toBe('I am a teapot');
     expect(body.error['code']).toBe('HTTP_418');
+    expect(body.error['message']).toBe('The request failed.');
+    expect(text).not.toContain('I am a teapot');
   });
 
-  it('keeps 409 and its message', async () => {
+  it('maps 409 to CONFLICT with catalog text', async () => {
     const response = await fetch(`${probe.base}/api/v1/probe/conflict`);
-    const body = (await response.json()) as { error: Record<string, unknown> };
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
 
     expect(response.status).toBe(409);
-    expect(body.error['code']).toBe('HTTP_409');
-    expect(body.error['message']).toBe('Offer already exists.');
+    expect(body.error['code']).toBe('CONFLICT');
+    expect(body.error['message']).toBe('The request conflicts with the current state.');
+    expect(text).not.toContain('Offer already exists.');
   });
 
   it('maps 401 to the documented code', async () => {
@@ -222,7 +328,8 @@ describe('error envelope', () => {
 
     expect(response.status).toBe(404);
     expect(body.error['code']).toBe('RESOURCE_NOT_FOUND');
-    expect(body.error['message']).toBe('Cannot GET /api/v1/does-not-exist');
+    expect(body.error['message']).toBe('Resource not found.');
+    expect(JSON.stringify(body)).not.toContain('Cannot GET');
   });
 
   it.each(['token=marker-token-secret', 'password=marker-password-secret', 'apiKey=marker-api-key-secret'])(
@@ -234,7 +341,8 @@ describe('error envelope', () => {
 
       expect(response.status).toBe(404);
       expect(body.error['code']).toBe('RESOURCE_NOT_FOUND');
-      expect(body.error['message']).toBe('Cannot GET /api/v1/does-not-exist');
+      expect(body.error['message']).toBe('Resource not found.');
+      expect(text).not.toContain('Cannot GET');
       expect(text).not.toContain('marker-');
       expect(text).not.toContain('?');
       expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
@@ -320,6 +428,73 @@ describe('error envelope', () => {
 
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ name: 'oil', page: 2 });
+  });
+});
+
+describe('error contract: 403, 429 and 503', () => {
+  it('answers a forbidden request with 403 AUTH_FORBIDDEN', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/forbidden`);
+    const body = (await response.json()) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(403);
+    expect(Object.keys(body)).toEqual(['error']);
+    expect(Object.keys(body.error).sort()).toEqual([
+      'code',
+      'message',
+      'requestId',
+      'timestamp',
+    ]);
+    expect(body.error['code']).toBe('AUTH_FORBIDDEN');
+    expect(typeof body.error['message']).toBe('string');
+    expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
+    expect(typeof body.error['timestamp']).toBe('string');
+  });
+
+  it('answers a rate limited request with 429 RATE_LIMITED', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/rate-limited`);
+    const body = (await response.json()) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(429);
+    expect(Object.keys(body)).toEqual(['error']);
+    expect(Object.keys(body.error).sort()).toEqual([
+      'code',
+      'message',
+      'requestId',
+      'timestamp',
+    ]);
+    expect(body.error['code']).toBe('RATE_LIMITED');
+    expect(typeof body.error['message']).toBe('string');
+    expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
+    expect(typeof body.error['timestamp']).toBe('string');
+  });
+
+  it('answers an unavailable dependency with 503 DEPENDENCY_UNAVAILABLE', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/dependency-unavailable`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(503);
+    expect(Object.keys(body)).toEqual(['error']);
+    expect(Object.keys(body.error).sort()).toEqual([
+      'code',
+      'message',
+      'requestId',
+      'timestamp',
+    ]);
+    expect(body.error['code']).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(typeof body.error['requestId']).toBe('string');
+    expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
+    expect(typeof body.error['timestamp']).toBe('string');
+    expect(text).not.toContain('Database connection failed.');
+  });
+
+  it('keeps the readiness 503 body separate from the error envelope', async () => {
+    const response = await fetch(`${real.base}/health/ready`);
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(503);
+    expect(Object.keys(body).sort()).toEqual(['dependencies', 'status']);
+    expect(body).not.toHaveProperty('error');
   });
 });
 
@@ -422,5 +597,250 @@ describe('access log', () => {
     expect(entry?.['status']).toBe(200);
     expect(typeof entry?.['latencyMs']).toBe('number');
     expect(lines.join('')).not.toContain('marker-query-secret');
+  });
+});
+
+describe('error contract: 400, 404, 409, 422 and 503 (ODR-E01…ODR-E07)', () => {
+  it('answers a plain 400 with BAD_REQUEST, not the validation code (ODR-E05)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/bad-request`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(400);
+    expect(body.error['code']).toBe('BAD_REQUEST');
+    expect(body.error['message']).toBe('Bad request.');
+    expect(text).not.toContain('marker-leak-secret');
+    expect(text).not.toContain('Reset failed');
+    expect(lines.join('')).not.toContain('marker-leak-secret');
+  });
+
+  it('keeps the DTO validation code and its field details (ODR-E05)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/validated`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 5, page: 'many' }),
+    });
+    const body = (await response.json()) as {
+      error: { code: string; message: string; details?: unknown[] };
+    };
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_FAILED');
+    expect(body.error.message).toBe('Request validation failed.');
+    expect(body.error.details).toEqual(
+      expect.arrayContaining([
+        { field: 'name', issue: 'isString' },
+        { field: 'page', issue: 'isInt' },
+      ]),
+    );
+  });
+
+  it('keeps a feature-specific 409 code and its catalog text (ODR-E01)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/conflict-code`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(409);
+    expect(body.error['code']).toBe('OFFER_DUPLICATE');
+    expect(body.error['message']).toBe('This offer already exists.');
+    expect(text).not.toContain('marker-conflict-secret');
+    expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
+    expect(typeof body.error['timestamp']).toBe('string');
+  });
+
+  it('replaces a status placeholder code with CONFLICT (ODR-E01)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/conflict-placeholder-code`);
+    const body = (await response.json()) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(409);
+    expect(body.error['code']).toBe('CONFLICT');
+    expect(body.error['message']).toBe('The request conflicts with the current state.');
+  });
+
+  it('keeps an unknown feature code and uses safe text (ODR-E03)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/unknown-code`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(409);
+    expect(body.error['code']).toBe('SOMETHING_CUSTOM');
+    expect(body.error['message']).toBe('The request conflicts with the current state.');
+    expect(text).not.toContain('custom text');
+  });
+
+  it('answers a 404 from a controller with the canonical message (ODR-E06)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/missing`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(404);
+    expect(body.error['code']).toBe('RESOURCE_NOT_FOUND');
+    expect(body.error['message']).toBe('Resource not found.');
+    expect(text).not.toContain('marker-idor-secret');
+    expect(text).not.toContain('Dealer 42');
+  });
+
+  it('answers a plain 422 with UNPROCESSABLE_ENTITY (ODR-E02)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/unprocessable`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(422);
+    expect(body.error['code']).toBe('UNPROCESSABLE_ENTITY');
+    expect(body.error['message']).toBe('The request cannot be processed.');
+    expect(text).not.toContain('marker-rule-secret');
+  });
+
+  it('keeps a feature-specific 422 code and its catalog text (ODR-E02)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/unprocessable-code`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(422);
+    expect(body.error['code']).toBe('PROMOTION_PRICE_NOT_LOWER');
+    expect(body.error['message']).toBe('The promotion price must be lower than the offer price.');
+    expect(text).not.toContain('marker-promo-secret');
+  });
+
+  it('answers a plain 503 with Service unavailable. (ODR-E07)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/unavailable-plain`);
+    const text = await response.text();
+    const body = JSON.parse(text) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(503);
+    expect(body.error['code']).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(body.error['message']).toBe('Service unavailable.');
+    expect(text).not.toContain('marker-db-secret');
+    expect(text).not.toContain('Database connection failed');
+  });
+
+  it('uses the 503 catalog text for an explicit code too (ODR-E07)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/dependency-unavailable`);
+    const body = (await response.json()) as { error: Record<string, unknown> };
+
+    expect(response.status).toBe(503);
+    expect(body.error['code']).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(body.error['message']).toBe('Service unavailable.');
+  });
+
+  it('reports a nested field path without echoing the value', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: { city: 5 } }),
+    });
+    const text = await response.text();
+    const body = JSON.parse(text) as {
+      error: { code: string; details?: { field: string; issue: string }[] };
+    };
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_FAILED');
+    expect(body.error.details).toEqual(
+      expect.arrayContaining([{ field: 'address.city', issue: 'isString' }]),
+    );
+    for (const detail of body.error.details ?? []) {
+      expect(Object.keys(detail).sort()).toEqual(['field', 'issue']);
+    }
+    expect(text).not.toContain('must be a string');
+  });
+
+  it('accepts a valid nested body', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: { city: 'Namangan' } }),
+    });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ address: { city: 'Namangan' } });
+  });
+
+  it('rejects an invalid item in a nested array with its index (ODR-E08)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address: { city: 'Namangan' },
+        branches: [{ city: 'Chust' }, { city: 7 }],
+      }),
+    });
+    const text = await response.text();
+    const body = JSON.parse(text) as {
+      error: { code: string; details?: { field: string; issue: string }[] };
+    };
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_FAILED');
+    expect(body.error.details).toEqual(
+      expect.arrayContaining([{ field: 'branches.1.city', issue: 'isString' }]),
+    );
+    for (const detail of body.error.details ?? []) {
+      expect(Object.keys(detail).sort()).toEqual(['field', 'issue']);
+    }
+    expect(text).not.toContain('must be a string');
+  });
+
+  it('accepts a valid nested array', async () => {
+    const payload = {
+      address: { city: 'Namangan' },
+      branches: [{ city: 'Chust' }, { city: 'Pop' }],
+    };
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(payload);
+  });
+
+  it('rejects an unknown nested property in an object and in an array item (ODR-E08)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address: { city: 'Namangan', zip: 'marker-nested-extra' },
+        branches: [{ city: 'Chust', region: 'marker-array-extra' }],
+      }),
+    });
+    const text = await response.text();
+    const body = JSON.parse(text) as {
+      error: {
+        code: string;
+        requestId?: string;
+        details?: { field: string; issue: string }[];
+      };
+    };
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_FAILED');
+    expect(body.error.details).toEqual(
+      expect.arrayContaining([
+        { field: 'address.zip', issue: 'whitelistValidation' },
+        { field: 'branches.0.region', issue: 'whitelistValidation' },
+      ]),
+    );
+    expect(text).not.toContain('marker-nested-extra');
+    expect(text).not.toContain('marker-array-extra');
+    expect(body.error.requestId).toBe(response.headers.get('x-request-id'));
+  });
+
+  it('rejects a non-array value for a nested array property (ODR-E08)', async () => {
+    const response = await fetch(`${probe.base}/api/v1/probe/nested`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: { city: 'Namangan' }, branches: { city: 'Chust' } }),
+    });
+    const body = (await response.json()) as {
+      error: { code: string; details?: { field: string; issue: string }[] };
+    };
+
+    expect(response.status).toBe(400);
+    expect(body.error.code).toBe('VALIDATION_FAILED');
+    expect(body.error.details).toEqual(
+      expect.arrayContaining([{ field: 'branches', issue: 'isArray' }]),
+    );
   });
 });

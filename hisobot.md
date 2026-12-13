@@ -1,7 +1,8 @@
 # XDealer — Loyiha tahlili hisoboti
 
 > Fayl: `hisobot.md` (loyiha ildiz papkasida; `docs/` dan tashqarida)
-> Sana: 2026-12-13 (oldingi versiya: 2026-12-10)
+> Sana: 2026-12-13 (oldingi versiya: 2026-12-10); oxirgi yangilanish: 2026-12-13, Task 02.17 — error contract
+> statusi `OWNER_DECISION_REGISTER.md` bilan moslashtirildi. Tarixiy qaydlar o‘z holida saqlandi.
 > Tahlil manbasi: `docs/` hujjat to‘plami (75 ta markdown), `XDealer_Texnik_Topshiriq_TZ.pdf` (23 sahifa),
 > `git` tarixi (7 ta commit), amaldagi kod (`apps/`, `packages/`, `scripts/`), 2026-12-04 arxitektura review
 > va Owner Decision Register. 2026-12-13 da `build`, `typecheck`, `lint`, `test`, boundary check’lar qayta ishga tushirildi.
@@ -26,9 +27,12 @@ implementatsiyasi hali boshlanmagan.**
 Arxitektura review (2026-12-04): 4 critical, 8 high, 11 medium, 3 low topilma. Critical topilmalar hujjat
 darajasida yopilgan. Umumiy verdict: **conditionally ready**.
 
-Owner Decision Register (2026-12-08, O-1 yangilanishi 2026-12-12): **Database Freeze — NO-GO**.
-29 ta owner qaror kartasi va 16 ta texnik qaror. Tasdiqlangan yagona owner qarori: O-1 (`ODR-A01`) —
-MVP bootstrap uchun cache/queue backend tanlanmaydi.
+Owner Decision Register (2026-12-08; O-1 yangilanishi 2026-12-12; error contract yangilanishi 2026-12-13):
+**Database Freeze — NO-GO**. 37 ta owner qaror kartasi (40 ta ID) va 16 ta texnik qaror.
+Tasdiqlangan owner qarorlari: O-1 (`ODR-A01`) — MVP bootstrap uchun cache/queue backend tanlanmaydi — va HTTP
+error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13). `ODR-E01`…`ODR-E07` runtime’da amalga oshirilgan
+(02.18), `ODR-E08` nested object va nested array uchun test-only DTO fixture bilan isbotlangan (02.19), hujjatlar
+mos (02.16, 02.17, 02.20). Production’da nested DTO hali yo‘q, shuning uchun production integratsiyasi ochiq.
 
 ---
 
@@ -157,6 +161,9 @@ barqaror mashina kontrakti.
   "requestId": "req_...", "timestamp": "2026-12-13T09:34:06.944Z" } }
 ```
 
+- Tasdiqlangan error contract (`ODR-E01`…`ODR-E07`, 2026-12-13) 02.18 dan boshlab runtime’da; bu misol joriy
+  javobni ko‘rsatadi. Nested DTO qoidasi (`ODR-E08`) test-only fixture bilan isbotlangan, production DTO hali yo‘q
+  (§10).
 - 500 har doim generic matn beradi; stack va asl message faqat server logiga ketadi.
 - Validation `details` faqat `field` va `issue` (constraint nomi) — `target`, `value` va validator matni
   client’ga chiqmaydi.
@@ -189,7 +196,18 @@ pino JSON, stdout’ga bitta qator. Ikki qatlamli redaction: (1) sezgir kalit no
 | 02.10 | Canonical health endpoint’lari (`/api/v1/health`, `/health/ready`), deployment/monitoring hujjatlari | **PASS** |
 | 02.11 | `ENVIRONMENT_VARIABLES.md` ni runtime’ga moslashtirish, statuslar (Implemented/Reserved/Planned) | **PASS** |
 | 02.12 | 4xx error contract auditi (9 holat, security probe) | **PASS WITH ISSUES** |
-| 02.13 | Error contract uchun owner qaror paketi (D-1…D-8) | **PASS** |
+| 02.13 | Error contract uchun owner qaror paketi (D-1…D-8) | **PASS** — 8 masala owner uchrashuviga tayyorlandi |
+| 02.14 | Error contract regressiya testlari (403/429/503) | **PASS** — api 131/131 test, typecheck 0, lint 0 (worktree, commit qilinmagan) |
+| 02.15 | Repository holati va hujjat izchilligi auditi | CONSISTENT WITH EXPLANATION |
+| 02.16 | `ODR-E01`…`ODR-E08` registerga kiritildi; `ERROR_HANDLING.md` va `API_CONVENTIONS.md` moslashtirildi | **PASS** — documentation alignment |
+| 02.17 | `hisobot.md` ni error contract holatiga moslashtirish | **PASS** — documentation alignment |
+| 02.18 | Error contract runtime implementatsiyasi (`ODR-E01`…`ODR-E07`) | **PASS** — api 149/149 test, shared 2/2, typecheck 0, lint 0, build 0, boundary 0 |
+| 02.19 | Nested DTO validatsiyasi (`ODR-E08`) — nested object va array, test-only fixture | **PASS** — 4 yangi test; e2e 46/46, api 153/153 (02.19 dan keyingi jami); production nested DTO hali yo‘q |
+| 02.20 | `ERROR_HANDLING.md` §2.4 va `hisobot.md` §§9–10 ni runtime holatiga moslashtirish | **PASS** — documentation alignment |
+| 02.21 | Qolgan error contract hujjat izchilligi (`hisobot.md` §§1, 6.4, 20, 21, 23 va consistency sweep) | **PASS** — `git diff --check` 0; source va testlar tegilgan emas |
+| 02.22 | Error contract hujjatlarining yakuniy izchilligi (`API_CONVENTIONS.md` §2.1, `OWNER_DECISION_REGISTER.md` ODR-E01…ODR-E08 implementatsiya annotatsiyalari, `hisobot.md` tarix va test sonlari) | **PASS** — documentation-only; `git diff --check` 0; source implementatsiyasi va test ishga tushirilmagan |
+| 02.23 | Backend security regression auditi (strict read-only) | **PASS WITH ISSUES** — 12 topilma (F-01–F-12); API 153/153, shared 2/2, typecheck 0, lint 0, boundary 0, `pnpm audit --prod` 0 (build ishlatilmagan). Hozir ekspluatatsiya qilinadigan zaiflik topilmadi — ochiq yuzada faqat health route bor. Auth, authorization, tenant isolation va rate limiting tegishli biznes route’lar ochilishidan oldin bloker bo‘lib qoladi |
+| 02.24 | Security hujjatlari izchilligi va audit topilmalarini moslashtirish (hujjat + comment-only) | **PASS WITH ISSUES** — 4 fayl: ODR-E04 izohi, `SECURITY_REVIEW.md` §§10–11 holati, `api-error.ts` comment-only (executable kod o‘zgarmagan), `hisobot.md` §7; `git diff --check` 0; schema va lockfile hash’i o‘zgarmagan. Ochiq qoldi: 02.22 qatori yo‘qligi va `SECURITY_REVIEW.md` §13–§14 dagi eski rate-limit gaplari |
 
 Har bir taskda `prisma/schema.prisma` va `pnpm-lock.yaml` hash’i o‘zgarmagan; migration va DB ulanish
 ishlatilmagan.
@@ -203,7 +221,7 @@ ishlatilmagan.
 | `pnpm build` | 0 (shared + api + web; web static prerender) |
 | `pnpm typecheck` | 0 |
 | `pnpm lint` | 0 |
-| `pnpm test` | 0 — **shared 2/2, api 127/127** |
+| `pnpm test` | 0 — **shared 2/2, api 153/153** (02.14–02.19 testlari worktree’da; commit qilinmagan) |
 | `pnpm check:boundaries` | 0 — 46 modul, 91 dependency, 0 violation |
 | `pnpm test:boundaries` | 0 — 12 + 11 salbiy test |
 | CI (GitHub Actions) | **hech qachon ishlamagan** — `git push` 403 |
@@ -223,25 +241,47 @@ Bu loyiha xatosi emas, muhit sozlamasi.
 | Security headers | `nosniff`, `no-referrer`, CSP `default-src 'self'`, `X-Powered-By` yo‘q; HSTS faqat production |
 | 5xx javobi | Stack, SQL, path, secret chiqmaydi (probe bilan tasdiqlangan) |
 | Validation details | `target`/`value` yo‘q, faqat `field` + `issue` |
-| **4xx message** | **Ochiq risk**: exception matni o‘zgarishsiz client’ga ketadi. Probe: `BadRequestException('Reset failed for token=marker-leak-secret')` → secret javobda ko‘rindi |
-| Error contract noaniqliklari | 409/422 uchun umumiy code yo‘q (`HTTP_409`/`HTTP_422` fallback) |
+| **4xx message** | **Yopilgan (02.18 dan keyin)**: ilgari exception matni o‘zgarishsiz client’ga ketardi. Probe: `BadRequestException('Reset failed for token=marker-leak-secret')` → secret javobda ko‘rindi. Endi client faqat server message catalog’i matnini oladi (`ODR-E03`/`ODR-E04`, 2026-12-13); testlar `marker-*` qiymatlar javobda va logda yo‘qligini tekshiradi. Tarixiy probe natijasi shu qatorda saqlanadi |
+| Error contract noaniqliklari | **Yopilgan (02.18 dan keyin)**: ilgari 409/422 `HTTP_409`/`HTTP_422` fallback berardi va har 400 `VALIDATION_FAILED` edi. Endi `ODR-E01`/`ODR-E02`/`ODR-E05` runtime’da: `CONFLICT`, `UNPROCESSABLE_ENTITY`, oddiy 400 uchun `BAD_REQUEST`; feature code ustun. Nested DTO (`ODR-E08`) object va array uchun test fixture bilan isbotlangan (02.19); production nested DTO hali yo‘q |
 
 ---
 
-## 10. Error contract — owner qarorini kutayotgan 8 masala
+## 10. Error contract — 8 ta owner qarori (tasdiqlangan, 2026-12-13)
 
-| ID | Masala | Runtime | Tavsiya |
-|---|---|---|---|
-| D-1 | 409 code | `HTTP_409` | `CONFLICT` + feature code override |
-| D-2 | 422 code | `HTTP_422` | `UNPROCESSABLE_ENTITY` + override |
-| D-3 | 4xx message | exception matni | Allowlist: faqat server matni |
-| D-4 | 4xx secret | arbitrary matn chiqadi | Arbitrary matnni yubormaslik (+ redaction ikkinchi qatlam) |
-| D-5 | 400 classification | DTO va oddiy 400 bir xil code | Ajratish |
-| D-6 | 404 message | `Cannot GET /path` | Generic `Resource not found.` |
-| D-7 | 503 message | `Internal server error.` | `Service unavailable.`; o‘lik `MESSAGE_BY_STATUS[503]` yozuvi bor |
-| D-8 | Nested DTO | valid nested rad etiladi | `@ValidateNested` + `@Type` majburiy qoidasi |
+Bu sakkiz masala 02.13 da owner uchrashuviga tayyorlandi. Project Owner ularni **2026-12-13** da tasdiqladi va
+ular rasmiy ravishda `docs/architecture-review/OWNER_DECISION_REGISTER.md` §5 ga kiritildi — register-only oila
+`ODR-E01`…`ODR-E08`. Owner suhbatda `D-1`…`D-8` yorliqlarini ishlatdi; bu yorliqlar registerdagi
+`D-01`…`D-11` IDlari **emas**, ular faqat shu jadvalda uchraydi.
 
-Batafsil tahlil va variantlar: 02.13 hisoboti (owner uchrashuvi uchun tayyor).
+| Owner yorlig‘i | Register ID | Masala | Eski runtime (02.18 gacha) | Tasdiqlangan qaror | Status |
+|---|---|---|---|---|---|
+| D-1 | `ODR-E01` | 409 code | `HTTP_409` | `CONFLICT` + feature code override | Approved |
+| D-2 | `ODR-E02` | 422 code | `HTTP_422` | `UNPROCESSABLE_ENTITY` + override; 422 faqat biznes qoidasi, DTO 400 bo‘lib qoladi | Approved |
+| D-3 | `ODR-E03` | 4xx message | exception matni | Server message catalog; localizable; arbitrary matn yo‘q | Approved |
+| D-4 | `ODR-E04` | 4xx secret | arbitrary matn chiqadi | Arbitrary matn yuborilmaydi; redaction ikkinchi qatlam; `details` ham secret chiqarmaydi | Approved |
+| D-5 | `ODR-E05` | 400 classification | DTO va oddiy 400 bir xil code | `VALIDATION_FAILED` faqat DTO; boshqa 400 — `BAD_REQUEST` | Approved |
+| D-6 | `ODR-E06` | 404 message | `Cannot GET /path` | `Resource not found.` | Approved |
+| D-7 | `ODR-E07` | 503 message | `Internal server error.` | `Service unavailable.`; o‘lik `MESSAGE_BY_STATUS[503]` yozuvi tuzatilgan (02.18) | Approved |
+| D-8 | `ODR-E08` | Nested DTO | valid nested rad etiladi | `@ValidateNested()` + `@Type()` majburiy; nested object va array test bilan qoplanadi | Approved |
+
+- **Approval date:** 2026-12-13 (barcha sakkiz qaror uchun bir xil).
+- **Register:** qarorlar `OWNER_DECISION_REGISTER.md` §5 da kartalar va `D-1`…`D-8` → `ODR-E*` mapping jadvali
+  bilan yozilgan; §10 owner approval logi 27 qatorda qoladi, chunki bu qarorlar biznes natija emas.
+- **Documentation alignment — Task 02.16 — PASS:** `ERROR_HANDLING.md` §§2–2.4 va `API_CONVENTIONS.md` §§2.1, 7
+  tasdiqlangan contract’ga moslashtirildi.
+- **Status report alignment — Task 02.17 — PASS:** shu bo‘lim va §1, §7, §9, §16, §20, §21, §23 yangilandi.
+- **Runtime implementation — Task 02.18 — PASS:** `ODR-E01`…`ODR-E07` runtime’da. Default code’lar `CONFLICT`,
+  `UNPROCESSABLE_ENTITY`, oddiy 400 uchun `BAD_REQUEST` (DTO uchun `VALIDATION_FAILED`); 4xx matni server message
+  catalog’idan olinadi; 404 — `Resource not found.`, 503 — `Service unavailable.` Thrown exception matni client’ga
+  chiqmaydi.
+- **Nested validation — Task 02.19 — PASS:** `ODR-E08` nested object va nested array uchun test-only DTO fixture
+  bilan isbotlangan; array index (`branches.1.city`) saqlanadi. Production’da nested DTO hali yo‘q, shuning uchun
+  production DTO integratsiyasi ochiq — yangi feature DTO qo‘shilganda qoida qo‘llanishi kerak.
+- Tasdiqlangan qarorlar ADR statusini, readiness gate verdictini va Database Freeze statusini o‘zgartirmaydi.
+- Batafsil tahlil va variantlar: 02.13 hisoboti (tarixiy hujjat).
+
+Hujjat va runtime endi bir xil contract’ni yozadi. Ochiq qism faqat production nested DTO integratsiyasi
+(`ODR-E08`).
 
 ---
 
@@ -314,6 +354,9 @@ Low: terminology drift (AR-24), glossary FTS (AR-25), `updated_at` (AR-26).
 
 ## 15. Arxitektura qarorlari (D-01…D-11) — barchasi Proposed
 
+Bu bo‘limdagi `D-01`…`D-11` — arxitektura qarorlari. Ular §10 dagi owner yorliqlari `D-1`…`D-8` (error contract,
+registerda `ODR-E01`…`ODR-E08`) bilan bir xil narsa emas.
+
 | ID | Qaror | Status |
 |---|---|---|
 | D-01 | Offer ownership & uniqueness: company-owned, optional branch, partial unique indexes | Proposed |
@@ -335,8 +378,9 @@ Hech biri Accepted emas; faqat owner qabul qila oladi.
 ## 16. Owner Decision Register
 
 - **Database Freeze: NO-GO.**
-- 29 ta owner qaror kartasi, 32 ta ID; 16 ta texnik qaror (D-04…D-08, TD-01…TD-11).
-- Tasdiqlangan: **O-1 (`ODR-A01`)** — cache/queue backend tanlanmaydi (2026-12-12).
+- 37 ta owner qaror kartasi, 40 ta ID; 16 ta texnik qaror (D-04…D-08, TD-01…TD-11).
+- Tasdiqlangan: **O-1 (`ODR-A01`)** — cache/queue backend tanlanmaydi (2026-12-12) va **`ODR-E01`…`ODR-E08`** —
+  HTTP error contract (2026-12-13).
 - Ochiq: O-2 (Sentry), O-3 (storage vendor), O-4 (Technical Lead delegation).
 - 27 ta owner approval log qatori (barchasi bo‘sh), 16 ta texnik disposition qatori.
 - Promotion dependency sequence: `P01 → P02 → P06 → P07 → P03 → P04 → P05`.
@@ -401,16 +445,21 @@ boshlanmagan. Production-ready emas.
 3. **ADR-001…005 `Proposed`** — owner tasdig‘i kerak.
 4. **`git push` 403** — `remote: Permission to abufolio/XDealer.git denied to MuhammadKarimov45.`
    Shu sabab remote CI hech qachon ishlamagan.
-5. **Error contract** — D-1…D-8 owner qarori kutilmoqda.
+5. **Nested DTO production integratsiyasi (`ODR-E08`)** — qoida test-only DTO fixture bilan isbotlangan (02.19),
+   lekin production’da nested DTO hali yo‘q. Birinchi feature DTO qo‘shilganda `@ValidateNested()` + `@Type()`
+   qo‘llanishi va test bilan qoplanishi kerak. Error contract runtime’i (`ODR-E01`…`ODR-E07`) 02.18 da bajarilgan.
 6. **Hujjat qarzi** — `docs/AI_CONTEXT.md` va `hisobot.md` dagi “kod yo‘q” jumlalari.
-7. **Kichik nuqsonlar** — `MESSAGE_BY_STATUS[503]` o‘lik yozuvi, `.env.example` boshidagi `[TEMPLATE]` qatori,
+7. **Kichik nuqsonlar** — `.env.example` boshidagi `[TEMPLATE]` qatori,
    production’da loopback `HOST` taqiqi yo‘qligi, IPv6 zone index (`fe80::1%eth0`) qabul qilinishi.
 
 ---
 
 ## 21. Keyingi qadamlar
 
-1. **Error contract bo‘yicha owner qarorlari** (D-1…D-8) — auth modulidan oldin, chunki keyin o‘zgartirish qimmat.
+1. **Nested DTO production integratsiyasi** (`ODR-E08`) — birinchi feature DTO’da `@ValidateNested()` + `@Type()`
+   qo‘llash va object/array testlarini yozish. Error contract runtime’i (`ODR-E01`…`ODR-E07`, 02.18) va test-fixture
+   isboti (`ODR-E08`, 02.19) bajarilgan. Keyingi yaxshilanishlar (owner qarori emas): localization
+   (`Accept-Language`) va code→status izchilligini tekshirish.
 2. **`JWT_*` / `OTP_*` / `COOKIE_*` env sxemasini `env.ts` ga qo‘shish** — auth taskining birinchi qadami.
 3. **Owner qarorlari:** Q-01/Q-02/Q-03 (D-09…D-11), keyin Q-04…Q-16 va ODR-P/B kartalari.
 4. **Architecture Freeze:** IR-04/IR-05 ni yopish (modul egaligi, circular dependency).
@@ -436,10 +485,12 @@ boshlanmagan. Production-ready emas.
 XDealer hujjat darajasida puxta, arxitektura review orqali ichki ziddiyatlar tozalangan B2B FMCG katalog
 platformasi. 2026-12-13 holatiga **birinchi kod bosqichi — backend poydevori — ishlaydi**: monorepo, config
 validatsiyasi, structured logging va redaction, request id, yagona error envelope, health/readiness,
-dependency boundary qoidalari va CI workflow. 129 ta test o‘tadi, build/typecheck/lint/boundary check’lar
-toza.
+dependency boundary qoidalari va CI workflow. 155 ta test o‘tadi (shared 2 + api 153),
+build/typecheck/lint/boundary check’lar toza.
 
-Qolgan ish: error contract bo‘yicha 8 ta owner qarori, qolgan biznes qarorlar, Architecture va Database
-Freeze bloklarini yopish, shundan keyin modullar va DB implementatsiyasi.
+Error contract bo‘yicha 8 ta qaror 2026-12-13 da tasdiqlangan (`ODR-E01`…`ODR-E08`). `ODR-E01`…`ODR-E07` runtime’da
+(02.18 — PASS), `ODR-E08` test-only fixture bilan isbotlangan (02.19 — PASS), hujjatlar mos (02.16, 02.17, 02.20 —
+PASS). Ochiq qism — production nested DTO integratsiyasi. Qolgan ish: shu integratsiya, qolgan biznes qarorlar,
+Architecture va Database Freeze bloklarini yopish, shundan keyin modullar va DB implementatsiyasi.
 
 Hozirgi holat: **backend foundation tayyor; biznes implementatsiyasi boshlanmagan; Database Freeze — NO-GO.**

@@ -1,18 +1,18 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`) owner tomonidan tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
-- **Sana:** 2026-12-08.
+- **Holat:** O-1 (`ODR-A01`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` va rate limiting qarorlari `ODR-R01`…`ODR-R07` owner tomonidan tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-13 (`ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`).
 - **Database Freeze:** **NO-GO**.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **29 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **44 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **11 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03.
+- **26 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13).
 
-Kartalar **32 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **47 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
 allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 16 ta item bor: D-04…D-08, TD-01…TD-11.
@@ -21,8 +21,8 @@ Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart 
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 29 | 18 legacy + 11 ODR |
-| Kartalardagi IDlar | 32 | 21 manba ID + 11 ODR ID |
+| Owner kartalari | 44 | 18 legacy + 26 ODR |
+| Kartalardagi IDlar | 47 | 21 manba ID + 26 ODR ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -36,10 +36,10 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 46 | 29 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03. O-1 (`ODR-A01`) approved, pending emas |
-| Yangi register owner IDs | 11 | ODR-A01, ODR-P01…P07 va ODR-B01…B03; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 32 | 21 manba ID (D/Q) + 11 ODR ID; 3 juftlik bittadan kartada |
+| Jami register item/card | 61 | 44 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03. O-1 (`ODR-A01`), `ODR-E01`…`ODR-E08` va `ODR-R01`…`ODR-R07` approved, pending emas |
+| Yangi register owner IDs | 26 | ODR-A01, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 va ODR-R01…R07; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 47 | 21 manba ID (D/Q) + 26 ODR ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 16 | D-04…D-08; TD-01…TD-11 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
@@ -61,7 +61,8 @@ aylantirilmaydi.
 - **Deferred:** tegishli funksiya hozirgi MVP scope’ida emas.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
-Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS va O-1 cache/queue deferrali (`ODR-A01`).
+Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`), HTTP
+error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13) va rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
 Manbalar: `docs/decisions/ADR-001-TECHNOLOGY-STACK.md` — Context/Decision boundaries;
@@ -560,6 +561,363 @@ P07 creation eligibility and P05 later transitions are separate decisions. No ou
 - **Risk:** error uniqueness and duplicate suppression cannot be promised.
 - **Owner question:** “Bir import job va row uchun `column_name=NULL` bo‘lgan bir nechta alohida umumiy xato userga ko‘rsatilishi kerakmi?”
 
+### HTTP error contract — ODR-E01…ODR-E08 (approved 2026-12-13)
+
+Project Owner shu sakkiz qarorni 2026-12-13 sanasida suhbatda aniq tasdiqladi. **Source:** Project Owner’s explicit
+approval in conversation. Qaror mazmuni owner authorization matniga aynan mos; hech qanday scope qo‘shilmagan.
+
+**ID izohi:** owner suhbatda qisqa `D-1`…`D-8` yorliqlarini ishlatdi. Bu yorliqlar registerdagi `D-01`…`D-08` IDlari
+**emas**: `D-01`…`D-03` va `D-09`…`D-11` biznes kartalari, `D-04`…`D-08` texnik kartalar. Kollisionni oldini olish
+uchun register-only oila `ODR-E01`…`ODR-E08` ishlatiladi; `D-1`…`D-8` yorliqlari faqat shu jadvalda uchraydi, boshqa
+hujjat va bo‘limlar faqat `ODR-E*` ID bilan havola qiladi.
+
+| Owner yorlig‘i (suhbat) | Register ID | Qaror |
+|---|---|---|
+| D-1 | `ODR-E01` | HTTP 409 canonical code |
+| D-2 | `ODR-E02` | HTTP 422 canonical code va biznes-qoida doirasi |
+| D-3 | `ODR-E03` | 4xx message siyosati |
+| D-4 | `ODR-E04` | 4xx secret leakage |
+| D-5 | `ODR-E05` | HTTP 400 classification |
+| D-6 | `ODR-E06` | HTTP 404 message |
+| D-7 | `ODR-E07` | HTTP 503 message |
+| D-8 | `ODR-E08` | Nested DTO konvensiyalari |
+
+Bu sakkiz qaror biznes natija emas — API contract, xavfsizlik va konvensiya siyosati. Shuning uchun `ODR-A01`
+pretsedenti bo‘yicha ular §10 owner approval logida alohida qator olmaydi va log 27 qatorda qoladi.
+
+Har bir kartadagi `Implementation status` qatori — 2026-12-13 sanali **texnik holat yozuvi**, yangi owner qarori
+emas. U qaror matnini, approval sanasini, `Approved` statusini va manba yozuvlarini o‘zgartirmaydi; u faqat qaror
+qabul qilingan paytdagi tavsifni amaldagi runtime holatidan ajratadi. `Consequences` yozuvlari qaror qabul
+qilingan paytdagi holat sifatida belgilangan va o‘chirilmagan.
+
+#### ODR-E01 — HTTP 409 canonical code
+
+- **Category:** API contract / Error handling.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-1).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §§2, 2.1; `docs/api/API_CONVENTIONS.md` §2.1.
+- **Owner decision:** default code `CONFLICT`. Feature-specific code mavjud bo‘lsa, u umumiy code o‘rniga ishlatiladi.
+- **Scope:** faqat 409 statusi. Message siyosati `ODR-E03` da.
+- **Consequences (qaror qabul qilingan paytdagi holat):** bugungi runtime 409 uchun `HTTP_409` fallback beradi;
+  tasdiqlangan qiymat contract o‘zgarishi, additive emas. Runtime implementatsiyasi alohida task.
+- **Implementation status (2026-12-13):** `ODR-E01` Task 02.18 da runtime’da — 409 uchun `CONFLICT`, feature-specific
+  code ustun.
+- **Not:** ADR statusi, readiness gate verdicti va schema o‘zgarmaydi.
+- **Owner approval question:** yopilgan — javob yuqoridagi “Owner decision” bandi.
+
+#### ODR-E02 — HTTP 422 canonical code va biznes-qoida doirasi
+
+- **Category:** API contract / Error handling.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-2).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §§2, 2.1; `docs/api/API_CONVENTIONS.md` §2.1.
+- **Owner decision:** default code `UNPROCESSABLE_ENTITY`. Feature-specific code mavjud bo‘lsa, u umumiy code o‘rniga
+  ishlatiladi. 422 biznes qoidalari bilan bog‘liq xatolar uchun ishlatiladi; DTO validation 400 bo‘lib qoladi.
+- **Scope:** faqat 422 statusi va uning DTO validation’dan chegarasi.
+- **Consequences (qaror qabul qilingan paytdagi holat):** `HTTP_422` fallback o‘rniga tasdiqlangan default keladi;
+  noto‘g‘ri formatdagi maydon 422 bo‘lmaydi. Bu contract transition, additive emas; runtime implementatsiyasi
+  alohida task.
+- **Implementation status (2026-12-13):** `ODR-E02` Task 02.18 da runtime’da — 422 uchun `UNPROCESSABLE_ENTITY`;
+  DTO validation 400 bo‘lib qoladi.
+- **Not:** DTO validation’ning 400 qarori `ODR-E05` da; message siyosati `ODR-E03` da.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E03 — 4xx message siyosati
+
+- **Category:** API contract / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-3).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §§2.2, 5; `docs/api/API_CONVENTIONS.md` §2.1.
+- **Owner decision:** client faqat server boshqaradigan, oldindan ruxsat berilgan message catalog’dan olingan matnni
+  oladi. Message’lar localizable bo‘lishi kerak. Arbitrary exception message client’ga yuborilmaydi.
+- **Scope:** barcha 4xx statuslari; 5xx uchun amaldagi generic message qoidasi saqlanadi.
+- **Consequences (qaror qabul qilingan paytdagi holat):** filter exception matnini to‘g‘ridan-to‘g‘ri uzatmaydi;
+  har `code` uchun catalog yozuvi talab qilinadi. Bugungi runtime 4xx da thrown matnni yuboradi — bu tasdiqlangan
+  siyosatga zid va alohida runtime taskda tuzatiladi.
+- **Implementation status (2026-12-13):** `ODR-E03` Task 02.18 da runtime’da — 4xx matni faqat server catalog’idan
+  olinadi, thrown matn client’ga chiqmaydi. Localization hali yo‘q.
+- **Not:** 404 va 503 canonical matnlari `ODR-E06` va `ODR-E07` da.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E04 — 4xx secret leakage
+
+- **Category:** Security / API contract.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-4).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §§2.2, 2.3.
+- **Source reference note (2026-12-13, Task 02.24 — texnik yozuv, qaror emas):** `SECURITY_REVIEW.md` §7 — “Rate limiting”
+  bo‘limi; u 4xx response-body qoidasini tasdiqlamaydi. Bu qoidaning bevosita hujjat manbasi `docs/backend/ERROR_HANDLING.md`
+  §2.3. `SECURITY_REVIEW.md` ichida qoidani bevosita tasdiqlovchi boshqa bo‘lim topilmadi.
+- **Source reference correction (2026-12-13, Task 02.25 — texnik yozuv, qaror emas):** Task 02.24 noto‘g‘ri locator’ni
+  (`SECURITY_REVIEW.md` §7) aniqladi; Task 02.25 uni olib tashladi. Tekshirilgan manbalar: `ERROR_HANDLING.md` §2.2 —
+  client faqat server-managed catalog matnini oladi va arbitrary exception message client’ga chiqarilmaydi;
+  `ERROR_HANDLING.md` §2.3 — `details` secret, token, password, OTP va `initData`ni chiqarmaydi. Bu havolalar qarorning
+  texnik manbasi, owner approval manbasi emas: approval manbasi yuqoridagi “Source” bandi bo‘lib qoladi.
+- **Owner decision:** arbitrary exception message client response’ga chiqarilmaydi. Redaction qo‘shimcha himoya
+  qatlami bo‘lib qoladi, yagona himoya emas. `details` maydoni ham secret, token, password, OTP, `initData` va boshqa
+  maxfiy qiymatlarni chiqarmasligi kerak.
+- **Scope:** 4xx response body, shu jumladan `details`.
+- **Consequences:** redaction logging uchun qoladi, lekin client body’si allowlist orqali quriladi. `details` faqat
+  `field` + stable `issue` juftligini oladi.
+- **Implementation status (2026-12-13):** `ODR-E04` Task 02.18 da runtime’da — arbitrary matn va secret client’ga
+  chiqmaydi; `details` faqat `field` + `issue`.
+- **Not:** bu qaror mavjud security audit xulosalarini qayta yozmaydi; ularni kuchaytiradi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E05 — HTTP 400 classification
+
+- **Category:** API contract / Error handling.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-5).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §2.1; `docs/api/API_CONVENTIONS.md` §§2.1, 7.
+- **Owner decision:** `VALIDATION_FAILED` faqat DTO validation xatolari uchun. Boshqa oddiy 400 xatolar uchun default
+  `BAD_REQUEST`. Feature-specific code ishlatilishi mumkin.
+- **Scope:** 400 statusi va uning ikkita sinfi.
+- **Consequences (qaror qabul qilingan paytdagi holat):** bugungi runtime har 400 uchun `VALIDATION_FAILED` beradi;
+  bu qiymat contract o‘zgarishi, additive emas. `BAD_REQUEST` yangi default code sifatida hujjatlashtirildi,
+  runtime’da hali yo‘q edi.
+- **Implementation status (2026-12-13):** `ODR-E05` Task 02.18 da runtime’da — oddiy 400 uchun `BAD_REQUEST`, DTO
+  validation uchun `VALIDATION_FAILED`.
+- **Not:** 422 chegarasi `ODR-E02` da.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E06 — HTTP 404 message
+
+- **Category:** API contract / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-6).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §2.2; `docs/api/API_CONVENTIONS.md` §2.1.
+- **Owner decision:** canonical message — `Resource not found.` Framework path yoki ichki route tafsilotlari client’ga
+  qaytarilmaydi.
+- **Scope:** 404 statusi, `RESOURCE_NOT_FOUND` code bilan birga.
+- **Consequences (qaror qabul qilingan paytdagi holat):** bugungi framework javobi (`Cannot GET /path`)
+  almashtiriladi; bu contract transition va alohida runtime taskda bajariladi.
+- **Implementation status (2026-12-13):** `ODR-E06` Task 02.18 da runtime’da — 404 `Resource not found.`
+- **Not:** 404 code’i (`RESOURCE_NOT_FOUND`) o‘zgarmaydi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E07 — HTTP 503 message
+
+- **Category:** API contract / Operations.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-7).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/backend/ERROR_HANDLING.md` §2.2; `docs/infrastructure/DEPLOYMENT.md` §6.
+- **Owner decision:** `DEPENDENCY_UNAVAILABLE` uchun canonical message — `Service unavailable.`
+- **Scope:** 503 statusi va uning canonical matni. Readiness `503` javobi alohida: u error envelope emas, o‘z
+  `{"status":"not_ready","dependencies":{…}}` body’sini saqlaydi.
+- **Consequences (qaror qabul qilingan paytdagi holat):** bugungi runtime 5xx uchun `Internal server error.` beradi
+  va `MESSAGE_BY_STATUS[503]` yozuvi ishlatilmaydi; tasdiqlangan qiymat alohida runtime taskda tatbiq qilinadi.
+- **Implementation status (2026-12-13):** `ODR-E07` Task 02.18 da runtime’da — 503 `Service unavailable.`;
+  readiness body o‘zgarmagan.
+- **Not:** bu qaror status code’ni yoki readiness gate’ni o‘zgartirmaydi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-E08 — Nested DTO konvensiyalari
+
+- **Category:** API contract / Validation convention.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i D-8).
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `docs/api/API_CONVENTIONS.md` §7; `docs/backend/ERROR_HANDLING.md` §4.
+- **Owner decision:** nested DTO’larda `@ValidateNested()` va `@Type(() => NestedDto)` majburiy. Nested object va
+  nested array holatlari test bilan qoplanishi kerak.
+- **Scope:** barcha nested DTO’lar; nested array uchun `@ValidateNested({ each: true })` ham talab qilinadi.
+- **Consequences (qaror qabul qilingan paytdagi holat):** nested qoidalar ishlamay qolgan DTO endi konvensiya
+  buzilishi hisoblanadi; har ikki holat uchun valid va invalid payload testi kerak. Test yozish alohida runtime
+  task.
+- **Implementation status (2026-12-13):** `ODR-E08` Task 02.19 da nested object va nested array uchun test-only DTO
+  fixture bilan isbotlangan (e2e 46/46, `branches.1.city` kabi index yo‘llari saqlanadi). Production’da nested DTO
+  hali yo‘q — production integratsiyasi ochiq.
+- **Not:** bu qaror error code yoki message qiymatlarini o‘zgartirmaydi.
+- **Owner approval question:** yopilgan.
+
+### Rate limiting policy — ODR-R01…ODR-R07 (approved 2026-12-13)
+
+Project Owner yettita rate limiting qarorini 2026-12-13 sanasida suhbatda aniq tasdiqladi. **Decision authority:** Project
+Owner. **Source:** Project Owner’s explicit approval in conversation, 2026-12-13. Asos hujjat:
+`docs/architecture-review/RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` — u **proposal**, qaror manbasi emas; qaror manbasi
+yuqoridagi owner tasdig‘i.
+
+**ID izohi:** owner suhbatda `Q-1`…`Q-7` yorliqlarini ishlatdi. Bu yorliqlar registerdagi `Q-04`…`Q-16` IDlari **emas**.
+Kollisionni oldini olish uchun register-only oila `ODR-R01`…`ODR-R07` ishlatiladi; `Q-1`…`Q-7` yorliqlari faqat shu
+bobdagi jadvalda uchraydi, boshqa hujjat va bo‘limlar `ODR-R*` ID bilan havola qiladi. `ODR-R` prefiksi ilgari
+ishlatilmagan va mavjud IDlar o‘zgartirilmagan.
+
+| Owner yorlig‘i (suhbat) | Register ID | Qaror |
+|---|---|---|
+| Q-1 | `ODR-R01` | MVP pilot arxitekturasi: edge + application + bitta API instance |
+| Q-2 | `ODR-R02` | Multi-instance production va distributed limiting |
+| Q-3 | `ODR-R03` | Failure policy: fail-closed va fail-open yuzalar |
+| Q-4 | `ODR-R04` | MVP pilotning 7 ta boshlang‘ich limit qiymati |
+| Q-5 | `ODR-R05` | Edge va application vazifalari taqsimoti |
+| Q-6 | `ODR-R06` | Trusted proxy xavfsizlik preconditions (7 ta) |
+| Q-7 | `ODR-R07` | HTTP 429 kontrakt: `Retry-After` va error code |
+
+Bu yetti qaror texnologiya, xavfsizlik va API contract siyosati — biznes natija emas. Shu sababli `ODR-A01` va
+`ODR-E01`…`ODR-E08` pretsedenti bo‘yicha ular §10 owner approval logida alohida qator olmaydi; log 27 qatorda qoladi.
+
+Bu bob rate limiter implementatsiyasi emas: kod, Nginx, Docker, env, dependency va readiness gate statusi o‘zgarmaydi.
+
+#### ODR-R01 — MVP pilot rate-limiting arxitekturasi
+
+- **Category:** Architecture / Security / Operations.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-1).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-1, §Q-5; `docs/architecture/SECURITY_ARCHITECTURE.md`
+  §8; `docs/architecture/SYSTEM_ARCHITECTURE.md`; `docs/infrastructure/DEPLOYMENT.md`; `ODR-A01`.
+- **Owner decision:** Hybrid arxitektura qabul qilinadi. Nginx edge umumiy per-IP rate limiting bajaradi. API application
+  limiteri identity-aware cheklovlarni bajaradi. MVP pilotda bitta API instance ishlatiladi. In-process counterlar process
+  restart paytida yo‘qolishi — pilot uchun qabul qilingan cheklov.
+- **Scope:** MVP pilot, bitta API instance. Vazifa taqsimoti `ODR-R05` da aniqlashtiriladi; Q-1 dagi “faqat auth/OTP”
+  scope‘i alohida saqlanmaydi.
+- **Consequences:** pilot bitta instansiyada ishlaydi; restart counterlarni yo‘qotadi va limitlar qisqa vaqt yumshaydi.
+  Bu qabul qilingan pilot cheklovi, yashirilgan nosozlik emas.
+- **Not:** bu qaror multi-instance production’ga ruxsat bermaydi (`ODR-R02`). Redis yoki boshqa shared store
+  tanlanmaydi; `ODR-A01` saqlanadi.
+- **Open technical items:** window/algoritm tanlovi, IPv6 prefix, HMAC rotation, alert kanali, Telegram webhook limiti —
+  `ODR-R04` da ochiq qoldirilgan.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R02 — Multi-instance production va distributed limiting
+
+- **Category:** Architecture / Operations.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-2).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-2, §9; `ODR-A01`.
+- **Owner decision:** Multi-instance production’dan oldin distributed rate limiting majburiy. Texnologiya keyingi texnik
+  baholashda tanlanadi. Redis majburiy emas. PostgreSQL counter, edge + DB yoki boshqa yechimlar keyinchalik dalillar
+  asosida baholanadi.
+- **ODR-A01 muvofiqligi:** `ODR-A01` distributed rate limiting talabini saqlaydi va hech qanday store nomini aytmaydi. Bu
+  qaror ham store tanlamaydi; ziddiyat yo‘q.
+- **Scope:** multi-instance production. Bitta instansiya piloticheklovi `ODR-R01` da.
+- **Consequences:** multi-instance production gate texnik baholash va alohida qarorgacha yopilmaydi. Bugungi topologiya
+  (bitta API container) o‘zgarmaydi.
+- **Not:** bu qaror texnologiya tanlovi emas va readiness gate verdictini o‘zgartirmaydi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R03 — Failure policy (fail-closed va fail-open)
+
+- **Category:** Security / Operations / Reliability.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-3).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-3 (F-14); `docs/architecture/SECURITY_ARCHITECTURE.md` §8.
+- **Owner decision:**
+  - Auth / OTP — **fail-closed**.
+  - Excel import — **fail-closed**.
+  - Catalog / Search — **fail-open**.
+  - Contact-events — pilotda Nginx edge limitiga tayanadi.
+- **Scope:** yuqoridagi to‘rt yuza. Limiter yoki counter store ishlamay qolgan holat.
+- **Consequences:** limiter yoki counter store ishlamasa, auth va import so‘rovni rad etadi; catalog/search ishlashda davom
+  etadi va edge per-IP limitiga tayanadi.
+- **Not:** “fail-open with alert” deb yozilmaydi — alert kanali tanlanmagan (`O-2` Sentry open). Contact-events uchun
+  fail-open yoki fail-closed yorlig‘i berilmaydi: u edge limitiga tayanadi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R04 — MVP pilot limit qiymatlari
+
+- **Category:** Product / Operations / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-4).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-4 (L-1…L-7); `docs/api/API_CONVENTIONS.md` §9.
+- **Owner decision:** quyidagi yetti boshlang‘ich qiymat tasdiqlangan.
+
+| # | Operatsiya | Limit |
+|---|---|---:|
+| 1 | Auth — phone | 5/min |
+| 2 | Auth — IP | 20/min |
+| 3 | Search | 60/min |
+| 4 | Contact-events | 30/min |
+| 5 | Excel import | 5/hour |
+| 6 | Telegram session | 20/min |
+| 7 | Admin | 300/min |
+
+- **Scope:** Namangan MVP pilotining boshlang‘ich limitlari. Pilot metrikalari asosida qayta ko‘rib chiqilishi mumkin.
+- **Consequences:** qiymatlar endi owner tasdig‘i bilan boshlang‘ich limit; ular runtime’da hali qo‘llanmaydi, chunki limiter
+  yo‘q.
+- **Not (owner tasdiqlamagan, ochiq texnik masalalar):** sliding window yoki token bucket algoritmi; fixed window
+  algoritmi; IPv6 prefix tanlovi; HMAC rotation siyosati; alert kanali; Telegram webhook limit siyosati; qo‘shimcha global
+  limitlar. Ular texnik aniqlashtirish uchun ochiq qoladi va `Approved` deb yozilmaydi.
+- **Consistency note (hujjat tuzatilmadi):** `API_CONVENTIONS.md` §9 da beshta guruh bor va hammasi `[PROPOSED]` deb
+  belgilangan; admin `300/min` qatori u yerda yo‘q. Bu farq alohida consistency taskda tuzatiladi, bu bobda hujjat
+  o‘zgartirilmaydi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R05 — Edge va application vazifalari taqsimoti
+
+- **Category:** Architecture / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-5).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-5; `docs/infrastructure/DEPLOYMENT.md`;
+  `docs/architecture/SECURITY_ARCHITECTURE.md` §8; `ODR-R01`.
+- **Owner decision:**
+  - **Nginx edge:** umumiy per-IP himoya; qo‘pol IP-based trafik cheklovi.
+  - **API application:** telefon bo‘yicha auth/OTP limitlari; user bo‘yicha admin va contact-events limitlari; dealer
+    bo‘yicha Excel import limiti; zarur joylarda IP va identity limitlari birgalikda.
+- **Additional conditions:**
+  - Bir xil limit ikki qatlamda takroran bajarilmaydi.
+  - Company identifikatoridan faqat membership tekshirilgandan keyin foydalaniladi.
+  - Application limiter faqat auth/OTP bilan cheklanmaydi; u `ODR-R04` dagi identity-based limitlarni qamrab oladi.
+  - Redis yoki boshqa shared cache majburiy emas.
+- **ODR-R01 bilan munosabat:** bu karta Q-1 ni bekor qilmaydi, uni to‘ldiradi va aniqlashtiradi. Q-1 dagi “faqat
+  auth/OTP” scope‘i qabul qilinmagan deb hisoblanadi.
+- **Consequences:** har bir so‘rov uchun bitta hisob qatlami javobgar; company kaliti membership tekshiruvisiz ishlamaydi.
+- **Not:** bu vazifa taqsimoti Nginx konfiguratsiyasini yoki kodni o‘zgartirmaydi.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R06 — Trusted proxy xavfsizlik preconditions
+
+- **Category:** Security / Infrastructure.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-6).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-6 (P-1…P-7); `docs/infrastructure/DEPLOYMENT.md`;
+  `docs/infrastructure/DOCKER.md`.
+- **Owner decision:** quyidagi yetti shart majburiy.
+
+1. Faqat aniq trusted proxy IP/CIDR ishonchli hisoblanadi.
+2. Global `trust proxy = true` taqiqlanadi.
+3. Nginx `X-Forwarded-For` qiymatini xavfsiz qayta yozadi.
+4. API origin tashqi tarmoqdan to‘g‘ridan-to‘g‘ri ochiq bo‘lmaydi.
+5. Real deployment topologiyasida `req.ip` integratsion test qilinadi.
+6. IPv4-mapped IPv6 manzillar normalizatsiya qilinadi.
+7. Proxy hop soni taxmin qilinmaydi; real topologiyadan aniqlanadi.
+
+- **Scope:** barcha edge orqali keladigan so‘rovlar va `req.ip` hisobi.
+- **Consequences:** per-IP limit noto‘g‘ri IP ustida ishlamaydi; `X-Forwarded-For` soxta qiymati ishonchli manbadan
+  boshqa joydan qabul qilinmaydi.
+- **Not:** aniq CIDR, Docker network manzili va hop soni hali belgilanmagan. Ular owner qarori sifatida yozilmaydi;
+  ularni texnik baholash aniqlaydi. Bugungi kodda `TRUST_PROXY` kaliti va `trust proxy` sozlamasi yo‘q — implementatsiya
+  alohida task.
+- **Owner approval question:** yopilgan.
+
+#### ODR-R07 — HTTP 429 kontrakt
+
+- **Category:** API contract / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-13 (owner yorlig‘i Q-7).
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval in conversation, 2026-12-13.
+- **Source references:** `RATE_LIMITING_OWNER_DECISION_PROPOSAL.md` §Q-7; `docs/api/API_CONVENTIONS.md` §9;
+  `docs/backend/ERROR_HANDLING.md` §§2, 3; `ODR-E01`…`ODR-E08`.
+- **Owner decision:**
+  - `Retry-After` majburiy response header, sekundlarda.
+  - Umumiy rate-limit code: `RATE_LIMITED`.
+  - OTP urinish chegarasi: `AUTH_TOO_MANY_ATTEMPTS`.
+  - Boshqa rate-limit holatlari: `RATE_LIMITED`.
+  - `X-RateLimit-*` headerlari MVP uchun talab qilinmaydi.
+- **Scope:** 429 javobi va uning header/code qoidalari. Mavjud error envelope saqlanadi; bu qaror envelope’ni
+  almashtirmaydi.
+- **Consequences (2026-12-13 holati):** `RATE_LIMITED` va `AUTH_TOO_MANY_ATTEMPTS` codlari runtime’da mavjud, lekin 429
+  javobiga `Retry-After` header qo‘shilmaydi va u CORS `exposedHeaders`da yo‘q; limiter yo‘q, shuning uchun bu qoida hali
+  runtime’da bajarilmaydi.
+- **Implementation status (2026-12-13 — texnik yozuv, qaror emas):** `Retry-After` va CORS `exposedHeaders` ishi alohida
+  runtime taskda. Bu yozuv approval sanasini, `Approved` statusini yoki qaror matnini o‘zgartirmaydi.
+- **Not:** `AUTH_TOO_MANY_ATTEMPTS` faqat OTP urinishlar chegarasi uchun; HTTP so‘rov tezligi limiti uchun ishlatilmaydi.
+- **Owner approval question:** yopilgan.
+
 ## 6. Technical Lead / Architecture decisions
 
 These are not owner approvals. Responsible roles make and record technical dispositions, escalating only if the result changes a business requirement. D-series status remains as recorded in the source ADR.
@@ -844,7 +1202,8 @@ Owner fills only business/product/legal/operational outcomes. No technical dispo
 Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
 O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u §3 da yozilgan va bu logda alohida qator
-olmaydi. Shu sababli log 27 qator bo‘lib qoladi.
+olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
+biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi.
 
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
 |---|---|---|---|---|---|
@@ -927,5 +1286,6 @@ implementation permission.
 - **Payment readiness:** TZ §11.2 requires schema/backend readiness for later automation while MVP confirms payments manually. The documentation inconsistency is internal to `PAYMENT_PROVIDERS.md` (§4 schema-does-not-change vs §5 unresolved receipt/event identity), not a TZ-versus-document conflict. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
-The owner log remains blank. The only recorded owner approval is O-1 (`ODR-A01`) in §3; it is a technology/operations policy, so it gets no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
+The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) in §3, `ODR-E01`…`ODR-E08` and
+`ODR-R01`…`ODR-R07` in §5; they are technology, operations, security or API-contract policies, so they get no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
 entry without an ID. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**

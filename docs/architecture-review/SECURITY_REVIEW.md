@@ -247,17 +247,29 @@ token is therefore backend-only and rotatable (BotFather `/revoke`), with a docu
 
 | Surface | Documented | Review note |
 |---|---|---|
-| `/auth/*` | 5/min per phone + 20/min per IP | Correct; add a global per-IP ceiling and exponential backoff per phone |
-| `/search` | 60/min per IP | Correct; also cap expensive queries (max term length, max filters) |
-| `/contact-events` | 30/min per user/IP | Correct; dedupe identical (actor, dealer, channel) within 60 s |
-| `/dealer/import/excel` | 5/hour per dealer | Correct; plus one concurrent import per company |
-| `/telegram/session` | 20/min per IP | Correct; plus the replay cache |
-| `/admin/*` | not documented | Add `[PROPOSED]`: 300/min per user, with audit on 429 |
-| Webhook | not documented | Secret + size limit; Telegram retries are expected, so do not rate-limit by IP |
+Values and failure policy are now owner-approved (`ODR-R01`…`ODR-R07`, 2026-12-13). The table below records that
+status. No value in it is enforced yet: no limiter, guard or edge rule exists.
 
-Storage: the counter store is not selected (ADR-001); a shared store is required before multi-instance production. A fixed window is acceptable, and a sliding window or token bucket is preferable for
-`/auth/*` to avoid boundary bursts. Limits must fail **closed** for auth and fail **open** (with alert) for read-only
-catalog, so a counter-store outage does not take the store experience down. This trade-off was not documented; now it is.
+| Surface | Approved limit | Review note |
+|---|---|---|
+| `/auth/*` | 5/min per phone + 20/min per IP (`ODR-R04`) | Approved value. A global per-IP ceiling and per-phone backoff stay open |
+| `/search` | 60/min per IP (`ODR-R04`) | Approved value. Caps on expensive queries stay a separate requirement |
+| `/contact-events` | 30/min (`ODR-R04`) | Approved value. Dedupe of identical (actor, dealer, channel) within 60 s stays separate |
+| `/dealer/import/excel` | 5/hour (`ODR-R04`) | Approved value. One concurrent import per company stays separate |
+| `/telegram/session` | 20/min (`ODR-R04`) | Approved value. The replay cache stays separate |
+| `/admin/*` | 300/min (`ODR-R04`) | Approved value. Earlier gap closed by decision, not by implementation |
+| Webhook | not approved | Telegram webhook limit policy stays open (`ODR-R04` open items) |
+
+Storage and topology: no counter store is selected (`ODR-A01` is preserved). The MVP pilot runs one API instance with
+in-process counters, which are lost on restart — an accepted pilot limit (`ODR-R01`). Distributed limiting is mandatory
+before multi-instance production; the technology is chosen later and **Redis is not mandatory** (`ODR-R02`).
+
+Failure policy (`ODR-R03`): **closed** for auth/OTP and Excel import, **open** for catalog and search, and
+contact-events relies on the edge limit in the pilot. "Fail open with an alert" is not stated, because no alert channel
+is selected. The window and algorithm are not approved: fixed window, sliding window and token bucket all stay open.
+
+Enforcement: not implemented. The `429` envelope and `RATE_LIMITED` code exist; `Retry-After` is not sent and CORS does
+not expose it (`ODR-R07`). The gaps in this section stay open until runtime work and tests exist.
 
 ## 8. Input validation
 
@@ -298,6 +310,11 @@ catalog, so a counter-store outage does not take the store experience down. This
 | `.env` | Never committed; `.env.example` with placeholders; CI secret scanning |
 | Logs / errors | No secret may appear in Sentry breadcrumbs; `beforeSend` scrubber |
 
+Implementation status (2026-12-13, Task 02.18): the review-time finding that an arbitrary exception message could reach
+an error response is closed in the current runtime. 4xx text comes from the server-managed message catalog; a thrown
+exception message and a secret are not returned to the client (`ODR-E03`, `ODR-E04`). Response `details` carry only a
+field path and a stable rule name. The policy above is unchanged.
+
 ## 11. Logging policy
 
 Must never be logged: passwords, OTP codes, access/refresh tokens, `initData` (raw or URL-encoded), bot token,
@@ -308,6 +325,13 @@ May be logged: request id, route, status, latency, user id (UUID), company id, h
 Enforcement artifact (missing before this review): a shared `redact()` used by the logger and by Sentry
 `beforeSend`, with a unit test that feeds a payload containing each forbidden key and asserts the output contains
 none of them. Documentation alone does not enforce this.
+
+Implementation status (2026-12-13, verified in the repository): `apps/api/src/logging/redaction.ts` provides the shared
+`redact()` helper, and `apps/api/src/logging/redaction.test.ts` covers it; the logger also applies a pino `redact` layer
+(`apps/api/src/logging/logger.ts`). The helper removes structured fields by key name and applies string patterns.
+Limitation: a secret that appears in an unexpected free-text form outside these keys and patterns is not guaranteed to
+be removed. The requirement above is unchanged; this note records what exists today, not full coverage of every secret
+pattern.
 
 ## 12. Audit logging
 
@@ -327,10 +351,10 @@ Coverage is defined in [DATABASE_REVIEW.md](DATABASE_REVIEW.md) §11.2. Security
 |---|---|---|
 | Bot token leak → impersonation of any Telegram user | High | Mitigated by backend-only storage, rotation procedure; cannot be eliminated |
 | SMS provider compromise / SIM swap | Medium | OTP only, no OTP-only account recovery for admins; monitoring |
-| Price scraping by competitors | Medium | Rate limits, no bulk export for guests, contact data behind auth; partial mitigation at best |
+| Price scraping by competitors | Medium | Rate limits are approved policy but not enforced yet, no bulk export for guests, contact data behind auth; partial mitigation at best |
 | Malicious dealer uploads (XLSX) | Medium | Streaming parser, caps, no formula execution, AV hook proposed |
 | Insider moderator abuse | Medium | Audit + permission separation; conflict-of-interest policy `[OPEN_QUESTION]` |
-| Counter-store outage disabling rate limits (if a shared store is selected) | Medium | Fail-closed for auth, fail-open for catalog; alerting |
+| Counter-store outage disabling rate limits (if a shared store is selected) | Medium | Fail-closed for auth, fail-open for catalog (`ODR-R03`, 2026-12-13); no limiter and no alert channel exist yet |
 | Legal non-compliance (data retention, ads) | High | `[OPEN_QUESTION]`, requires legal review, not an engineering decision |
 
 ## 14. Verdict
@@ -341,5 +365,9 @@ incomplete authentication path (AR-06), one missing authorization primitive (AR-
 were described as policy but had no artifact.
 
 All of them are now documented with a testable criterion. None requires a new service or a change to the TZ.
+
+Rate limiting is the one policy area that moved past documentation: the owner approved `ODR-R01`…`ODR-R07` on
+2026-12-13. That approval does not close any finding above. The limiter, the `Retry-After` header and the trusted-proxy
+controls are not implemented, so every rate-limit statement here stays approved policy, not verified behavior.
 The remaining security work before implementation is: accept the `X-Company-Id` rule, add `user_permissions`, and
 write the IDOR + Telegram test suites described here.
