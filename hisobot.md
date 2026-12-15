@@ -229,7 +229,7 @@ ishlatilmagan.
 | `pnpm test` | 0 — **shared 2/2, api 153/153** (02.14–02.19 testlari worktree’da; commit qilinmagan) |
 | `pnpm check:boundaries` | 0 — 46 modul, 91 dependency, 0 violation |
 | `pnpm test:boundaries` | 0 — 12 + 11 salbiy test |
-| CI (GitHub Actions) | **hech qachon ishlamagan** — `git push` 403 |
+| CI (GitHub Actions) | ilgari ishlamagan — `git push` 403; 2026-12-15 da push muvaffaqiyatli bo‘ldi (`b3104b2`); CI natijasi hali tekshirilmagan |
 
 Izoh: `pnpm build` ni `NODE_ENV=development` bilan ishga tushirish mumkin emas — `next build` buni rad etadi.
 Bu loyiha xatosi emas, muhit sozlamasi.
@@ -450,8 +450,8 @@ boshlanmagan. Production-ready emas.
 1. **Database Freeze NO-GO** — IR-03/IR-08/IR-09 va P0 owner qarorlari yopilmagan.
 2. **Architecture Freeze NO-GO** — IR-04/IR-05: modul egaligi va dependency grafigi ziddiyati.
 3. **ADR-001…005 `Proposed`** — owner tasdig‘i kerak.
-4. **`git push` 403** — `remote: Permission to abufolio/XDealer.git denied to MuhammadKarimov45.`
-   Shu sabab remote CI hech qachon ishlamagan.
+4. **`git push` 403 — yopildi (2026-12-15).** Ilgari: `remote: Permission to abufolio/XDealer.git denied to MuhammadKarimov45.`
+   2026-12-15 da push muvaffaqiyatli bo‘ldi; remote CI natijasi hali tekshirilmagan.
 5. **Nested DTO production integratsiyasi (`ODR-E08`)** — qoida test-only DTO fixture bilan isbotlangan (02.19),
    lekin production’da nested DTO hali yo‘q. Birinchi feature DTO qo‘shilganda `@ValidateNested()` + `@Type()`
    qo‘llanishi va test bilan qoplanishi kerak. Error contract runtime’i (`ODR-E01`…`ODR-E07`) 02.18 da bajarilgan.
@@ -488,7 +488,7 @@ boshlanmagan. Production-ready emas.
 
 - Business modullar, auth va DB implementatsiyasi yo‘q; shu qismlar faqat hujjat asosida baholandi.
 - DB ulanmagan; readiness doim 503 (DB client yo‘q).
-- Remote CI ishlamagan (push 403), ya’ni CI faqat lokal skelet sifatida tekshirilgan.
+- Remote CI ilgari ishlamagan (push 403); 2026-12-15 da push muvaffaqiyatli bo‘ldi, lekin CI natijasi bu hisobotda ko‘rsatilmagan.
 - Performance raqamlari target, o‘lchov yo‘q.
 - Legal, SMS/map provider, RPO/RTO hali tanlanmagan.
 
