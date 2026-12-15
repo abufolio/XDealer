@@ -1,18 +1,18 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` va rate limiting qarorlari `ODR-R01`…`ODR-R07` owner tomonidan tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
-- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-13 (`ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`).
+- **Holat:** O-1 (`ODR-A01`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07` va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-14 (`Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…`Q-Identity-09`).
 - **Database Freeze:** **NO-GO**.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **44 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **53 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **26 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13).
+- **35 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq).
 
-Kartalar **47 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **56 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
 allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 16 ta item bor: D-04…D-08, TD-01…TD-11.
@@ -21,8 +21,8 @@ Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart 
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 44 | 18 legacy + 26 ODR |
-| Kartalardagi IDlar | 47 | 21 manba ID + 26 ODR ID |
+| Owner kartalari | 53 | 18 legacy + 26 ODR + 9 Q-Identity |
+| Kartalardagi IDlar | 56 | 21 manba ID + 26 ODR ID + 9 Q-Identity ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -36,10 +36,10 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 61 | 44 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 28 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03. O-1 (`ODR-A01`), `ODR-E01`…`ODR-E08` va `ODR-R01`…`ODR-R07` approved, pending emas |
-| Yangi register owner IDs | 26 | ODR-A01, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 va ODR-R01…R07; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 47 | 21 manba ID (D/Q) + 26 ODR ID; 3 juftlik bittadan kartada |
+| Jami register item/card | 70 | 53 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` approved, pending emas |
+| Yangi register owner IDs | 35 | ODR-A01, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07 va Q-Identity-01…Q-Identity-09; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 56 | 21 manba ID (D/Q) + 26 ODR ID + 9 Q-Identity ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 16 | D-04…D-08; TD-01…TD-11 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
@@ -49,6 +49,11 @@ Counts are cards/items, not a claim that all source IDs are separate owner decis
 bilan bitta owner qarori sifatida yuritiladi. D-07/D-08 technical model va deletion mechanics; owner-facing stale visibility
 qarori ODR-B03, retention esa Q-06/Q-10 ostida yuritiladi. §10 log 27 qator, chunki Q-16 D-11 qatoriga birlashgan —
 bu yo‘qolgan qaror emas, birlashtirilgan yozuv.
+
+`Q-Identity-03` va `Q-Identity-04` 2026-12-14 da tasdiqlangan. `Q-Identity-05` bo‘yicha owner shartli tasdiq bergan,
+lekin TZ distribyutorni alohida subyekt deb ham, Dealer kategoriyasi deb ham aniq belgilamaydi (5-karta). Shu sababli
+uning faqat Dealer scope’i hujjatlashtirilgan va distribyutor scope’i **open** bo‘lib qoladi; pending owner qarorlari
+soni (29) shu bitta ochiq scope’ni sanaydi.
 
 ## 2. Dalil va status qoidalari
 
@@ -62,7 +67,9 @@ aylantirilmaydi.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
 Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`), HTTP
-error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13) va rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13).
+error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13) va
+Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14);
+`Q-Identity-05` faqat Dealer scope’ida, shartli (2026-12-14).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
 Manbalar: `docs/decisions/ADR-001-TECHNOLOGY-STACK.md` — Context/Decision boundaries;
@@ -918,6 +925,209 @@ Bu bob rate limiter implementatsiyasi emas: kod, Nginx, Docker, env, dependency 
 - **Not:** `AUTH_TOO_MANY_ATTEMPTS` faqat OTP urinishlar chegarasi uchun; HTTP so‘rov tezligi limiti uchun ishlatilmaydi.
 - **Owner approval question:** yopilgan.
 
+### Identity & Tenancy qarorlari — Q-Identity-01…Q-Identity-09 (approved 2026-12-14; Q-Identity-05 shartli)
+
+Project Owner Identity & Tenancy qarorlarini 2026-12-14 sanasida tasdiqladi. **Decision authority:** Project Owner.
+**Source:** Project Owner’s explicit approval, 2026-12-14. Asos hujjat:
+`docs/architecture-review/IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` — u **proposal**, qaror manbasi emas; qaror manbasi
+yuqoridagi owner tasdig‘i. Qaror mazmuni tasdiqlangan matnga aynan mos; hech qanday scope qo‘shilmagan.
+
+**ID izohi:** `Q-Identity-01`…`Q-Identity-09` ID oilasi proposal hujjatida berilgan. To‘qqizta ID registerda birinchi
+marta shu bobda yuritiladi; mavjud IDlar o‘zgartirilmagan va yangi ID ixtiro qilinmagan. Sakkizta ID approved holatda.
+`Q-Identity-05` shartli: uning Dealer scope’i TZ bilan tasdiqlangan, distribyutor scope’i ochiq qoladi.
+
+Bu qarorlar xavfsizlik, biznes va ma’lumot saqlash siyosati natijasi. `ODR-A01`, `ODR-E01`…`ODR-E08` va `ODR-R01`…`ODR-R07`
+pretsedenti bo‘yicha ular §10 owner approval logida alohida qator olmaydi; log 27 qatorda qoladi.
+
+Bu bob hech qanday implementatsiyani tasdiqlamaydi: Prisma schema, migration, kod, konfiguratsiya va readiness gate
+statusi o‘zgarmaydi.
+
+#### Q-Identity-01 — Refresh token oilasi
+
+- **Category:** Security / Authentication / Data model.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-01; `docs/backend/AUTHENTICATION.md`
+  §§2, 4, 5, 9.
+- **Owner decision:**
+  - Bitta `UserSession` bitta refresh-token oilasini ifodalaydi.
+  - Refresh-token reuse/replay aniqlansa, shu session’ga tegishli barcha refresh tokenlar bekor qilinishi shart.
+  - Alohida `familyId` talab qilinmaydi.
+- **Scope:** oila tushunchasi va reuse/replay oqibati. Bu karta column, index yoki transaction mexanikasini tanlamaydi.
+- **Consequences:** bitta login — bitta session — bitta oila; parallel loginlar alohida qoladi; reuse bir session’ni
+  to‘liq bekor qiladi.
+- **Not:** implementation, schema o‘zgarishi va migration bu qaror bilan tasdiqlanmaydi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-02 — Birinchi Super Admin bootstrap’i
+
+- **Category:** Security / Operations / Governance.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-02; TZ §§3, 9.2;
+  `docs/database/DATABASE_RULES.md` §13.
+- **Owner decision:**
+  - Birinchi Super Admin himoyalangan CLI bootstrap jarayoni orqali yaratilishi shart.
+  - Bootstrap bir martalik bo‘lishi shart.
+  - Birinchi Super Adminni oddiy API endpoint yoki ochiq berilgan environment variable orqali yaratish taqiqlanadi.
+  - Xavfsizlik tekshiruvlari va takroriy ishga tushishdan himoya texnik dizayn jarayonida belgilanishi shart.
+- **Scope:** bootstrap kanali va bir martalik qoida. CLI nomi, flag’lari, audit qatori joyi va boshqa mexanika texnik
+  dizayn savoli bo‘lib qoladi.
+- **Consequences:** birinchi admin faqat himoyalangan, bir martalik yo‘l bilan yaratiladi; API va env orqali yaratish yo‘li
+  yopiq qoladi.
+- **Not:** bu karta `user_roles` modelini yoki seed/CLI implementatsiyasini tasdiqlamaydi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-03 — O‘chirilgan foydalanuvchi telefon raqamini qayta ishlatish
+
+- **Category:** Security / Identity / Data governance.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-03;
+  `docs/database/DATABASE_RULES.md` §8; `docs/requirements/USER_ROLES_AND_PERMISSIONS.md` §7; TZ §9.1.
+- **Owner decision:**
+  - Telefon raqamlari account o‘chirilgandan keyin qayta ishlatilishi mumkin.
+  - Yangi da’vogar telefon egaligini OTP orqali muvaffaqiyatli tasdiqlashi shart.
+  - Unikallik faol (active) foydalanuvchilarga taalluqli.
+  - Eski foydalanuvchining sessionlari va autentifikatsiya credential’lari bekor qilinishi shart.
+  - Kompaniya membership’lari, rollari va permission’lari hech qachon yangi accountga o‘tmaydi.
+  - Tarixiy yozuvlar va audit ma’lumotlari o‘zining alohida retention siyosatiga bo‘ysunadi.
+- **Scope:** qayta ishlatish sharti va yangi accountning bo‘sh boshlanishi. Accountni tiklash (restoration) yoki
+  ma’lumotni o‘chirish qoidalari bu kartada tanlanmagan.
+- **Consequences:** yangi account eski accountning kompaniyalari, sessionlari yoki grantlarini meros olmaydi; eski yozuv
+  tarix uchun alohida qoladi.
+- **Not:** partial unique index, migration va kod o‘zgarishi texnik ish bo‘lib qoladi; bu karta ularni tanlamaydi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-04 — Refresh token retention
+
+- **Category:** Security / Data retention.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-04;
+  `docs/database/DATABASE_RULES.md` §8; register kartasi Q-06.
+- **Owner decision:**
+  - Raw refresh token hech qachon saqlanmaydi; faqat hash va zarur metadata saqlanadi.
+  - Faol va muddati o‘tmagan tokenlar session faol bo‘lguncha qoladi.
+  - Revoked yoki expired token yozuvlari tokenning dastlabki `expiresAt` qiymatidan keyin 30 kun qoladi.
+  - Shu muddatdan keyin cleanup ularni olib tashlashi mumkin.
+  - Cleanup davriy, idempotent va cheklangan (bounded) batch’da bo‘lishi shart.
+  - Audit-log retention mustaqil.
+- **Scope:** refresh token sinflari uchun saqlash muddati va cleanup sharti.
+- **Consequences:** reuse/replay tekshiruvi uchun 30 kunlik oyna saqlanadi; aktiv tokenlar muddatidan oldin o‘chirilmaydi.
+- **Not:** scheduler, queue, jadval shakli va cleanup implementatsiyasi bu kartada tanlanmagan. Audit-log muddati Q-06
+  bo‘yicha ochiq.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-05 — Distribyutor uchun STIR talabi
+
+- **Category:** Business / Verification / Data model (feature-specific).
+- **Status:** **Shartli (partly recorded)** — owner 2026-12-14 da shartli tasdiq berdi. Dealer scope’i TZ §5.1 bilan
+  tasdiqlangan; distribyutor scope’i **open**.
+- **Decision authority:** Project Owner (shartli tasdiq, 2026-12-14).
+- **Source:** Project Owner’s conditional approval, 2026-12-14; TZ §5.1.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-05; TZ §5.1 (Sahifa 7);
+  `docs/database/DATA_DICTIONARY.md` `companies`; `docs/requirements/FUNCTIONAL_REQUIREMENTS.md` FR-011.
+- **TZ evidence (checked in the PDF):**
+  - **TZ §5.1 “Diler ro‘yxatdan o‘tishi”, Sahifa 7:** ro‘yxat maydonlari qatorida “STIR” bor. Bu TZ’dagi yagona
+    kompaniya ro‘yxatdan o‘tish bloki; alohida distribyutor ro‘yxatdan o‘tish bo‘limi yo‘q.
+  - **TZ §1, Sahifa 2:** platforma “dilerlar, distribyutorlar va chakana savdo do‘konlarini” birlashtiradi.
+  - **TZ §3 rollar jadvali, Sahifa 3:** distribyutor roli yo‘q; Dealer Owner/Manager/Operator bor.
+  - **TZ §9.1, 5-qadam, Sahifa 15:** foydalanuvchi turi faqat “do‘kon yoki diler”.
+  - **TZ §11 tarif jadvali, Sahifa 16:** Enterprise qatori “Katta distribyutorlar” deb izohlanadi.
+  - **TZ §14.4, Sahifa 18:** “Bitta distribyutorning bir nechta filiallari bo‘lishi mumkin”; filial modeli bitta
+    kompaniya sifatida tavsiflanadi.
+- **Owner decision (verified scope):** TZ §5.1 bo‘yicha Dealer kompaniya ro‘yxatdan o‘tishida STIR maydoni majburiy.
+- **Open scope:** TZ distribyutorni alohida kompaniya/subyekt deb ham, Dealer kategoriyasi deb ham aniq belgilamaydi.
+  Shu sababli distribyutor uchun STIR majburiyligi qaror qilinmagan. Yangi majburiy talab qo‘shilmagan.
+- **Missing business clarification:** distribyutor TZ ma’nosida Dealer kompaniyaning kategoriyasi (type) mi yoki alohida
+  kompaniya/subyekt mi? Javobgacha distribyutor STIR talabi open qoladi.
+- **Not:** STIR’ning huquqiy validatsiya qoidalari, global unikalligi va verification-provider talabi bu kartada
+  tanlanmagan; ular uchun TZ’da asos yo‘q.
+- **Owner approval question:** distribyutor Dealer kategoriyasi bo‘lsa — yopilgan; aks holda ochiq.
+
+#### Q-Identity-06 — Role va permission modul egaligi
+
+- **Category:** Architecture / Security / Ownership.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-06; `docs/backend/MODULES.md` §§3, 24;
+  `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §6 (IR-04); `docs/database/DATABASE_RULES.md` §7.
+- **Owner decision:**
+  - `CompanyMembersModule` kompaniya membership va kompaniya-scoped rollarni boshqaradi.
+  - `AdminModule` platform rollari va individual permission grantlarini boshqaradi.
+  - `CompaniesModule` bu sohada faqat o‘qiydi (read-only).
+- **Scope:** yozuvchi modul egaligi. Role/permission katalogi va `role_permissions` matritsasi egaligi bu kartada alohida
+  tanlanmagan; u texnik dizayn savoli bo‘lib qoladi.
+- **Consequences:** `company_members` yozuvchisi — `CompanyMembersModule`; platform grantlar yozuvchisi — `AdminModule`;
+  `CompaniesModule` resolution uchun o‘qiydi.
+- **Not:** bu karta jadval, kod yoki migration yaratmaydi va `TD-01` texnik savolini yopmaydi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-07 — Moderatorga individual permission grantlari
+
+- **Category:** Security / Authorization.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-07; TZ §3.1;
+  `docs/backend/AUTHORIZATION.md` §4; `docs/database/DATABASE_RULES.md` §7;
+  `docs/requirements/USER_ROLES_AND_PERMISSIONS.md` §§2–3.
+- **Owner decision:**
+  - Moderatorga individual permission’ni faqat Super Admin bera oladi.
+  - Har bir grant majburiy sabab (reason) bilan bo‘lishi shart.
+  - Har bir grant majburiy amal qilish muddatiga (expiration) ega bo‘lishi shart.
+  - Muddati tugagan grant endi access bermaydi.
+  - Grant va bekor qilish (revocation) operatsiyalari audit qilinishi shart.
+  - Moderator o‘ziga permission bera olmaydi.
+- **Scope:** grantor, majburiy reason, majburiy expiry, expired grantning kuchi, audit va self-grant taqiqi.
+- **Consequences:** muddatsiz yoki sababsiz grant yo‘l qo‘yilmaydi; self-grant taqiqlanadi; grant/revoke auditga tushadi.
+- **Not:** `user_permissions` jadvali shakli, index va transaction mexanikasi texnik ish bo‘lib qoladi; bu karta ularni
+  tanlamaydi va `TD-01` ni yopmaydi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-08 — Moderator va dealer manfaatlar to‘qnashuvi
+
+- **Category:** Security / Business integrity.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-08; TZ §§3, 3.1;
+  `docs/requirements/USER_ROLES_AND_PERMISSIONS.md` §7.
+- **Owner decision:**
+  - Moderator o‘zi egalik qiladigan Dealer kompaniyasini moderatsiya qila olmaydi.
+  - Moderator Dealer kompaniyaning egasi yoki a’zosi bo‘la olmaydi.
+  - Agar Dealer kompaniya a’zoligi zarur bo‘lsa, avval moderator imtiyozlari bekor qilinishi shart.
+  - Bu cheklovlar server tomonda bajarilishi va audit nazorati bilan qoplanishi shart.
+- **Scope:** moderator rolini Dealer kompaniya egaligi/a’zoligi bilan birga tutish taqiqlanadi.
+- **Consequences:** ruxsat beradigan exception yo‘li yo‘q; a’zolik kerak bo‘lsa moderator imtiyozlari avval bekor qilinadi.
+- **Not:** tekshiruv qayerda va qanday bajarilishi (guard, service, test) texnik dizayn savoli bo‘lib qoladi.
+- **Owner approval question:** yopilgan.
+
+#### Q-Identity-09 — Super Admin uchun ikki bosqichli autentifikatsiya
+
+- **Category:** Security / Authentication.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-14.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-14.
+- **Source references:** `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` §Q-Identity-09; TZ §9.2;
+  `docs/backend/AUTHENTICATION.md`.
+- **Owner decision:**
+  - Production’da Super Admin accountlari uchun ikki bosqichli autentifikatsiya (2FA) majburiy.
+  - 2FA sozlanmagan Super Admin accounti production’da Super Admin imtiyozlarini ishlata olmaydi.
+  - Bajarilish (enforcement) server tomonda bo‘lishi shart.
+  - 2FA recovery jarayoni xavfsiz va audit qilinadigan bo‘lishi shart.
+  - Aniq 2FA usuli, enrollment oqimi va recovery implementatsiyasi texnik dizayn savoli bo‘lib qoladi.
+- **Scope:** production talabi va server-side enforcement. Metod, enrollment va recovery — texnik dizayn.
+- **Consequences:** 2FA’siz Super Admin production’da imtiyoz ishlata olmaydi; recovery tartibi auditlanadi.
+- **Not:** bu karta 2FA usulini tanlamaydi va schema/kod o‘zgarishini tasdiqlamaydi.
+- **Owner approval question:** yopilgan.
+
 ## 6. Technical Lead / Architecture decisions
 
 These are not owner approvals. Responsible roles make and record technical dispositions, escalating only if the result changes a business requirement. D-series status remains as recorded in the source ADR.
@@ -1203,7 +1413,9 @@ Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qato
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
 O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u §3 da yozilgan va bu logda alohida qator
 olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
-biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi.
+biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi. `Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…
+`Q-Identity-09` va `Q-Identity-03`…`Q-Identity-05` ham xuddi shu pretsedent bo‘yicha §5 da yozilgan va bu logda alohida
+qator olmaydi; log 27 qatorda qoladi.
 
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
 |---|---|---|---|---|---|
@@ -1286,6 +1498,8 @@ implementation permission.
 - **Payment readiness:** TZ §11.2 requires schema/backend readiness for later automation while MVP confirms payments manually. The documentation inconsistency is internal to `PAYMENT_PROVIDERS.md` (§4 schema-does-not-change vs §5 unresolved receipt/event identity), not a TZ-versus-document conflict. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
-The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) in §3, `ODR-E01`…`ODR-E08` and
-`ODR-R01`…`ODR-R07` in §5; they are technology, operations, security or API-contract policies, so they get no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
+The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) in §3, `ODR-E01`…`ODR-E08`,
+`ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` and `Q-Identity-06`…`Q-Identity-09` in §5 (`Q-Identity-05` is
+conditional on Dealer scope only); they are technology,
+operations, security or API-contract policies, so they get no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
 entry without an ID. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**

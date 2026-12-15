@@ -1,8 +1,8 @@
 # XDealer — Loyiha tahlili hisoboti
 
 > Fayl: `hisobot.md` (loyiha ildiz papkasida; `docs/` dan tashqarida)
-> Sana: 2026-12-13 (oldingi versiya: 2026-12-10); oxirgi yangilanish: 2026-12-13, Task 02.17 — error contract
-> statusi `OWNER_DECISION_REGISTER.md` bilan moslashtirildi. Tarixiy qaydlar o‘z holida saqlandi.
+> Sana: 2026-12-15 (oldingi versiya: 2026-12-13); oxirgi yangilanish: 2026-12-15, Task 02.43 — Identity & Tenancy
+> schema auditi natijasi `OWNER_DECISION_REGISTER.md` va `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` bilan moslashtirildi. Tarixiy qaydlar o‘z holida saqlandi.
 > Tahlil manbasi: `docs/` hujjat to‘plami (75 ta markdown), `XDealer_Texnik_Topshiriq_TZ.pdf` (23 sahifa),
 > `git` tarixi (7 ta commit), amaldagi kod (`apps/`, `packages/`, `scripts/`), 2026-12-04 arxitektura review
 > va Owner Decision Register. 2026-12-13 da `build`, `typecheck`, `lint`, `test`, boundary check’lar qayta ishga tushirildi.
@@ -27,10 +27,12 @@ implementatsiyasi hali boshlanmagan.**
 Arxitektura review (2026-12-04): 4 critical, 8 high, 11 medium, 3 low topilma. Critical topilmalar hujjat
 darajasida yopilgan. Umumiy verdict: **conditionally ready**.
 
-Owner Decision Register (2026-12-08; O-1 yangilanishi 2026-12-12; error contract yangilanishi 2026-12-13):
-**Database Freeze — NO-GO**. 37 ta owner qaror kartasi (40 ta ID) va 16 ta texnik qaror.
-Tasdiqlangan owner qarorlari: O-1 (`ODR-A01`) — MVP bootstrap uchun cache/queue backend tanlanmaydi — va HTTP
-error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13). `ODR-E01`…`ODR-E07` runtime’da amalga oshirilgan
+Owner Decision Register (2026-12-08; O-1 yangilanishi 2026-12-12; error contract va rate limiting yangilanishi 2026-12-13; Identity & Tenancy yangilanishi 2026-12-14):
+**Database Freeze — NO-GO**. 53 ta owner qaror kartasi (56 ta ID) va 16 ta texnik qaror.
+Tasdiqlangan owner qarorlari: O-1 (`ODR-A01`) — MVP bootstrap uchun cache/queue backend tanlanmaydi — HTTP
+error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting qarorlari `ODR-R01`…`ODR-R07` (2026-12-13)
+va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` (2026-12-14).
+`Q-Identity-05` shartli: Dealer STIR scope’i tasdiqlangan, distribyutor scope’i ochiq. `ODR-E01`…`ODR-E07` runtime’da amalga oshirilgan
 (02.18), `ODR-E08` nested object va nested array uchun test-only DTO fixture bilan isbotlangan (02.19), hujjatlar
 mos (02.16, 02.17, 02.20). Production’da nested DTO hali yo‘q, shuning uchun production integratsiyasi ochiq.
 
@@ -107,7 +109,7 @@ ADR-001…ADR-005 — **Proposed**, owner tasdig‘i kutilmoqda.
 XDealer/
 ├── apps/
 │   ├── api/          NestJS 12 API (23 ta .ts fayl, ~3000 satr)
-│   │   ├── prisma/schema.prisma   429 satr, 10 model — DRAFT, validatsiya qilinmagan
+│   │   ├── prisma/schema.prisma   434 satr, 10 model — DRAFT, validatsiya qilinmagan
 │   │   └── src/{common,config,health,logging}/
 │   └── web/          Next.js 16 shell (bitta sahifa)
 ├── packages/
@@ -208,6 +210,9 @@ pino JSON, stdout’ga bitta qator. Ikki qatlamli redaction: (1) sezgir kalit no
 | 02.22 | Error contract hujjatlarining yakuniy izchilligi (`API_CONVENTIONS.md` §2.1, `OWNER_DECISION_REGISTER.md` ODR-E01…ODR-E08 implementatsiya annotatsiyalari, `hisobot.md` tarix va test sonlari) | **PASS** — documentation-only; `git diff --check` 0; source implementatsiyasi va test ishga tushirilmagan |
 | 02.23 | Backend security regression auditi (strict read-only) | **PASS WITH ISSUES** — 12 topilma (F-01–F-12); API 153/153, shared 2/2, typecheck 0, lint 0, boundary 0, `pnpm audit --prod` 0 (build ishlatilmagan). Hozir ekspluatatsiya qilinadigan zaiflik topilmadi — ochiq yuzada faqat health route bor. Auth, authorization, tenant isolation va rate limiting tegishli biznes route’lar ochilishidan oldin bloker bo‘lib qoladi |
 | 02.24 | Security hujjatlari izchilligi va audit topilmalarini moslashtirish (hujjat + comment-only) | **PASS WITH ISSUES** — 4 fayl: ODR-E04 izohi, `SECURITY_REVIEW.md` §§10–11 holati, `api-error.ts` comment-only (executable kod o‘zgarmagan), `hisobot.md` §7; `git diff --check` 0; schema va lockfile hash’i o‘zgarmagan. Ochiq qoldi: 02.22 qatori yo‘qligi va `SECURITY_REVIEW.md` §13–§14 dagi eski rate-limit gaplari |
+| 02.41 | Identity & Tenancy qarorlari registerga kiritildi: `Q-Identity-01`, `-02`, `-06`, `-07`, `-08`, `-09` | **PASS** — documentation-only; 6 ta karta `Approved — 2026-12-14`; `git diff --check` 0 |
+| 02.42 | `Q-Identity-03` (telefon qayta ishlatish), `Q-Identity-04` (refresh retention), `Q-Identity-05` (shartli) kartalari; proposal statuslari moslashtirildi | **PASS** — documentation-only; 53 karta, 56 ID, 70 item, 29 pending; `git diff --check` 0 |
+| 02.43 | Identity & Tenancy Prisma draft’ining read-only schema auditi | **PASS WITH ISSUES** — 0 to‘liq mos, 4 qisman mos, 2 ifodalanmaydi, 2 texnik dizayn; C1–C3, H1–H4, M1–M3, L1; fayl o‘zgarmadi |
 
 Har bir taskda `prisma/schema.prisma` va `pnpm-lock.yaml` hash’i o‘zgarmagan; migration va DB ulanish
 ishlatilmagan.
@@ -378,9 +383,11 @@ Hech biri Accepted emas; faqat owner qabul qila oladi.
 ## 16. Owner Decision Register
 
 - **Database Freeze: NO-GO.**
-- 37 ta owner qaror kartasi, 40 ta ID; 16 ta texnik qaror (D-04…D-08, TD-01…TD-11).
-- Tasdiqlangan: **O-1 (`ODR-A01`)** — cache/queue backend tanlanmaydi (2026-12-12) va **`ODR-E01`…`ODR-E08`** —
-  HTTP error contract (2026-12-13).
+- 53 ta owner qaror kartasi, 56 ta ID; 16 ta texnik qaror (D-04…D-08, TD-01…TD-11); jami 70 item, 29 pending.
+- Tasdiqlangan: **O-1 (`ODR-A01`)** — cache/queue backend tanlanmaydi (2026-12-12); **`ODR-E01`…`ODR-E08`** —
+  HTTP error contract (2026-12-13); **`ODR-R01`…`ODR-R07`** — rate limiting (2026-12-13);
+  **`Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09`** — Identity & Tenancy (2026-12-14).
+  `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; distribyutor scope’i ochiq.
 - Ochiq: O-2 (Sentry), O-3 (storage vendor), O-4 (Technical Lead delegation).
 - 27 ta owner approval log qatori (barchasi bo‘sh), 16 ta texnik disposition qatori.
 - Promotion dependency sequence: `P01 → P02 → P06 → P07 → P03 → P04 → P05`.
@@ -431,7 +438,7 @@ D-01/D-09, D-03, D-07, D-08/Q-06/Q-10, D-10, Q-11, search projection (D-05/TD-02
 | Operability/observability | Adequate |
 | **Backend foundation kodi** | **Stage 1 bajarilgan** (config, logging, error envelope, health, CI config, boundaries) |
 | **Business modules** | Yo‘q — IR-04/IR-05 va owner qarorlarini kutadi |
-| **DB implementation** | Yo‘q — schema draft (429 satr, 10 model), migration yo‘q |
+| **DB implementation** | Yo‘q — schema draft (434 satr, 10 model), migration yo‘q; Identity auditi (02.43) verdict: PASS WITH ISSUES |
 
 **Verdict:** arxitektura va poydevor implementatsiyaga yaroqli. **Database Freeze — NO-GO**, biznes modullari
 boshlanmagan. Production-ready emas.
@@ -451,6 +458,10 @@ boshlanmagan. Production-ready emas.
 6. **Hujjat qarzi** — `docs/AI_CONTEXT.md` va `hisobot.md` dagi “kod yo‘q” jumlalari.
 7. **Kichik nuqsonlar** — `.env.example` boshidagi `[TEMPLATE]` qatori,
    production’da loopback `HOST` taqiqi yo‘qligi, IPv6 zone index (`fe80::1%eth0`) qabul qilinishi.
+8. **Identity schema delta (02.43 audit)** — draft `schema.prisma` tasdiqlangan Identity qarorlariga to‘liq mos emas.
+   Tuzatishlar taklif holida (C1–C3, H1–H4, M1–M3, L1); schema o‘zgartirilmagan. Keyingi qadam — Task 02.44.
+9. **`Q-Identity-05` distribyutor scope’i** — TZ distribyutorni Dealer toifasimi yoki alohida entity deb ko‘rsatmaydi.
+   Owner/biznes aniqlashtirishi kerak.
 
 ---
 
@@ -461,11 +472,14 @@ boshlanmagan. Production-ready emas.
    isboti (`ODR-E08`, 02.19) bajarilgan. Keyingi yaxshilanishlar (owner qarori emas): localization
    (`Accept-Language`) va code→status izchilligini tekshirish.
 2. **`JWT_*` / `OTP_*` / `COOKIE_*` env sxemasini `env.ts` ga qo‘shish** — auth taskining birinchi qadami.
-3. **Owner qarorlari:** Q-01/Q-02/Q-03 (D-09…D-11), keyin Q-04…Q-16 va ODR-P/B kartalari.
-4. **Architecture Freeze:** IR-04/IR-05 ni yopish (modul egaligi, circular dependency).
-5. **ADR-001 closure** va Prisma #31144 gate (TD-06).
-6. **Hujjat qarzini yopish:** `AI_CONTEXT.md` §1/§21 ni Stage 1 holatiga moslashtirish.
-7. Shundan keyin biznes modullari va DB schema implementatsiyasi (Prisma migrate + custom SQL replay +
+3. **Identity schema delta proposal (Task 02.44)** — 02.43 auditi topilmalari bo‘yicha taklif: partial unique phone
+   index, `RefreshToken` session-owner composite FK, retention index, dealer STIR CHECK,
+   `user_roles`/`role_permissions`/`user_permissions` jadvallari. Schema o‘zgartirilmaydi.
+4. **Owner qarorlari:** Q-01/Q-02/Q-03 (D-09…D-11), keyin Q-04…Q-16, ODR-P/B kartalari va `Q-Identity-05` distribyutor scope’i.
+5. **Architecture Freeze:** IR-04/IR-05 ni yopish (modul egaligi, circular dependency).
+6. **ADR-001 closure** va Prisma #31144 gate (TD-06).
+7. **Hujjat qarzini yopish:** `AI_CONTEXT.md` §1/§21 ni Stage 1 holatiga moslashtirish.
+8. Shundan keyin biznes modullari va DB schema implementatsiyasi (Prisma migrate + custom SQL replay +
    shadow DB verification).
 
 ---
@@ -493,4 +507,67 @@ Error contract bo‘yicha 8 ta qaror 2026-12-13 da tasdiqlangan (`ODR-E01`…`OD
 PASS). Ochiq qism — production nested DTO integratsiyasi. Qolgan ish: shu integratsiya, qolgan biznes qarorlar,
 Architecture va Database Freeze bloklarini yopish, shundan keyin modullar va DB implementatsiyasi.
 
+2026-12-14 da Identity & Tenancy bo‘yicha 8 ta qaror tasdiqlandi (`Q-Identity-01`…`Q-Identity-09`; `Q-Identity-05` shartli).
+2026-12-15 read-only audit (02.43) draft schema bu qarorlarga to‘liq mos emasligini ko‘rsatdi: verdict
+**PASS WITH ISSUES**, tuzatishlar hali taklif holida va schema o‘zgarmagan.
+
 Hozirgi holat: **backend foundation tayyor; biznes implementatsiyasi boshlanmagan; Database Freeze — NO-GO.**
+
+---
+
+## 24. Identity & Tenancy qarorlari va schema auditi (2026-12-14 / 2026-12-15)
+
+### 24.1 Tasdiqlangan qarorlar
+
+Project Owner 2026-12-14 da Identity & Tenancy bo‘yicha 8 ta qarorni tasdiqladi; `Q-Identity-05` shartli.
+Qarorlar `OWNER_DECISION_REGISTER.md` §5 da kartalar bilan yozilgan (IDlar proposal hujjatidan olingan, yangi ID
+ixtiro qilinmagan). Bu qarorlar §10 logida alohida qator olmaydi — log 27 qatorda qoladi.
+
+| ID | Mavzu | Status |
+|---|---|---|
+| `Q-Identity-01` | Refresh token oilasi: bitta `UserSession` = bitta oila, reuse’da butun session bekor qilinadi | Approved (2026-12-14) |
+| `Q-Identity-02` | Birinchi Super Admin bootstrap’i | Approved (2026-12-14) |
+| `Q-Identity-03` | O‘chirilgan foydalanuvchi telefon raqamini qayta ishlatish | Approved (2026-12-14) |
+| `Q-Identity-04` | Refresh token retention | Approved (2026-12-14) |
+| `Q-Identity-05` | Distribyutor uchun STIR talabi | Shartli — Dealer scope’i TZ §5.1 bilan tasdiqlangan; distribyutor scope’i ochiq |
+| `Q-Identity-06` | Role va permission modul egaligi | Approved (2026-12-14) |
+| `Q-Identity-07` | Moderatorga individual permission grantlari | Approved (2026-12-14) |
+| `Q-Identity-08` | Moderator va dealer manfaatlar to‘qnashuvi | Approved (2026-12-14) |
+| `Q-Identity-09` | Super Admin uchun ikki bosqichli autentifikatsiya | Approved (2026-12-14) |
+
+Qarorlar hech qanday implementatsiyani tasdiqlamaydi: Prisma schema, migration, kod va readiness gate statusi
+o‘zgarmadi. ADR statusi ham o‘zgarmadi.
+
+### 24.2 Read-only schema auditi — Task 02.43
+
+`apps/api/prisma/schema.prisma` draft’i (10 model) sakkizta tasdiqlangan qarorga qarshi tekshirildi. Verdict:
+**PASS WITH ISSUES**. 8 qarorning hech biri to‘liq mos emas: 4 ta qisman mos, 2 ta draft’da ifodalanmaydi,
+2 ta texnik dizayn talab qiladi.
+
+Asosiy topilmalar (tuzatishlar faqat taklif — hali tasdiqlanmagan yoki bajarilmagan):
+
+- **C1** — `user_roles` jadvali yo‘q; `Q-Identity-02`, `-08`, `-09` shunga tayanadi.
+- **C2** — `User.phone` global `@unique`; bu `Q-Identity-03` (telefon qayta ishlatish) bilan zid.
+- **C3** — `RefreshToken.userId` va `sessionId` bir-biriga bog‘lanmagan.
+- **H1** — `user_permissions` jadvali yo‘q (`Q-Identity-07`).
+- **H2** — Dealer STIR CHECK yo‘q; `stir @unique` global unikallikni bildiradi.
+- **H3** — eski “family identifier yo‘q” izohi tasdiqlangan modelga (oila = `UserSession`) zid.
+- **H4** — retention bo‘yicha index yo‘q (`Q-Identity-04`).
+- **M1–M3** — `tokenHash @db.Text @unique`, `Role.scope` cheklanmagan, `audit_logs` yo‘q.
+- **L1** — `MODULES.md` hali IR-04 ziddiyatini ko‘rsatadi.
+
+Audit read-only bo‘ldi: hech bir fayl o‘zgarmadi, Prisma CLI yoki migration ishlatilmadi. Keyingi taklif —
+Task 02.44: Identity schema delta proposal (partial unique phone index, `RefreshToken` session-owner composite FK,
+retention index, dealer STIR CHECK, yetishmayotgan `user_roles`/`role_permissions`/`user_permissions` jadvallari).
+
+**Ochiq savol:** `Q-Identity-05` distribyutor scope’i — TZ distribyutorni Dealer toifasi deb aytadimi yoki alohida
+entity deb aytadimi, bu aniqlanmagan. Owner/biznes javobi kerak.
+
+### 24.3 Gate holati
+
+| Gate | Holat |
+|---|---|
+| Database Freeze | NO-GO |
+| Prisma Schema Implementation | CONDITIONAL GO (faqat identity/tenancy 10 model) |
+| Initial Migrations | NO-GO |
+| Backend Foundation | CONDITIONAL GO (IR-04/IR-05 modul skeletini bloklaydi) |

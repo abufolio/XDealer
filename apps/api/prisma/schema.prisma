@@ -4,7 +4,7 @@
 // STATUS: DRAFT ONLY. NOT A FROZEN SCHEMA.
 //
 // Scope: the ten models authorized by docs/architecture-review/
-// IMPLEMENTATION_READINESS_GATE.md §15 Q3:
+// IMPLEMENTATION_READINESS_GATE.md §15 item 3:
 //   User, UserSession, RefreshToken, Role, Permission,
 //   Company, CompanyMember, CompanyBranch, Store, Dealer
 //
@@ -220,6 +220,8 @@ model RefreshToken {
   // JUSTIFIED INDEX: documented current-session token lookup and revocation
   // (AUTHENTICATION.md §4 rotation) filter by session_id.
   @@index([sessionId])
+  // JUSTIFIED INDEX: revoke-all-by-user (AUTHENTICATION.md §4) filters by user_id.
+  @@index([userId])
   @@map("refresh_tokens")
 }
 
@@ -367,6 +369,9 @@ model CompanyBranch {
   // SOURCE-DEFINED: unique (id, company_id), needed by dealer_offers' composite
   // FK. That consumer table is outside this draft.
   @@unique([id, companyId])
+  // JUSTIFIED INDEX: branch listing per company filters by company_id; the
+  // unique above starts with id and does not serve that lookup.
+  @@index([companyId])
   @@map("company_branches")
 }
 
