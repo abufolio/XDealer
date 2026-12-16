@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
 import { NAV_ITEMS } from '../../features/landing/navigation';
 import { useLanding } from './context';
 import { LanguageSwitch } from './LanguageSwitch';
@@ -8,9 +8,13 @@ import { LanguageSwitch } from './LanguageSwitch';
 interface MobileNavigationProps {
   open: boolean;
   onClose: () => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
 }
 
-export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function MobileNavigation({ open, onClose, triggerRef }: MobileNavigationProps) {
   const { dict, notify } = useLanding();
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -22,20 +26,60 @@ export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
+    function getFocusableElements(): HTMLElement[] {
+      const panel = panelRef.current;
+      if (!panel) {
+        return [];
+      }
+      return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (element) => element.getClientRects().length > 0,
+      );
+    }
+
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        event.preventDefault();
         onClose();
+        return;
+      }
+
+      if (event.key !== 'Tab') {
+        return;
+      }
+
+      const panel = panelRef.current;
+      const focusable = getFocusableElements();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!panel || !first || !last) {
+        event.preventDefault();
+        panel?.focus();
+        return;
+      }
+
+      const active = document.activeElement;
+
+      if (event.shiftKey) {
+        if (active === first || !panel.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panel.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
 
     document.addEventListener('keydown', handleKeyDown);
-    panelRef.current?.querySelector<HTMLElement>('a, button')?.focus();
+    getFocusableElements()[0]?.focus({ preventScroll: true });
 
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleKeyDown);
+      const trigger = triggerRef.current;
+      window.setTimeout(() => trigger?.focus({ preventScroll: true }), 0);
     };
-  }, [open, onClose]);
+  }, [open, onClose, triggerRef]);
 
   if (!open) {
     return null;
@@ -57,6 +101,7 @@ export function MobileNavigation({ open, onClose }: MobileNavigationProps) {
         role="dialog"
         aria-modal="true"
         aria-label={dict.nav.mobileTitle}
+        tabIndex={-1}
       >
         <div className="mobile-nav-top">
           <span className="mobile-nav-title">{dict.nav.mobileTitle}</span>

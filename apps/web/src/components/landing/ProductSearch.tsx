@@ -133,7 +133,11 @@ export function ProductSearch() {
                       : (index - 1 + suggestions.length) % suggestions.length,
                   );
                 } else if (event.key === 'Escape') {
-                  setOpen(false);
+                  if (showPanel) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setOpen(false);
+                  }
                 } else if (event.key === 'Enter' && showPanel) {
                   event.preventDefault();
                   handleSubmit();

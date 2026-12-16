@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { NAV_ITEMS } from '../../features/landing/navigation';
 import { useLanding } from './context';
 import { Icon } from './Icon';
@@ -11,6 +11,7 @@ import { MobileNavigation } from './MobileNavigation';
 export function Navbar() {
   const { dict, notify } = useLanding();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   return (
@@ -48,6 +49,7 @@ export function Navbar() {
           </div>
 
           <button
+            ref={menuButtonRef}
             type="button"
             className="menu-toggle"
             aria-expanded={menuOpen}
@@ -60,7 +62,7 @@ export function Navbar() {
         </div>
       </header>
 
-      <MobileNavigation open={menuOpen} onClose={closeMenu} />
+      <MobileNavigation open={menuOpen} onClose={closeMenu} triggerRef={menuButtonRef} />
     </>
   );
 }

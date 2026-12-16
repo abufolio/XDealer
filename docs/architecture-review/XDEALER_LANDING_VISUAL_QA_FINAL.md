@@ -291,3 +291,174 @@ Final state: branch `main`; latest commit `7711108 feat(web): implement localize
 - Did not modify application source, backend, API, Prisma, database, authentication, Identity, Task 02.44, dependencies, demo data, or business logic.
 - Did not commit or push.
 - Preserved existing repository changes; only added the report and required evidence screenshots.
+
+---
+
+# 13. Targeted Visual QA Corrections (Post-Audit)
+
+**Date:** 2026-12-16
+**Correction baseline:** clean working tree at `b53f07f` (the original audit above was recorded at `7711108`).
+**Mode:** Targeted, read-only-to-backend correction of verified landing-page findings. No commit or push.
+
+## 13.1 Verdict
+
+All high and medium findings from the audit are fixed, except L-4 (small text), which is **partially fixed** by design: priority operational metadata is now 12 px on desktop, while very compact decorative/index metadata and some badges remain below 12 px to preserve the ledger hierarchy and avoid wrapping or overflow. No new horizontal overflow, clipped text, console error, failed request, or comparison drift was found in the final 40-combination browser matrix.
+
+## 13.2 Exact Files Changed
+
+Application source (4 files):
+
+- `apps/web/app/globals.css`
+- `apps/web/src/components/landing/Navbar.tsx`
+- `apps/web/src/components/landing/MobileNavigation.tsx`
+- `apps/web/src/components/landing/ProductSearch.tsx`
+
+Audit documentation/evidence:
+
+- `docs/architecture-review/XDEALER_LANDING_VISUAL_QA_FINAL.md` (this correction section)
+- `docs/architecture-review/evidence/xdealer-landing-visual-qa-corrections/` (before/after screenshots)
+
+No package, lockfile, backend, API, Prisma, database, authentication, Identity, Task 02.44, demo-data, or business-logic file was changed. `apps/web/next-env.d.ts` has no final modification.
+
+## 13.3 Root Causes, Fixes, and Finding Classification
+
+| Finding | Status | Root cause established | Fix applied |
+|---|---|---|---|
+| **C-1** — Market board row heights inconsistent at 961–1024 px (High) | **FIXED** | `.market-offer-dealer` uses `flex-wrap: wrap`; at narrow two-column hero widths the dealer name + verified badge wrap to a second line. `.market-offers` was a flex column, so each row kept its own wrapped height (60.1 px vs 77.1 px). | Changed `.market-offers` to `display: grid; grid-auto-rows: 1fr; gap: 8px;`. All rows now take the tallest content-driven height without fixed heights, truncation, hidden metadata, or font-size reduction. At ≤420 px, `.market-offer` gap is 8 px and inline padding 8 px so 12 px metadata does not introduce new wrapping at 360 px. |
+| **H-1** — Mobile drawer focus trap / focus restore | **FIXED** | `MobileNavigation` had no Tab trap and no trigger ref. Focus restore in cleanup was also lost after default anchor navigation. | `Navbar` owns a `menuButtonRef` and passes it as `triggerRef`. `MobileNavigation` focuses the first focusable control on open, traps Tab and Shift+Tab inside the dialog, closes on Escape, locks body scroll, and restores focus to the menu toggle after Escape, close button, backdrop, or navigation link. Restore uses a zero-delay callback with `preventScroll` so it runs after anchor navigation. Panel has `tabIndex={-1}` as a fallback. Navigation architecture is unchanged. |
+| **H-2** — Search focus indicators | **FIXED** | `.search-input:focus` and `.search-select:focus` removed the global outline and used only border color or a low-opacity shadow. | Replaced both with a combined focus rule: `outline: 3px solid var(--petrol-600); outline-offset: 2px; border-color: var(--petrol-700); box-shadow: 0 0 0 5px rgba(28, 101, 96, 0.18);`. The ring matches the petrol design language and is clearly visible on the paper search panel. |
+| **H-3** — First Escape does not close search suggestions | **FIXED** | Native `<input type="search">` clear behavior fires an input/change event after the Escape keydown. That event ran `onChange`, set the query to empty, and reopened the panel after `setOpen(false)`. | When the panel is open, Escape now calls `event.preventDefault()` and `event.stopPropagation()` before `setOpen(false)`. First Escape closes the panel without changing the query. Empty, non-empty, and no-results states were tested. Typing, ArrowUp/ArrowDown, Enter, click selection, and active-descendant behavior are preserved. |
+| **H-4** — Filter-clear touch target | **FIXED** | `.filter-clear` had `min-height: 32px`. | Added `display: inline-flex; align-items: center; min-height: 44px; margin-block: -6px; padding-inline: 2px;`. The visual bar height remains 54 px; the interactive height is 44 px. |
+| **L-1** — Footer links 40 px high | **FIXED** | `.footer-link` had `min-height: 40px` (44 px only below 620 px). | Base `.footer-link` is now `min-height: 44px` at all tested widths. |
+| **L-2** — Language buttons 42 × 40 px | **FIXED** | `.lang-btn` used `min-width: 42px; min-height: 40px`. | Header `.lang-btn` is now `min-width: 44px; min-height: 44px`. Mobile drawer buttons remain 48 × 44 px. |
+| **L-3** — Toast close button 40 × 40 px | **FIXED** | `.toast-close` was 40 × 40 px. | Changed to 44 × 44 px. Accessible name is unchanged and close behavior still removes the toast. |
+| **L-4** — Small labels/badges below 12 px | **PARTIALLY FIXED** | Many small labels were 8.5–11.5 px. Not all should increase because compact decorative/index metadata anchors the ledger hierarchy and some badges are width-constrained. | Priority text was raised: product price label `10.5/10 → 12/12`, freshness `11.5/10.5 → 12` (11 px only in 360–420 px two-column cards; 12 px at ≤339 px single column), product price currency `11.5/10.5 → 12`, product meta/offers mobile `11.5 → 12`, market-offer meta and market fresh `11.5 → 12`, market-offer price unit `11 → 12`, verified-mini `10 → 12`, cell-label `9.5 → 12`, offer-unit `11.5 → 12`, product-kicker `9.5/8.5 → 10.5/9.5`, badge-sm `9 → 11`. Some decorative/index labels remain below 12 px intentionally (see Remaining Limitations). |
+| **L-5** — Toast-to-CTA spacing at 320 × 568 | **FIXED** | `.toast` was a fixed element with `left: 50%` and `width: auto`; shrink-to-fit was constrained to half the viewport (160–180 px), making the toast very tall. At 320 × 568 the bottom edge was 1.5 px from the first hero CTA; in RU and at other short heights it overlapped CTAs. | Set `.toast` to `width: max-content; max-width: calc(100vw - 32px); padding: 10px 12px 10px 16px;`. For short mobile viewports (`max-width: 620px` and `max-height: 700px`), the toast is placed at `top: calc(var(--header-height) + 12px); bottom: auto;` below the sticky header and above hero content. It no longer overlaps the hero CTA or title in UZ or RU. |
+| **L-6 (original report)** — Market board rows vary with content | **FIXED** | Same flex-column / wrapping behavior tracked as C-1. | The grid row change in C-1 makes all three rows equal to the tallest content-driven row at every tested width and locale. |
+| **L-7 (original) / L-6 in correction request** — How It Works tab wrapping | **FIXED** | At the correction baseline, both tabs were already one line at 360 px in UZ/RU, but at 320 px UZ the first tab wrapped to two lines. Padding and gap were too large for the narrowest two-column tab layout. | At `max-width: 420px`, `.how-tab` uses `gap: 4px; padding: 8px 4px;` while keeping `font-size: 12.5px`. At 320/360/390/430 px in both locales, both tabs now render as one line at equal 44 px height with no overflow. |
+
+## 13.4 Before/After Measurements
+
+### Market board rows (`C-1` / original `L-6`)
+
+All values are the three `.market-offer` heights in px, top to bottom.
+
+| Width | Locale | Before | After |
+|---:|---|---|---|
+| 960 | uz / ru | 60.1, 60.1, 60.1 | 60.7, 60.7, 60.7 |
+| 961 | uz | 60.1, 77.1, 77.1 | 80.3, 80.3, 80.3 |
+| 961 | ru | 77.1, 77.1, 77.1 | 80.3, 80.3, 80.3 |
+| 973 | uz / ru | 60.1, 77.1, 77.1 | 80.3, 80.3, 80.3 |
+| 1024 | uz / ru | 60.1, 77.1, 60.1 | 80.3, 80.3, 80.3 |
+| 1079 | uz / ru | 60.1, 60.1, 60.1 (measured at baseline 1079) | 80.3, 80.3, 80.3 |
+| 1120 / 1440 | uz / ru | 60.1, 60.1, 60.1 | 60.7, 60.7, 60.7 |
+
+At every tested width, the three rows are equal within 0.5 px. Content-fit checks passed: no row overflow, no clipping, and all dealer names, verified badges, minimum-order metadata, and prices stay inside the row bounds. The slight height increase at wide mobile/small desktop sizes comes from the deliberate 12 px metadata increase, not from clipping or fixed heights.
+
+### Interaction, touch targets, and polish
+
+| Check | Before | After | Evidence |
+|---|---|---|---|
+| Filter-clear target | 93.3 × 32 px | 97.3 × 44 px; filter bar stays 54 px high | `after-390-uz-filter-clear.jpg` |
+| Footer links | 40 px high desktop | 19 links, minimum 44.9 × 44 px at 390/768/1440 | Browser measurement |
+| Header language buttons | 42 × 40 px | 44 × 44 px | Browser measurement |
+| Mobile drawer language buttons | 48 × 44 px | 48 × 44 px (unchanged) | Browser measurement |
+| Toast close | 40 × 40 px | 44 × 44 px, accessible label present | Browser measurement, `after-320x568-uz-toast.jpg` |
+| Toast vs hero CTA at 320 × 568 (UZ) | Toast bottom 548.0 px, CTA top 549.5 px, gap 1.5 px | Toast top 84.0 px / bottom 160.6 px; CTA top 549.5 px; no overlap; title top 177.4 px, no overlap | `after-320x568-uz-toast.jpg` |
+| Toast vs hero CTA at 320 × 568 (RU) | Earlier short-height matrix found overlap when toast was bottom-fixed | Toast top 84.0 / bottom 150.0 px; CTA top 524.4 px; no overlap | Browser measurement |
+| Toast vs hero CTA at 360 × 667 and 390 × 700 (UZ/RU) | Bottom-fixed toast overlapped CTAs in the short-height matrix | Toast top 84.0 / bottom 150.0 px; no CTA or title overlap in all four locale/size combinations | Browser measurement |
+| How It Works tabs | At 320 px UZ first tab wrapped to two lines; 360 px already one line at correction baseline | Both tabs one line, 44 px equal height at 320/360/390/430 px UZ/RU | `after-320-uz-how-tabs.jpg`, `after-360-uz-how-tabs.jpg` |
+| Search input / select focus | Outline none; select shadow `rgba(28,101,96,0.22) 0 0 0 3px` | Input and select: `solid 3px rgb(28, 101, 96)`, offset 2 px, shadow `rgba(28,101,96,0.18) 0 0 0 5px` | `after-1440-uz-search-focus.jpg` |
+| Search Escape | First Escape reopened panel after native input clear | First Escape closes panel; query remains `Coca` after 400 ms; `aria-expanded="false"`; empty and no-results states close too | Browser interaction measurements |
+| Mobile drawer focus | Focus escaped after 42 Tabs; no restore after Escape | 24 Tab and 24 Shift+Tab presses stay inside dialog; Escape, close button, backdrop, and `#katalog` link all close and return focus to `.menu-toggle`; link lands section at 84.1/84.3 px with header 75 px | Browser interaction measurements, `after-390-uz-mobile-drawer.jpg` |
+| Language switching | UZ default, RU persisted after reload | UZ default → RU stored/pressed → reload RU → back to UZ; drawer switch also updates `lang` and keeps panel open | Browser persistence test |
+| Reduced motion | Scroll auto, transitions ~0.00001s | Confirmed `scroll-behavior: auto`, transition `1e-05s`, hero primary CTA still focuses search | Browser check |
+
+## 13.5 Browser Regression Results
+
+Test environment: headless Google Chrome 159.0.8154.58 with cached `playwright-core` 1.62.1, production build served at `http://127.0.0.1:3100/`.
+
+Matrix: **40 combinations** = 17 widths × 2 locales (`uz-Latn`, `ru`) at 900 px height, plus 3 short-height viewports × 2 locales.
+
+- Widths: 320, 360, 390, 430, 768, 900, 960, 961, 973, 1024, 1079, 1120, 1140, 1181, 1280, 1440, 1920.
+- Short heights: 320 × 568, 360 × 667, 390 × 700.
+
+| Matrix check | Result |
+|---|---:|
+| Horizontal overflow failures | 0 / 40 |
+| Document width mismatches | 0 / 40 |
+| Clipped text failures | 0 / 40 |
+| Console errors / page errors | 0 / 0 |
+| Failed requests / external requests | 0 / 0 |
+| Search placeholder / region select fitting failures | 0 / 0 |
+| Category label/arrow overlap failures | 0 / 40 |
+| H1 errors / duplicate IDs | 0 / 0 |
+| Unnamed controls / missing labels | 0 / 0 |
+| Focusable elements inside `aria-hidden` | 0 / 40 |
+| Comparison header-to-row drift failures (≥1181 px) | 0 |
+| Desktop navigation wrapping/overflow failures (≥1120 px) | 0 |
+| Market row inequality failures | 0 / 40 |
+| Market content clipping/overflow failures | 0 / 40 |
+| SEO title/meta/lang/skip/landmark failures | 0 |
+
+Additional specific checks:
+
+- Search: suggestions count 2 for `Coca`; ArrowDown changes `aria-activedescendant` and selected option; first Escape closes in non-empty, empty, and no-results states; query is not unexpectedly cleared; Enter and click selection update the input/panel and comparison correctly at 1440 and 390 px in UZ/RU.
+- Mobile suggestions remain visible after the existing smooth scroll completes at 390 px (dropdown fully inside viewport after ~300 ms; verified at 100, 300, 700, and 1200 ms).
+- Category select/clear works at 390/768/1440 px: 12 → filtered products → 12, filter bar and clear button removed. Product card/toast flows still work.
+- Footer at 390/768/1440 px: 19 visible links, minimum 44.9 × 44 px; touch layout and desktop layout both pass.
+- Visual review at 320 and 360 px: no overflow, no clipped text; at 360 px UZ market metadata stays one line after the narrow-screen gap adjustment; RU market metadata wrapping matches the baseline pattern (first row wrapped) and rows remain equal. Freshness wrapping at 360 px matches the pre-correction pattern; at 390 px freshness fits one line. Screenshots: `after-320-uz-product-grid.jpg`, `after-360-uz-product-grid.jpg`, `after-360-ru-product-grid.jpg`.
+
+## 13.6 Static Validation Results
+
+Run after the final edit:
+
+| Check | Result |
+|---|---|
+| TypeScript (`./apps/web/node_modules/.bin/tsc -p apps/web/tsconfig.json --noEmit`) | **Pass**, exit 0 |
+| ESLint (`./node_modules/.bin/eslint apps/web/app apps/web/src`) | **Pass**, exit 0 |
+| Boundary check (`node scripts/check-boundaries.mjs`) | **Pass**, 4 packages, 77 modules, 0 violations |
+| Production build (`cd apps/web && ./node_modules/.bin/next build`) | **Pass**, exit 0, routes `/`, `/_not-found`, `/icon.svg` |
+
+## 13.7 Correction Evidence Index
+
+All correction evidence is under `docs/architecture-review/evidence/xdealer-landing-visual-qa-corrections/`.
+
+Before/after pairs:
+
+- Market board: `before-961-uz-market-board.jpg` → `after-961-uz-market-board.jpg`; `before-1024-uz-market-board.jpg` → `after-1024-uz-market-board.jpg`; `before-1024-ru-market-board.jpg` → `after-1024-ru-market-board.jpg`.
+- Search focus: `before-1440-uz-search-focus.jpg` → `after-1440-uz-search-focus.jpg`.
+- Mobile drawer: `before-390-uz-mobile-drawer.jpg` → `after-390-uz-mobile-drawer.jpg`.
+- Toast at 320 × 568: `before-320x568-uz-toast.jpg` → `after-320x568-uz-toast.jpg`.
+- How It Works tabs: `before-320-uz-how-tabs.jpg` → `after-320-uz-how-tabs.jpg`; `before-360-uz-how-tabs.jpg` → `after-360-uz-how-tabs.jpg`.
+- Filter clear: `before-390-uz-filter-clear.jpg` → `after-390-uz-filter-clear.jpg`.
+
+Additional after screenshots:
+
+- `after-320-uz-product-grid.jpg`, `after-360-uz-product-grid.jpg`, `after-360-ru-product-grid.jpg`.
+
+## 13.8 Remaining Limitations
+
+- **L-4 remains partially fixed.** Some compact decorative/index labels are intentionally below 12 px: for example `.eyebrow` 11.5 px, `.category-index-num` 10.5 px, `.market-board-label` 10.5 px, `.market-board-stamp` 9.5 px, `.market-lowest-tag` 9 px, `.lowest-badge` 9 px, `.hero-topline` 9.5/10.5 px, `.mobile-nav-link::before` 10.5 px, `.mobile-nav-label` 10.5 px, `.search-label` 10 px, `.search-dropdown-title` 10 px. Increasing these would risk badge overflow or weaken the compact ledger hierarchy, so they were left compact.
+- **Short-screen toast placement is intentionally top-below-header.** On viewports up to 620 px wide and 700 px tall, the toast now appears below the sticky header so it cannot collide with stacked hero CTAs or the title. Wider/taller viewports keep bottom-center placement. This is a responsive layout change, not a new component.
+- At 320 and 390 px the mobile panel is 100% wide, so the backdrop sits behind the panel and cannot be pointer-clicked there; Escape, close button, and navigation links cover the close paths. Backdrop close/focus restore was also checked programmatically.
+- Browser checks use DOM geometry, computed styles, and JPEG screenshots; no physical touch device or screen reader was used. Contrast colors were not changed by this correction, so the original contrast measurements remain applicable.
+- Temporary QA scripts and JSON metrics were kept in `/tmp` and are not part of the repository.
+
+## 13.9 Git Status and Scope Confirmation
+
+Baseline before correction edits (2026-12-16): branch `main`, clean working tree at `b53f07f`.
+
+Expected final working tree:
+
+- Modified application source: `apps/web/app/globals.css`, `apps/web/src/components/landing/Navbar.tsx`, `apps/web/src/components/landing/MobileNavigation.tsx`, `apps/web/src/components/landing/ProductSearch.tsx`.
+- Modified report: `docs/architecture-review/XDEALER_LANDING_VISUAL_QA_FINAL.md`.
+- Untracked evidence: `docs/architecture-review/evidence/xdealer-landing-visual-qa-corrections/`.
+- No staged changes, commit, or push.
+
+Scope confirmation:
+
+- Only the public landing page under `apps/web` and the QA report/evidence were changed.
+- No backend, API, API contract, Prisma schema/migration, database, authentication, Identity, Task 02.44, demo data, or business logic was changed.
+- No new dependencies were added; no package manifest or lockfile changed.
+- The Modern Trade Ledger visual identity, content, SEO wording, and existing demo behavior are preserved.
