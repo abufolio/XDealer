@@ -12,11 +12,12 @@ Every key in this document has one status.
 | **Implemented** | The API reads and validates the key at startup. `apps/api/src/config/env.ts` is the source of truth. A missing required key or a bad value stops startup before the port is bound. |
 | **Reserved** | The key is planned for a feature that is not built yet. No code reads it today. Startup ignores it and never requires it. |
 | **Not configured** | The key is named in planning text only. It is not in the runtime schema and not in `.env.example`. Do not assume it exists. |
+| **Container-only** | Docker Compose reads the key for the local PostgreSQL container or a future container. The API schema does not declare it, and the API does not require it. |
 
 The runtime schema has 10 keys: `NODE_ENV`, `HOST`, `PORT`, `API_BASE_URL`, `WEB_BASE_URL`, `CORS_ORIGINS`,
-`DATABASE_URL`, `SHADOW_DATABASE_URL`, `DATABASE_POOL_SIZE`, `LOG_LEVEL`. Every other key below is **Reserved**.
+`DATABASE_URL`, `SHADOW_DATABASE_URL`, `DATABASE_POOL_SIZE`, `LOG_LEVEL`. Every other API key below is **Reserved**.
 A reserved key joins the schema only in the task that implements its feature. Until then the API does not read
-it, does not validate it and does not require it.
+it, does not validate it and does not require it. Container-only keys are listed separately in §1.
 
 The API does not load `.env` by itself. Pass the file to the process, for example
 `node --env-file=.env dist/main.js`, or export the keys in the shell before the start command. A key that the
@@ -60,8 +61,24 @@ Startup validates the format only. No database client exists yet, so no connecti
 | Key | Example | Required | Default | Rule |
 |---|---|---|---|---|
 | `DATABASE_URL` | `postgresql://user:pass@host:5432/xdealer?schema=public` | yes | none | absolute `postgresql:` or `postgres:` URL with a host and a database name; not a loopback host in production |
-| `SHADOW_DATABASE_URL` | `postgresql://user:pass@host:5432/xdealer_shadow?schema=public` | no | none | same format; must differ from `DATABASE_URL` |
+| `SHADOW_DATABASE_URL` | `postgresql://user:pass@host:5432/xdealer_shadow?schema=public` | no | none | same format; must differ from `DATABASE_URL`; reserved for later Prisma migration and not used until separate permission |
 | `DATABASE_POOL_SIZE` | `10` | no | `10` | plain integer from 1 to 1000 |
+
+### Local PostgreSQL container — container-only
+
+Status: **Container-only**. These keys are read by Docker Compose. They are not in the API runtime schema and do not
+change the 10-key runtime schema. Local values come from `.env`, which is the single local credential source and is
+not committed.
+
+| Key | Example | Required for Compose | Rule |
+|---|---|---|---|
+| `POSTGRES_PASSWORD` | `placeholder-password` | yes | Local database owner password; must equal the password in `DATABASE_URL` |
+| `POSTGRES_USER` | `xdealer` | yes | Local database user; host API URL uses the same user |
+| `POSTGRES_DB` | `xdealer` | yes | Main database name; shadow database is `xdealer_shadow` |
+
+- Host API `DATABASE_URL` uses `127.0.0.1`; host API keeps `HOST=127.0.0.1`.
+- Shadow database `xdealer_shadow` is created only by init SQL. It is not used until separate Prisma migration permission.
+- A separate environment configuration for a future container API is reserved. It is not created now. That future configuration will use its own env file, `HOST=0.0.0.0` and database host `postgres`.
 
 ### Redis / queues — reserved
 
@@ -227,13 +244,16 @@ admin experiences. Mini App deep-link settings are optional/deferred.
 
 ## 5. Local defaults
 
-Local `.env` uses Docker services (PostgreSQL 18 on `localhost:5432`, MinIO `9000`) and non-secret
-development keys. Never reuse local keys in production. Keep `HOST=127.0.0.1` for a run on the host machine.
-Use `HOST=0.0.0.0` only inside a container, where the address is reachable from the container network.
+Local `.env` is the single credential source for the local PostgreSQL container and the host API. The current
+development environment runs only PostgreSQL in Docker on `127.0.0.1:5432`; MinIO, Redis and Nginx are not part of it.
+API and Web run on the Ubuntu host. Never reuse local keys in production. Keep `HOST=127.0.0.1` for a run on the host
+machine. Use `HOST=0.0.0.0` only inside a container, where the address is reachable from the container network.
+A separate future container API environment configuration is not created now.
 
 ## 6. `.env.example` sample
 
-The real template is `.env.example` in the repository root. Only the ten implemented keys are active:
+The real template is `.env.example` in the repository root. The ten implemented API keys are active. The three
+`POSTGRES_*` keys are container-only and are read by Docker Compose, not by the API schema:
 
 ```dotenv
 NODE_ENV=development
@@ -244,11 +264,16 @@ WEB_BASE_URL=http://localhost:3000
 CORS_ORIGINS=http://localhost:3000
 LOG_LEVEL=info
 
-DATABASE_URL=postgresql://xdealer:placeholder-password@localhost:5432/xdealer?schema=public
-SHADOW_DATABASE_URL=postgresql://xdealer:placeholder-password@localhost:5432/xdealer_shadow?schema=public
+POSTGRES_PASSWORD=placeholder-password
+POSTGRES_USER=xdealer
+POSTGRES_DB=xdealer
+
+DATABASE_URL=postgresql://xdealer:placeholder-password@127.0.0.1:5432/xdealer?schema=public
+# SHADOW_DATABASE_URL=postgresql://xdealer:placeholder-password@127.0.0.1:5432/xdealer_shadow?schema=public
 DATABASE_POOL_SIZE=10
 ```
 
-`SHADOW_DATABASE_URL` and `DATABASE_POOL_SIZE` are optional; they are shown here with their development values.
-`.env.example` repeats the reserved keys (auth, storage, Telegram, SMS, payments, web) as comments, so the API
-ignores them until their task adds them to the schema. Never point the shadow database at the migration target.',
+`POSTGRES_PASSWORD` must equal the password in `DATABASE_URL`. `SHADOW_DATABASE_URL` and `DATABASE_POOL_SIZE` are
+optional; the shadow URL stays commented until separate Prisma migration permission. `.env.example` repeats the
+reserved keys (auth, storage, Telegram, SMS, payments, web) as comments, so the API ignores them until their task adds
+them to the schema. Never point the shadow database at the migration target.',

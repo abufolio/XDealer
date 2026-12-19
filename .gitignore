@@ -5,9 +5,9 @@ out/
 coverage/
 *.tsbuildinfo
 
-# Generated Prisma Client output (apps/api/prisma/generated). The draft schema
-# itself is tracked.
-apps/api/prisma/generated/
+# Generated Prisma Client output (apps/api/src/generated/prisma). The draft
+# schema itself is tracked.
+apps/api/src/generated/prisma/
 
 .env
 .env.*

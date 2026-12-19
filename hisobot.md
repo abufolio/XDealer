@@ -1,8 +1,11 @@
 # XDealer — Loyiha tahlili hisoboti
 
 > Fayl: `hisobot.md` (loyiha ildiz papkasida; `docs/` dan tashqarida)
-> Sana: 2026-12-15 (oldingi versiya: 2026-12-13); oxirgi yangilanish: 2026-12-15, Task 02.43 — Identity & Tenancy
-> schema auditi natijasi `OWNER_DECISION_REGISTER.md` va `IDENTITY_TENANCY_OWNER_DECISION_PROPOSAL.md` bilan moslashtirildi. Tarixiy qaydlar o‘z holida saqlandi.
+> Sana: 2026-12-19 (oldingi versiya: 2026-12-13); oxirgi yangilanish: 2026-12-19, Task 02.44-R3 — Identity
+> schema delta proposal R3: company-scoped grant membership lock, named-index `23505` retry, chain-atomic
+> refresh-token cleanup va hujjat sinxronizatsiyasi; Owner scope’i 14 model + 1 enum bo‘lib qoldi
+> (documentation-only); schema, kod va migration o‘zgarmadi.
+> Tarixiy qaydlar o‘z holida saqlandi.
 > Tahlil manbasi: `docs/` hujjat to‘plami (75 ta markdown), `XDealer_Texnik_Topshiriq_TZ.pdf` (23 sahifa),
 > `git` tarixi (7 ta commit), amaldagi kod (`apps/`, `packages/`, `scripts/`), 2026-12-04 arxitektura review
 > va Owner Decision Register. 2026-12-13 da `build`, `typecheck`, `lint`, `test`, boundary check’lar qayta ishga tushirildi.
@@ -28,7 +31,7 @@ Arxitektura review (2026-12-04): 4 critical, 8 high, 11 medium, 3 low topilma. C
 darajasida yopilgan. Umumiy verdict: **conditionally ready**.
 
 Owner Decision Register (2026-12-08; O-1 yangilanishi 2026-12-12; error contract va rate limiting yangilanishi 2026-12-13; Identity & Tenancy yangilanishi 2026-12-14):
-**Database Freeze — NO-GO**. 53 ta owner qaror kartasi (56 ta ID) va 16 ta texnik qaror.
+**Database Freeze — NO-GO**. 54 ta owner qaror kartasi (57 ta ID) va 19 ta texnik qaror (D-04…D-08, TD-01…TD-14).
 Tasdiqlangan owner qarorlari: O-1 (`ODR-A01`) — MVP bootstrap uchun cache/queue backend tanlanmaydi — HTTP
 error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting qarorlari `ODR-R01`…`ODR-R07` (2026-12-13)
 va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` (2026-12-14).
@@ -213,6 +216,10 @@ pino JSON, stdout’ga bitta qator. Ikki qatlamli redaction: (1) sezgir kalit no
 | 02.41 | Identity & Tenancy qarorlari registerga kiritildi: `Q-Identity-01`, `-02`, `-06`, `-07`, `-08`, `-09` | **PASS** — documentation-only; 6 ta karta `Approved — 2026-12-14`; `git diff --check` 0 |
 | 02.42 | `Q-Identity-03` (telefon qayta ishlatish), `Q-Identity-04` (refresh retention), `Q-Identity-05` (shartli) kartalari; proposal statuslari moslashtirildi | **PASS** — documentation-only; 53 karta, 56 ID, 70 item, 29 pending; `git diff --check` 0 |
 | 02.43 | Identity & Tenancy Prisma draft’ining read-only schema auditi | **PASS WITH ISSUES** — 0 to‘liq mos, 4 qisman mos, 2 ifodalanmaydi, 2 texnik dizayn; C1–C3, H1–H4, M1–M3, L1; fayl o‘zgarmadi |
+| 02.44 | Identity schema delta proposal (02.43 topilmalari bo‘yicha) | **PROPOSAL TAYYOR** — `docs/architecture-review/IDENTITY_SCHEMA_DELTA_PROPOSAL.md`; C1–C3, H1–H4, M1–M3, L1 uchun aniq delta; 4 model + 1 enum + custom SQL ro‘yxati; schema va kod o‘zgarmadi |
+| 02.44-R1 | Mustaqil review R-01…R-14 bo‘yicha hujjat revisioni; Owner scope qarori (14 model + 1 enum) qayd etildi; gate, register, MODULES, DATABASE_RULES, DATA_DICTIONARY moslashtirildi | **PASS** — documentation-only; R-01…R-10, R-12 addressed, R-11/R-13/R-14 accepted; Q-Identity-02/Q-Identity-09 texnik deferral; Q-Identity-05/Q-06 ochiq; Database Freeze NO-GO; schema, kod, dependency, migration va DB tegilgan emas |
+| 02.44-R2 | R1 audit tuzatishlari: `UserRole` `revoked_at`/`revoked_by` va active unique; membership removal `AdminModule.revokeCompanyScopedGrants` transaction handoff; grant/re-grant conflict retry; refresh-token cleanup batch; proposal, DATABASE_RULES, DATA_DICTIONARY, MODULES, gate, hisobot | **PASS** — documentation-only; scope 14 model + 1 enum o‘zgarmadi; TD-01/Q-Identity-06 saqlandi; IR-13 ochiq; Database Freeze va Initial Migrations NO-GO; schema, kod, dependency, migration, SQL va container tegilgan emas |
+| 02.44-R3 | R2 audit tuzatishlari: company-scoped grant membership `FOR SHARE` lock/recheck; named-index `23505` retry; chain-atomic refresh-token cleanup; `ON DELETE SET NULL` no-block claim withdrawn; DATABASE_DESIGN §3 va hisobot §16 sync; proposal, DATABASE_RULES, DATA_DICTIONARY, MODULES, gate | **PASS** — documentation-only; scope 14 model + 1 enum o‘zgarmadi; TD-01/Q-Identity-06 saqlandi; Q-Identity-05/Q-06 ochiq; IR-13 ochiq; Database Freeze va Initial Migrations NO-GO; schema, kod, dependency, Prisma config, migration, SQL va container tegilgan emas |
 
 Har bir taskda `prisma/schema.prisma` va `pnpm-lock.yaml` hash’i o‘zgarmagan; migration va DB ulanish
 ishlatilmagan.
@@ -383,13 +390,13 @@ Hech biri Accepted emas; faqat owner qabul qila oladi.
 ## 16. Owner Decision Register
 
 - **Database Freeze: NO-GO.**
-- 53 ta owner qaror kartasi, 56 ta ID; 16 ta texnik qaror (D-04…D-08, TD-01…TD-11); jami 70 item, 29 pending.
+- 54 ta owner qaror kartasi, 57 ta ID; 19 ta texnik qaror (D-04…D-08, TD-01…TD-14); jami 74 item, 29 pending.
 - Tasdiqlangan: **O-1 (`ODR-A01`)** — cache/queue backend tanlanmaydi (2026-12-12); **`ODR-E01`…`ODR-E08`** —
   HTTP error contract (2026-12-13); **`ODR-R01`…`ODR-R07`** — rate limiting (2026-12-13);
   **`Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09`** — Identity & Tenancy (2026-12-14).
   `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; distribyutor scope’i ochiq.
 - Ochiq: O-2 (Sentry), O-3 (storage vendor), O-4 (Technical Lead delegation).
-- 27 ta owner approval log qatori (barchasi bo‘sh), 16 ta texnik disposition qatori.
+- 27 ta owner approval log qatori (barchasi bo‘sh), 19 ta texnik disposition qatori.
 - Promotion dependency sequence: `P01 → P02 → P06 → P07 → P03 → P04 → P05`.
 
 **Database Freeze blocker’lar:** IR-03 (search columns), IR-08 (quantity precision), IR-09 (NULL-distinct),
@@ -438,7 +445,7 @@ D-01/D-09, D-03, D-07, D-08/Q-06/Q-10, D-10, Q-11, search projection (D-05/TD-02
 | Operability/observability | Adequate |
 | **Backend foundation kodi** | **Stage 1 bajarilgan** (config, logging, error envelope, health, CI config, boundaries) |
 | **Business modules** | Yo‘q — IR-04/IR-05 va owner qarorlarini kutadi |
-| **DB implementation** | Yo‘q — schema draft (434 satr, 10 model), migration yo‘q; Identity auditi (02.43) verdict: PASS WITH ISSUES |
+| **DB implementation** | Yo‘q — schema draft (434 satr, 10 model), migration yo‘q; Identity auditi (02.43) verdict: PASS WITH ISSUES; 02.44-R3 proposal scope’i 14 model + 1 enum, lekin schema o‘zgarmagan |
 
 **Verdict:** arxitektura va poydevor implementatsiyaga yaroqli. **Database Freeze — NO-GO**, biznes modullari
 boshlanmagan. Production-ready emas.
@@ -459,7 +466,12 @@ boshlanmagan. Production-ready emas.
 7. **Kichik nuqsonlar** — `.env.example` boshidagi `[TEMPLATE]` qatori,
    production’da loopback `HOST` taqiqi yo‘qligi, IPv6 zone index (`fe80::1%eth0`) qabul qilinishi.
 8. **Identity schema delta (02.43 audit)** — draft `schema.prisma` tasdiqlangan Identity qarorlariga to‘liq mos emas.
-   Tuzatishlar taklif holida (C1–C3, H1–H4, M1–M3, L1); schema o‘zgartirilmagan. Keyingi qadam — Task 02.44.
+   Tuzatishlar taklif holida (C1–C3, H1–H4, M1–M3, L1); schema o‘zgartirilmagan. 02.44-R1 R-01…R-10, R-12 bo‘yicha
+   qayta ko‘rildi; 02.44-R2 `UserRole` revocation lifecycle, membership-removal transaction handoff, grant/re-grant
+   concurrency va refresh-token cleanup batch qoidalarini qo‘shdi. 02.44-R3 company-scoped grant membership lock,
+   named-index `23505` retry, chain-atomic refresh-token cleanup va hujjat sinxronizatsiyasini qo‘shdi. Owner
+   2026-12-19 da scope’ni 14 model + 1 enum ga
+   tasdiqladi. Keyingi qadam — alohida schema-only task; Database Freeze va Initial Migrations NO-GO.
 9. **`Q-Identity-05` distribyutor scope’i** — TZ distribyutorni Dealer toifasimi yoki alohida entity deb ko‘rsatmaydi.
    Owner/biznes aniqlashtirishi kerak.
 
@@ -472,9 +484,11 @@ boshlanmagan. Production-ready emas.
    isboti (`ODR-E08`, 02.19) bajarilgan. Keyingi yaxshilanishlar (owner qarori emas): localization
    (`Accept-Language`) va code→status izchilligini tekshirish.
 2. **`JWT_*` / `OTP_*` / `COOKIE_*` env sxemasini `env.ts` ga qo‘shish** — auth taskining birinchi qadami.
-3. **Identity schema delta proposal (Task 02.44)** — 02.43 auditi topilmalari bo‘yicha taklif: partial unique phone
-   index, `RefreshToken` session-owner composite FK, retention index, dealer STIR CHECK,
-   `user_roles`/`role_permissions`/`user_permissions` jadvallari. Schema o‘zgartirilmaydi.
+3. **Identity schema delta (Task 02.44-R3 tayyor)** — 14 model + 1 enum scope’i Owner tomonidan 2026-12-19 da
+   tasdiqlangan; R3 company-scoped grant membership lock, named-index `23505` retry, chain-atomic refresh-token
+   cleanup va hujjat sinxronizatsiyasini belgilaydi. Keyingi xavfsiz qadam — alohida schema-only task
+   (`schema.prisma`, `prisma.config.ts`, `prisma validate`), migration yo‘q; cleanup uchun chain-wide locking
+   implementation blocker sifatida qayd etilgan. Q-Identity-05 va Q-06 ochiq.
 4. **Owner qarorlari:** Q-01/Q-02/Q-03 (D-09…D-11), keyin Q-04…Q-16, ODR-P/B kartalari va `Q-Identity-05` distribyutor scope’i.
 5. **Architecture Freeze:** IR-04/IR-05 ni yopish (modul egaligi, circular dependency).
 6. **ADR-001 closure** va Prisma #31144 gate (TD-06).
@@ -559,15 +573,43 @@ Asosiy topilmalar (tuzatishlar faqat taklif — hali tasdiqlanmagan yoki bajaril
 Audit read-only bo‘ldi: hech bir fayl o‘zgarmadi, Prisma CLI yoki migration ishlatilmadi. Keyingi taklif —
 Task 02.44: Identity schema delta proposal (partial unique phone index, `RefreshToken` session-owner composite FK,
 retention index, dealer STIR CHECK, yetishmayotgan `user_roles`/`role_permissions`/`user_permissions` jadvallari).
+2026-12-18 da proposal tayyorlandi: `docs/architecture-review/IDENTITY_SCHEMA_DELTA_PROPOSAL.md`. Proposal 02.43 ning
+barcha 10 topilmasini qamraydi, qo‘shimcha `audit_logs` modelini va custom SQL ro‘yxatini beradi. Schema, migration,
+kod va boshqa hujjatlar o‘zgartirilmadi.
 
-**Ochiq savol:** `Q-Identity-05` distribyutor scope’i — TZ distribyutorni Dealer toifasi deb aytadimi yoki alohida
-entity deb aytadimi, bu aniqlanmagan. Owner/biznes javobi kerak.
+2026-12-19 da Project Owner scope’ni **14 model + 1 enum** (`UserRole`, `RolePermission`, `UserPermission`,
+`AuditLog`, `AuditActorType`) ga kengaytirishni tasdiqladi. Task 02.44-R1 proposue phone index, `RefreshToken` session-owner composite FK,
+retention index, dealer STIR CHECK, yetishmayotgan `user_roles`/`role_permissions`/`user_permissions` jadvallari).
+2026-12-18 da proposal tayyorlandi: `docs/architecture-review/IDENTITY_SCHEMA_DELTA_PROPOSAL.md`. Proposal 02.43 ning
+barcha 10 topilmasini qamraydi, qo‘shimcha `audit_logs` modelini va custom SQL ro‘yxatini beradi. Schema, migration,
+kod va boshqa hujjatlar o‘zgartirilmadi.
+
+2026-12-19 da Project Owner scope’ni **14 model + 1 enum** (`UserRole`, `RolePermission`, `UserPermission`,
+`AuditLog`, `AuditActorType`) ga kengaytirishni tasdiqladi. Task 02.44-R1 proposalni mustaqil review R-01…R-10,
+R-12 bo‘yicha qayta ko‘rdi; R-11, R-13, R-14 qabul qilindi. `Q-Identity-02` bootstrap mexanizmi va `Q-Identity-09`
+2FA factor storage texnik deferral sifatida yozildi. Gate, register, MODULES, DATABASE_RULES va DATA_DICTIONARY
+moslashtirildi. Schema, kod, dependency, migration va DB tegilgan emas; Database Freeze — NO-GO.
+
+2026-12-19 da Task 02.44-R2 yakuniy R1 audit tuzatishlarini hujjatlashtirdi: `UserRole` ga `revoked_at`/`revoked_by`
+va active-row partial unique; membership removal uchun `CompanyMembersModule` → `AdminModule.revokeCompanyScopedGrants`
+bitta transaction handoff; grant/re-grant unique-conflict retry; refresh-token cleanup uchun bounded transactional
+`FOR UPDATE SKIP LOCKED` batch. 14 model + 1 enum scope, TD-01, Q-Identity-06 va IR-13 holati o‘zgarmadi.
+
+2026-12-19 da Task 02.44-R3 R2 audit tuzatishlarini hujjatlashtirdi: company-scoped grant oldidan active
+`company_members` row `FOR SHARE` lock va status recheck; `23505` retry faqat expected active partial unique index
+nomlari uchun; refresh-token cleanup chain-atomic (whole chain past window, oldest-first lock, predecessor-first
+delete), `ON DELETE SET NULL` no-block da’vosi qaytarib olindi; chain-wide locking tekshirilmaguncha implementation
+blocker. DATABASE_DESIGN §3 va hisobot §16 sinxronlashtirildi. 14 model + 1 enum scope, TD-01, Q-Identity-06,
+Q-Identity-05/Q-06 va IR-13 holati o‘zgarmadi.
+
+**Ochiq savollar:** `Q-Identity-05` distribyutor STIR scope’i (business answer) va `Q-06` audit-log retention —
+ikkovi ochiq, javob ixtiro qilinmagan.
 
 ### 24.3 Gate holati
 
 | Gate | Holat |
 |---|---|
 | Database Freeze | NO-GO |
-| Prisma Schema Implementation | CONDITIONAL GO (faqat identity/tenancy 10 model) |
+| Prisma Schema Implementation | CONDITIONAL GO (faqat identity/tenancy 14 model + 1 enum; 2026-12-19 owner scope) |
 | Initial Migrations | NO-GO |
 | Backend Foundation | CONDITIONAL GO (IR-04/IR-05 modul skeletini bloklaydi) |

@@ -19,9 +19,9 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Operations:** `register`, `login`, `sendOtp`, `verifyOtp`, `refresh`, `logout`, `telegramSession`.
 - **Dependencies:** UsersModule, TelegramModule (verify). The rate-limit store is not selected (ADR-001); distributed limiting is required before multi-instance production.
 - **Authorization:** public endpoints; rate-limited.
-- **Rules:** OTP TTL/attempts/resend limits; refresh rotation with reuse detection; password hashing.
+- **Rules:** OTP TTL/attempts/resend limits; refresh rotation with reuse detection; password hashing; refresh token cleanup is chain-atomic in bounded transactions: a rotation chain is deleted only when every row is past the 30-day window, all chain rows are locked `FOR UPDATE` oldest-first, and predecessor rows are deleted before successors. It is idempotent and never deletes active tokens. If chain-wide locking cannot be established, cleanup is an implementation blocker.
 - **Events:** `user.registered`, `user.logged_in`.
-- **Testing:** OTP expiry, resend limits, refresh replay, invalid initData, rate limits.
+- **Testing:** OTP expiry, resend limits, refresh replay, invalid initData, rate limits; cleanup keeps active tokens, preserves session ownership and reuse history, deletes only fully eligible chains, handles concurrent workers and skipped locked chains, and is idempotent.
 
 ## 2. UsersModule
 
@@ -37,8 +37,8 @@ Global rules `[ARCHITECTURE_DECISION]`:
 ## 3. CompaniesModule
 
 - **Purpose:** company profile and membership/branch read composition.
-- **Entities:** `companies`, `user_roles` (platform grants read-only),
-  `user_permissions` (read for permission resolution).
+- **Entities:** `companies`, `user_roles` (platform grants, read-only for permission resolution),
+  `user_permissions` (individual grants, read-only for permission resolution). This module never writes grant tables.
 - **Operations:** `createCompany`, `getCompany`, `updateCompany`, `resolveMembership`.
 - **Dependencies:** UsersModule, GeographyModule, NotificationsModule.
 - **Authorization:** member management requires `dealer:staff_manage`; company write requires ownership.
@@ -52,11 +52,11 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Purpose:** invite/remove staff and assign company roles.
 - **Entities:** `company_members`.
 - **Operations:** `invite`, `accept`, `changeRole`, `remove`.
-- **Dependencies:** CompaniesModule, UsersModule, NotificationsModule.
+- **Dependencies:** CompaniesModule, UsersModule, NotificationsModule, AdminModule.
 - **Authorization:** `dealer:staff_manage`.
-- **Rules:** one membership per (company, user); role must be company-scoped; Owner cannot be removed by non-owner.
+- **Rules:** one membership per (company, user); role must be company-scoped; Owner cannot be removed by non-owner. `remove` runs in one transaction: lock the membership row, mark it removed, then call `AdminModule.revokeCompanyScopedGrants(userId, companyId, actorId, tx)`. `CompanyMembersModule` never writes `user_permissions`.
 - **Events:** `company.member_added`, `company.member_removed`, `company.staff_invited`, `company.staff_role_changed`.
-- **Testing:** role escalation attempts, owner protection.
+- **Testing:** role escalation attempts, owner protection; membership removal revokes company-scoped grants in the same transaction; injected revoke/audit failure rolls back both; global and other-company grants stay untouched.
 
 ## 5. BranchesModule
 
@@ -284,14 +284,15 @@ Global rules `[ARCHITECTURE_DECISION]`:
 
 ## 24. AdminModule
 
-- **Purpose:** admin orchestration across modules.
-- **Entities:** none own; reads across.
-- **Operations:** `dashboard`, `dealers`, `catalog`, `brands`, `ads`, `plans`, `complaints`.
-- **Dependencies:** all admin-facing modules.
-- **Authorization:** `dealer:moderate`, `product:moderate`, `advertisement:manage`, `plan:manage`.
-- **Rules:** admin actions audited.
+- **Purpose:** admin orchestration across modules and platform grant management.
+- **Entities:** `user_roles`, `user_permissions` (write, Q-Identity-06); reads across for orchestration; `audit_logs` stays with AuditModule.
+- **Operations:** `dashboard`, `dealers`, `catalog`, `brands`, `ads`, `plans`, `complaints`, `grantPlatformRole`, `revokePlatformRole`, `grantPermission`, `revokePermission`, `revokeCompanyScopedGrants`.
+- **Dependencies:** all admin-facing modules; it does not import `CompanyMembersModule` (`CompanyMembersModule` calls `AdminModule`'s public revoke operation), so the dependency direction adds no cycle.
+- **Authorization:** `dealer:moderate`, `product:moderate`, `advertisement:manage`, `plan:manage`; individual permission grants only by Super Admin (Q-Identity-07).
+- **Rules:** admin actions audited; platform role must have `scope = 'platform'`; individual grants need a reason and expiry, forbid self-grant, and are audited on grant and revoke. Platform role and permission revocation keep history (`revoked_at`/`revoked_by`); re-grant revokes the old row and inserts a new row in one transaction. A company-scoped grant first locks the active `company_members` row `FOR SHARE` and re-checks active status; grant and removal paths use membership → grants lock order. Retry `23505` only when the violated constraint name matches an expected active partial unique index; roll back, re-read and retry at most once, then return a deterministic conflict. `revokeCompanyScopedGrants(userId, companyId, actorId, tx)` is the public operation called by `CompanyMembersModule.remove` inside the same transaction: lock active company-scoped grant rows `FOR UPDATE` in ascending id order, set revoke fields, write audit rows through `AuditModule.record`, and return. With `tx`, it must not open a nested transaction, commit or roll back; any failure propagates and rolls back the whole transaction.
+- **Writer boundary:** role/permission catalog and `role_permissions` matrix ownership is open under TD-01; no writer is assumed here. `AdminModule` is the sole writer of `user_roles` and `user_permissions`.
 - **Events:** none own.
-- **Testing:** permission gating per admin endpoint.
+- **Testing:** permission gating per admin endpoint; platform-role scope guard; grant/revoke audit and expiry; self-grant denial; company-scoped reserved-permission denial; company-scoped grant membership lock and rejection for removed/inactive membership; grant vs removal race in both orders; simultaneous grant/re-grant `23505` retry only for named indexes, at most once, with rollback and fresh re-read; membership-removal transaction handoff commits or rolls back as one unit; boundary test proves `CompanyMembersModule` never writes `user_permissions`.
 
 ## 25. AuditModule
 
@@ -338,6 +339,7 @@ flowchart LR
     Auth --> Telegram
     Companies --> Users
     CompanyMembers --> Companies
+    CompanyMembers --> Admin
     Branches --> Companies
     Stores --> Companies
     Dealers --> Companies
@@ -358,4 +360,39 @@ flowchart LR
     Telegram --> Users
 ```
 
-Every arrow points downstream only. `AdminModule` orchestrates but does not own data.
+Every arrow points downstream only. `Admiudited.
+- **Events:** `settings.updated`.
+- **Testing:** type validation, cache invalidation.
+
+---
+
+## Dependency direction (no cycles)
+
+```mermaid
+flowchart LR
+    Auth --> Users
+    Auth --> Telegram
+    Companies --> Users
+    CompanyMembers --> Companies
+    CompanyMembers --> Admin
+    Branches --> Companies
+    Stores --> Companies
+    Dealers --> Companies
+    Dealers --> Subscriptions
+    Catalog["Products/Categories/Brands"] --> Companies
+    Offers --> Catalog
+    Offers --> Companies
+    Offers --> Pricing
+    Promotions --> Offers
+    Imports --> Offers
+    Contacts --> Offers
+    Analytics --> Contacts
+    Admin --> Dealers
+    Admin --> Catalog
+    Admin --> Complaints
+    Notifications --> Users
+    Payments --> Subscriptions
+    Telegram --> Users
+```
+
+Every arrow points downstream only. `AdminModule` owns the platform grant tables (`user_roles`, `user_permissions`) and orchestrates other modules; it does not write other modules' tables. `CompanyMembersModule` calls the public `AdminModule.revokeCompanyScopedGrants` operation inside its membership-removal transaction and never writes `user_permissions` directly. Role/permission catalog and `role_permissions` writer ownership remains open under TD-01.

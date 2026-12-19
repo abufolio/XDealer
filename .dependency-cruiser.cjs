@@ -120,8 +120,12 @@ module.exports = {
     doNotFollow: { path: 'node_modules' },
     // Build output is not source. `packages/shared/dist` is left visible on
     // purpose: the checker asserts that no build output enters the graph, so
-    // an accidental import into `dist` is reported instead of dropped.
-    exclude: { path: '(^|/)apps/[^/]+/(dist|\\.next)/|(^|/)coverage/' },
+    // an accidental import into `dist` is reported instead of dropped. The
+    // generated Prisma Client lives under `src` for the TypeScript build but
+    // is not authored source, so it is excluded from the architecture graph.
+    exclude: {
+      path: '(^|/)apps/[^/]+/(dist|\\.next)/|(^|/)coverage/|^apps/api/src/generated/prisma/',
+    },
     // A type-resolution-only config. It is not used by tsc or by any build.
     tsConfig: { fileName: 'tsconfig.boundaries.json' },
     tsPreCompilationDeps: true,

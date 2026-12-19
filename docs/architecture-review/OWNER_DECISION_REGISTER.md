@@ -1,28 +1,28 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07` va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi.
-- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-14 (`Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…`Q-Identity-09`).
+- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07` va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-18 (`ODR-A02`).
 - **Database Freeze:** **NO-GO**.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **53 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **54 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **35 ta yangi register kartasi:** ODR-A01 (approved), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq).
+- **36 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq).
 
-Kartalar **56 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **57 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
-allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 16 ta item bor: D-04…D-08, TD-01…TD-11.
+allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 19 ta item bor: D-04…D-08, TD-01…TD-14.
 
 Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart emas:
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 53 | 18 legacy + 26 ODR + 9 Q-Identity |
-| Kartalardagi IDlar | 56 | 21 manba ID + 26 ODR ID + 9 Q-Identity ID |
+| Owner kartalari | 54 | 18 legacy + 27 ODR + 9 Q-Identity |
+| Kartalardagi IDlar | 57 | 21 manba ID + 27 ODR ID + 9 Q-Identity ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -36,11 +36,11 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 70 | 53 owner + 16 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` approved, pending emas |
-| Yangi register owner IDs | 35 | ODR-A01, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07 va Q-Identity-01…Q-Identity-09; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 56 | 21 manba ID (D/Q) + 26 ODR ID + 9 Q-Identity ID; 3 juftlik bittadan kartada |
-| Technical Lead / Architecture qarorlari | 16 | D-04…D-08; TD-01…TD-11 |
+| Jami register item/card | 74 | 54 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` approved, pending emas |
+| Yangi register owner IDs | 36 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07 va Q-Identity-01…Q-Identity-09; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 57 | 21 manba ID (D/Q) + 27 ODR ID + 9 Q-Identity ID; 3 juftlik bittadan kartada |
+| Technical Lead / Architecture qarorlari | 19 | D-04…D-08; TD-01…TD-14 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
 | Legal yoki tashqi ekspert input’i zarur bo‘lgan owner kartalari | 3 | Asosiy basis legal bo‘lganlar: Q-05, Q-06, Q-10. Q-07 advertising/legal ko‘rigini talab qiladi, TD-05 provider fiscalization esa keyingi bosqichda legal/accounting ko‘rigini talab qiladi |
@@ -66,8 +66,8 @@ aylantirilmaydi.
 - **Deferred:** tegishli funksiya hozirgi MVP scope’ida emas.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
-Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`), HTTP
-error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13) va
+Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`),
+PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13) va
 Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14);
 `Q-Identity-05` faqat Dealer scope’ida, shartli (2026-12-14).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
@@ -76,7 +76,7 @@ Manbalar: `docs/decisions/ADR-001-TECHNOLOGY-STACK.md` — Context/Decision boun
 `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §§2–3, 16.
 
 **Hech bir D-series Proposed statusi yoki Q-series Open statusi o‘zgartirilmaydi.** Ushbu registerdagi yangi `ODR-*` va
-`TD-01`…`TD-11` IDlari faqat shu register uchun kuzatuv IDlaridir.
+`TD-01`…`TD-14` IDlari faqat shu register uchun kuzatuv IDlaridir.
 
 ## 3. Owner qarorlari
 
@@ -93,6 +93,29 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 - **Scope:** bu qaror texnologiya tanlovi emas — deferral. Redis/BullMQ deployment, monitoring yoki readiness talabiga kirmaydi.
 - **Consequences:** monitoring va readiness Redis’ga bog‘lanmaydi; Telegram/Mini App Redis’ga bog‘liq funksiyalar o‘z scope va architecture qarorlariga shartli qoladi.
 - **Not:** bu qaror ADR-001 statusini `Accepted` qilmaydi va Database Freeze, migration yoki Prisma #31144 gate’larini ochmaydi.
+- **Owner approval question:** yopilgan — javob yuqoridagi “Owner decision” bandi.
+
+### ODR-A02 — PostgreSQL development muhiti arxitekturasi
+
+- **Category:** Architecture / Development infrastructure.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-18 (yagona yozuv shu karta).
+- **Decision authority:** Project Owner.
+- **Source references:** Project Owner’s explicit direction, 2026-12-18; `docs/infrastructure/DOCKER.md` §1–§2, §5–§6;
+  `docs/infrastructure/ENVIRONMENT_VARIABLES.md` §0–§1, §5–§6; `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §11.2;
+  technical parameters in TD-09 and TD-12…TD-14.
+- **Owner decision:** Development muhitida Docker ichida faqat PostgreSQL ishlaydi; API va Web Ubuntu host tizimida
+  ishga tushiriladi. PostgreSQL faqat `127.0.0.1:5432` orqali ochiladi. Redis, MinIO, Nginx va boshqa qo‘shimcha
+  servislar hozirgi development muhitiga kiritilmaydi. Asosiy database — `xdealer`; shadow database — `xdealer_shadow`.
+  Shadow database faqat init SQL orqali yaratiladi va Prisma migration uchun alohida ruxsat berilmaguncha
+  ishlatilmaydi. `.env` yagona local credential manbasi bo‘lib, Git’ga kiritilmaydi.
+- **Technical parameters:** Image `postgres:18.7-trixie`, named volume `pgdata:/var/lib/postgresql`, port, healthcheck,
+  restart policy va env fayl qoidalari TD-09 va TD-12…TD-14 da yozilgan.
+- **Scope:** faqat local development muhiti. Production deployment, ADR statuslari, Database Freeze va Prisma migration
+  ruxsati bu qaror bilan o‘zgarmaydi.
+- **Consequences:** minimal local muhit faqat PostgreSQL container’dan iborat; API/Web hostda ishlaydi; shadow database
+  mavjud bo‘lsa ham migration ruxsatigacha ishlatilmaydi.
+- **Not:** bu karta ADR-001, ADR-003 yoki ADR-005 statusini `Accepted` qilmaydi; Database Freeze **NO-GO** bo‘lib qoladi;
+  implementation yoki Compose faylini yaratish ruxsatini bermaydi.
 - **Owner approval question:** yopilgan — javob yuqoridagi “Owner decision” bandi.
 
 ### D-01 — Offer uniqueness qoidasi
@@ -1137,7 +1160,7 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - `docs/architecture-review/ARCHITECTURE_DECISIONS.md` glossary: **Proposed** — “recommended by this review, awaiting
   project-owner approval”; **Accepted** — “approved explicitly by the project owner”; va “no decision may be marked
   Accepted by an agent. Only the project owner can do that”.
-- Demak ikki xil authority bor: **mazmun/tavsiya disposition’i** — Technical Lead/Architect (D-04…D-08, TD-01…TD-11);
+- Demak ikki xil authority bor: **mazmun/tavsiya disposition’i** — Technical Lead/Architect (D-04…D-08, TD-01…TD-14);
   **status acceptance** — faqat project owner. §11 texnik disposition’ni yozadi; hech bir status `Accepted` ga
   o‘tkazilmaydi va bu registerda `Accepted` so‘zi holat sifatida ishlatilmaydi.
 - Yuqoridagi “These are not owner approvals” iborasi “D-series Architect tomonidan yopilgan” degani **emas**: u faqat
@@ -1214,16 +1237,24 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - **Dependencies:** Q-06 legal matrix; Q-10 price-history retention; table lifecycle rules.
 - **Required evidence/gate:** table-by-table deletion/FK matrix; counsel review before production purge jobs; schema must preserve a feasible legal deletion/anonymization path.
 
-### TD-01 — `user_permissions` writer ownership
+### TD-01 — role/permission catalog and `role_permissions` writer ownership
 
-- **Status:** Unresolved. **Sources:** `docs/backend/MODULES.md` §§3–4; `docs/database/DATABASE_RULES.md` §§7, 13;
+- **Status:** Unresolved; narrowed 2026-12-19. **Sources:** `docs/backend/MODULES.md` §§3, 24;
+  `docs/database/DATABASE_RULES.md` §§7, 13; `docs/architecture-review/OWNER_DECISION_REGISTER.md` `Q-Identity-06`;
   `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §§6, 16.
 - **Responsible role:** Modular-monolith Architect.
-- **Technical question:** assign the module that owns permission grant writes/public operation.
-- **Current evidence:** CompaniesModule reads `user_permissions`; MODULES does not assign a writer. Do not infer from module names.
-- **Recommendation:** name one writer in the module boundary review; keep reads through authorization service.
-- **Dependencies:** membership lifecycle and authorization resolution policy.
-- **Required evidence/gate:** MODULES ownership entry, audit/revoke responsibility, integration test before grant-write endpoint. Does not alone block whole DB schema freeze.
+- **Technical question:** assign the module that owns writes to the `roles` catalog, the `permissions` catalog and the
+  `role_permissions` matrix.
+- **Resolved part (not TD-01):** `Q-Identity-06` (approved 2026-12-14) assigns `user_roles` and `user_permissions`
+  grant writes to `AdminModule`. `CompanyMembersModule` owns company membership and company roles; `CompaniesModule`
+  is read-only. TD-01 does not reopen these assignments.
+- **Current evidence:** MODULES §24 gives `AdminModule` the platform grant tables; it does not name a writer for the
+  role catalog, permission catalog or `role_permissions` matrix. Do not infer from module names.
+- **Recommendation:** name one writer for the catalogs and `role_permissions` matrix in the module boundary review;
+  keep reads through the authorization service. Do not invent an owner now.
+- **Dependencies:** membership lifecycle and authorization resolution policy; `Q-Identity-06`.
+- **Required evidence/gate:** MODULES ownership entry for catalogs and `role_permissions`, seed/update responsibility,
+  and tests before a catalog-write endpoint. Does not alone block whole DB schema freeze.
 
 ### TD-02 — Search projection and indexes (IR-03)
 
@@ -1365,7 +1396,7 @@ freeze’ini e’lon qilishdan oldin bir nechta jadvalga ta’sir qiladigan umum
 - **ODR-P01…P07:** promotions are MVP (TZ §15). Target, type/price applicability, active-offer relation, quantity basis and region scope drive promotion columns/FKs/constraints. P05 application transitions follow those semantics.
 - **ODR-B01:** minimum-order basis before offer DTO/import/storage meaning is finalized.
 - **ODR-B02:** nullable error uniqueness can remain unspecified only if the system does not claim duplicate suppression; multiplicity behavior is needed before the import error API/UX contract.
-- **TD-01:** writer ownership before `user_permissions` grant-write API; not necessarily before the table shape is reviewed.
+- **TD-01:** writer ownership for the role/permission catalogs and `role_permissions` matrix before a catalog-write API; `user_roles`/`user_permissions` grant writes are already assigned to `AdminModule` by `Q-Identity-06`. Catalog writer naming is not necessarily needed before table shape review.
 - **TD-04:** idempotency receipt schema only if the price-command API promises replay; key contract must precede that API guarantee.
 - **TD-05/TD-07:** future provider receipt schema is not an MVP webhook requirement; extension point note needed to resolve provider-ready claim.
 
@@ -1401,7 +1432,7 @@ freeze’ini e’lon qilishdan oldin bir nechta jadvalga ta’sir qiladigan umum
 5. **Promotions:** follow P01 → P02 → P06 → P07 → P03 → P04 → P05. P03/P04 may be parallel after P01 only if their meaning is not type-dependent.
 6. **Currency and subscription:** decide D-10 currency policy and D-02 paid activation independently; Q-08 Free/trial is related but should receive its own answer.
 7. **Security/legal/operations and remaining policy:** Q-04, Q-05, Q-06, Q-07, Q-09, Q-10, Q-11, Q-12. Q-05/Q-06/Q-10 require legal/security expert input as noted; no need to wait on unrelated decisions.
-8. **Technical disposition outside owner agenda:** Technical Lead/Architect closes D-04…D-08 and TD-01…TD-11 after business dependencies. TD-03/TD-06 implementation gates remain before migration/production, not owner business approvals.
+8. **Technical disposition outside owner agenda:** Technical Lead/Architect closes D-04…D-08 and TD-01…TD-14 after business dependencies. TD-03/TD-06 implementation gates remain before migration/production, not owner business approvals.
 
 Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO/RTO and Q-14 cadence; Q-12 public history and Q-05 dual-role policy. D-09 precedes D-01; P01 precedes target-dependent promotion decisions; D-11/Q-16 must be resolved as a combined visibility/fallback contract.
 
@@ -1412,7 +1443,7 @@ Owner fills only business/product/legal/operational outcomes. No technical dispo
 Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
 O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u §3 da yozilgan va bu logda alohida qator
-olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
+olmaydi. `ODR-A02` development infratuzilmasi qarori ham xuddi shu sabab bilan §3 da yozilgan va bu logda qator olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
 biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi. `Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…
 `Q-Identity-09` va `Q-Identity-03`…`Q-Identity-05` ham xuddi shu pretsedent bo‘yicha §5 da yozilgan va bu logda alohida
 qator olmaydi; log 27 qatorda qoladi.
@@ -1449,8 +1480,8 @@ qator olmaydi; log 27 qatorda qoladi.
 
 ## 11. Technical disposition log
 
-Technical Lead/Architect records disposition and evidence. Rows are not owner approvals. TD-06, TD-08, TD-09, TD-10 and
-TD-11 carry recorded technical dispositions; every other field remains blank.
+Technical Lead/Architect records disposition and evidence. Rows are not owner approvals. TD-06 and TD-08…TD-14 carry
+recorded technical dispositions; every other field remains blank.
 
 **ID allocation rule (owner-approved, 2026-12-12):** new TD IDs are allocated sequentially from the highest existing TD
 ID + 1, only after a search of the complete documentation set for duplicate IDs, collisions, reserved IDs and existing
@@ -1469,7 +1500,7 @@ a technical disposition, not ADR-001 governance acceptance. ADR-001 stays `Propo
 | D-06 | Telegram `initData` security handling | Security Architect / Auth Lead |  |  |  |  |
 | D-07 | Offer lifecycle/freshness representation | Database/Backend Architect |  |  |  |  |
 | D-08 | Per-table deletion mechanics | Database Architect / Privacy reviewer |  |  |  |  |
-| TD-01 | `user_permissions` writer module | Modular-monolith Architect |  |  |  |  |
+| TD-01 | Role/permission catalog and `role_permissions` writer module | Modular-monolith Architect |  |  |  |  |
 | TD-02 | Search projection and indexes | Database/Search Architect |  |  |  |  |
 | TD-03 | Prisma 7 index/migration mapping | Prisma/Database Architect |  |  |  |  |
 | TD-04 | Client command idempotency | API Architect / OffersModule owner |  |  |  |  |
@@ -1477,16 +1508,18 @@ a technical disposition, not ADR-001 governance acceptance. ADR-001 stays `Propo
 | TD-06 | ADR closure and Prisma #31144 evidence gate | ADR authority / Technical Lead | **Issue gate recorded; ADR acceptance not given.** Issue #31144 stays open: production transaction-safety acceptance is deferred until a verified fix is released and tested. No transaction-safety claim is made and no workaround is adopted. `7.10.1` is only the version on which the issue was reproduced, not a decision of this row. The separate development-only version pin is recorded as TD-11 in §11. | Stage A research pack, 2026-12-12: #31144 open, no merge and no release; reproduced on 7.10.1 and `v7`; npm `latest` for `prisma` is an 8.0.0 release candidate. | 2026-12-12 | Does not close ADR-001 and does not change any gate verdict. |
 | TD-07 | Provider-ready extension boundary | Technical Lead / Payments Architect |  |  |  |  |
 | TD-08 | Node.js `24.24.0` version pin | Technical Lead | **Proposed technical selection; not an owner decision.** Pin `24.24.0` in `engines.node`, `.nvmrc` or `.node-version`, Docker base image and CI. No file created or changed. | Stage A research pack, 2026-12-12: Node 24.24.0 'Krypton' LTS security release, 2026-12-09; NestJS 12 CLI needs Node 24.15+ | 2026-12-12 | Does not change ADR-001 or any gate verdict; not a production deployment approval. |
-| TD-09 | PostgreSQL `postgres:18.7-trixie` image pin | Technical Lead | **Proposed technical selection; not an owner decision.** Version-tag pin only, not a digest pin; the same string for Compose and Testcontainers. No image pulled and no Compose/Testcontainers file changed. | Stage A research pack, 2026-12-12: PostgreSQL 18.7 released 2026-11-12 | 2026-12-12 | Not a production deployment approval; a version tag is not an immutable reference. |
+| TD-09 | PostgreSQL `postgres:18.7-trixie` image pin | Technical Lead | **Technical Lead approved, 2026-12-18; not an owner decision.** Version-tag pin `postgres:18.7-trixie`; version-tag only, not a digest pin; the same string for Compose and Testcontainers. No image pulled and no Compose/Testcontainers file changed. | Stage A research pack, 2026-12-12: PostgreSQL 18.7 released 2026-11-12; 2026-12-18: official tag availability checked for linux/amd64, linux/arm64 and other platforms; no pull. | 2026-12-18 | Not a production deployment approval; a version tag is not an immutable reference. ADR-001 and gate verdicts unchanged. |
 | TD-10 | Prisma configuration contract | Prisma/Database Architect | **Proposed technical contract; not an owner decision.** Config at `apps/api/prisma.config.ts`; schema `prisma/schema.prisma`; migrations `prisma/migrations`; `DATABASE_URL` and `SHADOW_DATABASE_URL` in the config datasource; generator output `./generated` resolving to `apps/api/prisma/generated`. Config file not created; `prisma validate` and every other Prisma command not run and not permitted by the gate. | Stage A research pack, 2026-12-12: Prisma config file reference (config at package root, paths relative to the config file) | 2026-12-12 | Not permission to create the config or run Prisma; does not change TD-03 scope; no gate verdict changes. |
 | TD-11 | Prisma 7.10.1 development-only version pin | Prisma/Database Architect | **Development-only pin proposal; not an owner decision.** `prisma`, `@prisma/client` and `@prisma/adapter-pg` at `7.10.1`; recheck the latest stable 7.x at installation time. `pg` comes from the future lockfile (adapter declares `^8.16.3`) and is not fixed here. | Stage A research pack, 2026-12-12: npm `latest` for `prisma` points to an 8.0.0 release candidate, so unpinned `prisma@latest` is not allowed | 2026-12-12 | Not a production transaction-safety acceptance; the #31144 gate stays open under TD-06; not installed. |
+| TD-12 | Local PostgreSQL development topology and container controls | Technical Lead | **Technical Lead approved, 2026-12-18; not an owner decision.** Implements ODR-A02: only `postgres` runs in Docker; API and Web run on the Ubuntu host; port `127.0.0.1:5432:5432`; named volume `pgdata:/var/lib/postgresql` (PostgreSQL 18 mount path); healthcheck `pg_isready -U xdealer -d xdealer`; interval `5s`, timeout `5s`, retries `10`, start period `10s`; restart policy `unless-stopped`; Redis, MinIO, Nginx and other services excluded from current development. No Compose file created and no container started. | 2026-12-18 owner direction plus Technical Lead approval; `DOCKER.md` §1–§2, §5–§6; `ENVIRONMENT_VARIABLES.md` §5–§6 | 2026-12-18 | Documentation only; not a production deployment approval; no gate verdict changes. |
+| TD-13 | Local PostgreSQL credential and environment-file contract | Technical Lead | **Technical Lead approved, 2026-12-18; not an owner decision.** `.env` is the single local credential source and is not committed. `POSTGRES_PASSWORD` must equal the password in `DATABASE_URL`; host API uses `127.0.0.1`. A separate container API environment configuration is reserved for later and is not created now. `.env.example` stays the committed template. | 2026-12-18 Technical Lead approval; `ENVIRONMENT_VARIABLES.md` §0–§1, §5–§6; `.env.example`; `.gitignore` | 2026-12-18 | Documentation only; no secret committed; no container API config created. |
+| TD-14 | Shadow database bootstrap and migration gate | Technical Lead | **Technical Lead approved, 2026-12-18; not an owner decision.** `xdealer_shadow` is created only by init SQL. That SQL creates no schema, extension or migration. `SHADOW_DATABASE_URL` stays inactive/commented and the shadow database is not used until separate Prisma migration permission. | 2026-12-18 Technical Lead approval; `DOCKER.md` §2, §5; `ENVIRONMENT_VARIABLES.md` §1; `IMPLEMENTATION_READINESS_GATE.md` §11.2 | 2026-12-18 | Documentation only; no init SQL created; Database Freeze remains NO-GO. |
 
 ### 11.1 Pending technical entries
 
-No entry is pending as of 2026-12-12. The four Stage A proposals moved into the §11 table under the §11 ID allocation
-rule: TD-08 Node.js pin, TD-09 PostgreSQL image pin, TD-10 Prisma configuration contract, TD-11 Prisma development pin.
-They stay Technical Lead / Prisma-Database Architect proposals, not owner approvals, not ADR acceptance and not an
-implementation permission.
+No entry is pending as of 2026-12-18. TD-12…TD-14 are the recorded 2026-12-18 development-environment dispositions.
+TD-08…TD-11 remain Stage A recorded proposals, not owner approvals, not ADR acceptance and not implementation
+permission.
 
 ## 12. Evidence gaps and final status
 
@@ -1494,12 +1527,12 @@ implementation permission.
 - **D-11/Q-16:** no final outcome until owner completes relevant scenario rows. Hidden out-of-stock offer’s effect on fallback is expressly unresolved.
 - **Promotions:** TZ §5.6 and FR-066…069 do not settle target, type-to-price mapping, `new_product`, quantity basis/unit, region cardinality or change transitions. No `min_quantity` precision is assigned.
 - **`import_job_errors`:** column NULL meaning/multiplicity and duplicate-error key need the owner’s user-visible error decision before technical index choice.
-- **`user_permissions`:** MODULES documents read ownership, not writer ownership.
+- **`user_permissions`:** writer ownership is resolved by `Q-Identity-06` (`AdminModule`, approved 2026-12-14). TD-01 applies only to the role/permission catalog and `role_permissions` writer.
 - **Payment readiness:** TZ §11.2 requires schema/backend readiness for later automation while MVP confirms payments manually. The documentation inconsistency is internal to `PAYMENT_PROVIDERS.md` (§4 schema-does-not-change vs §5 unresolved receipt/event identity), not a TZ-versus-document conflict. TD-05/TD-07 must define minimum extension points; no receipt processing or provider readiness is claimed.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
-The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) in §3, `ODR-E01`…`ODR-E08`,
+The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) and `ODR-A02` in §3, `ODR-E01`…`ODR-E08`,
 `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` and `Q-Identity-06`…`Q-Identity-09` in §5 (`Q-Identity-05` is
 conditional on Dealer scope only); they are technology,
-operations, security or API-contract policies, so they get no §10 log row. The technical log carries five recorded dispositions (TD-06, TD-08…TD-11) and no pending
-entry without an ID. Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
+operations, security or API-contract policies, so they get no §10 log row. The technical log carries eight recorded dispositions (TD-06, TD-08…TD-14) and no pending
+entry without an ID. Other Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**

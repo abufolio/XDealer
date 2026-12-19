@@ -1,0 +1,149 @@
+import { randomUUID } from 'node:crypto';
+
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+
+import { CompanyType } from '../generated/prisma/enums.js';
+import { Prisma } from '../generated/prisma/client.js';
+import type { Company } from '../generated/prisma/client.js';
+import { CompaniesRepository } from './companies.repository.js';
+import {
+  DEFAULT_COMPANY_LIMIT,
+  DEFAULT_COMPANY_PAGE,
+  MAX_COMPANY_LIMIT,
+} from './dto/list-companies-query.dto.js';
+import type { ListCompaniesQueryDto } from './dto/list-companies-query.dto.js';
+import type { CreateCompanyDto } from './dto/create-company.dto.js';
+import type { UpdateCompanyDto } from './dto/update-company.dto.js';
+import type { CompanyListEnvelope } from './companies.types.js';
+
+/**
+ * New companies start in `pending` verification status (DATA_FLOW.md §1,
+ * USER_FLOWS.md §2, TC-02). The database still has no DEFAULT for
+ * `companies.status`; Database Freeze remains NO-GO.
+ */
+const INITIAL_COMPANY_STATUS = 'pending' as const;
+
+function mapPersistenceError(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002' || error.code === 'P2003') {
+      throw new ConflictException();
+    }
+    if (error.code === 'P2025') {
+      throw new NotFoundException();
+    }
+  }
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    throw new ServiceUnavailableException();
+  }
+  throw error;
+}
+
+async function persist<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    mapPersistenceError(error);
+  }
+}
+
+@Injectable()
+export class CompaniesService {
+  constructor(@Inject(CompaniesRepository) private readonly repository: CompaniesRepository) {}
+
+  async createCompany(userId: string, input: CreateCompanyDto): Promise<Company> {
+    this.requireDealerStir(input.type, input.stir);
+
+    const data: Prisma.CompanyUncheckedCreateInput = {
+      id: randomUUID(),
+      type: input.type,
+      name: input.name,
+      stir: input.stir ?? null,
+      legalAddress: input.legalAddress ?? null,
+      regionId: input.regionId ?? null,
+      districtId: input.districtId ?? null,
+      logoUrl: input.logoUrl ?? null,
+      description: input.description ?? null,
+      status: INITIAL_COMPANY_STATUS,
+      primaryUserId: userId,
+    };
+
+    // CompanyMember rows are owned by CompanyMembersModule. No membership is
+    // written here; ownership comes from primary_user_id.
+    return persist(() => this.repository.create(data));
+  }
+
+  async getCompany(userId: string, id: string): Promise<Company> {
+    const company = await persist(() => this.repository.findByIdForUser(userId, id));
+    if (company === null) {
+      throw new NotFoundException();
+    }
+    return company;
+  }
+
+  async listCompanies(
+    userId: string,
+    query: ListCompaniesQueryDto,
+  ): Promise<CompanyListEnvelope> {
+    const page = query.page ?? DEFAULT_COMPANY_PAGE;
+    const limit = query.limit ?? DEFAULT_COMPANY_LIMIT;
+    const safeLimit = Math.min(limit, MAX_COMPANY_LIMIT);
+    const { items, total } = await persist(() =>
+      this.repository.findPageForUser(userId, {
+        skip: (page - 1) * safeLimit,
+        take: safeLimit,
+      }),
+    );
+    return {
+      data: items,
+      meta: {
+        page,
+        limit: safeLimit,
+        total,
+        totalPages: total === 0 ? 0 : Math.ceil(total / safeLimit),
+      },
+    };
+  }
+
+  async updateCompany(
+    userId: string,
+    id: string,
+    input: UpdateCompanyDto,
+  ): Promise<Company> {
+    const existing = await persist(() => this.repository.findByIdForUser(userId, id));
+    if (existing === null) {
+      throw new NotFoundException();
+    }
+
+    if (input.stir !== undefined) {
+      this.requireDealerStir(existing.type, input.stir);
+    }
+
+    const data: Prisma.CompanyUncheckedUpdateInput = {};
+    if (input.name !== undefined) data.name = input.name;
+    if (input.stir !== undefined) data.stir = input.stir;
+    if (input.legalAddress !== undefined) data.legalAddress = input.legalAddress;
+    if (input.regionId !== undefined) data.regionId = input.regionId;
+    if (input.districtId !== undefined) data.districtId = input.districtId;
+    if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl;
+    if (input.description !== undefined) data.description = input.description;
+
+    if (Object.keys(data).length === 0) {
+      return existing;
+    }
+
+    return persist(() => this.repository.updateForUser(userId, id, data));
+  }
+
+  private requireDealerStir(type: CompanyType, stir: string | undefined): void {
+    if (type === CompanyType.dealer && (stir === undefined || stir.trim() === '')) {
+      throw new UnprocessableEntityException();
+    }
+  }
+}

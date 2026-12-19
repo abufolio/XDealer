@@ -1,0 +1,80 @@
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+
+import type { CompanyMember, Prisma, Role } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+export interface CompanyMemberPageParams {
+  readonly skip: number;
+  readonly take: number;
+}
+
+export interface CompanyMemberPage {
+  readonly items: CompanyMember[];
+  readonly total: number;
+}
+
+/**
+ * Persistence for `company_members`.
+ *
+ * CompanyMembersModule is the sole writer of this table. Reads are scoped by
+ * `company_id`; pagination is deterministic. Membership removal is performed
+ * inside a single Prisma transaction so a failure rolls back the status change.
+ */
+@Injectable()
+export class CompanyMembersRepository {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  create(data: Prisma.CompanyMemberUncheckedCreateInput): Promise<CompanyMember> {
+    return this.prisma.companyMember.create({ data });
+  }
+
+  findMembership(companyId: string, userId: string): Promise<CompanyMember | null> {
+    return this.prisma.companyMember.findFirst({
+      where: { companyId, userId },
+    });
+  }
+
+  async findPageForCompany(
+    companyId: string,
+    params: CompanyMemberPageParams,
+  ): Promise<CompanyMemberPage> {
+    const where: Prisma.CompanyMemberWhereInput = { companyId };
+    const [items, total] = await Promise.all([
+      this.prisma.companyMember.findMany({
+        where,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        skip: params.skip,
+        take: params.take,
+      }),
+      this.prisma.companyMember.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  findRoleById(id: string): Promise<Role | null> {
+    return this.prisma.role.findFirst({ where: { id } });
+  }
+
+  async revokeMembership(companyId: string, userId: string): Promise<CompanyMember> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.companyMember.updateMany({
+        where: { companyId, userId, status: 'active' },
+        data: { status: 'removed' },
+      });
+
+      if (updated.count !== 1) {
+        throw new NotFoundException();
+      }
+
+      const member = await tx.companyMember.findFirst({
+        where: { companyId, userId },
+      });
+
+      if (member === null) {
+        throw new NotFoundException();
+      }
+
+      return member;
+    });
+  }
+}

@@ -73,18 +73,31 @@ Seed roles: `store, dealer_owner, dealer_manager, dealer_operator, moderator, ad
 row — it is the absence of authentication.
 
 ### `user_roles` and `user_permissions`
-- `user_roles(user_id, role_id, granted_by, created_at)` unique `(user_id, role_id)` — **platform** roles only.
+- `user_roles(id, user_id, role_id, granted_by, revoked_at NULL, revoked_by NULL, created_at)` — **platform** roles
+  only. Active-row partial unique `(user_id, role_id) WHERE revoked_at IS NULL`; revoke-pair CHECK
+  `(revoked_at IS NULL) = (revoked_by IS NULL)`. Rows are not hard-deleted; revocation sets `revoked_at`/`revoked_by`
+  and writes an audit row in the same transaction. A re-grant revokes the old row and inserts a new row in one
+  transaction. Specified, not implemented, in [RULES §13.1](DATABASE_RULES.md).
 - Company roles are stored on `company_members.role_id` `[ARCHITECTURE_DECISION]`; the TZ table name is preserved but
   its responsibility is split, see [RULES §7](DATABASE_RULES.md).
-- `user_permissions(user_id, permission_id, company_id NULL, granted_by, reason, expires_at, created_at)` — per-user
-  exception, required by `[FROM_TZ §3.1]`. Exact partial-index keys and predicates are specified, not implemented, in
-  [DATABASE_RULES §13.1](DATABASE_RULES.md).
+- `user_permissions(id, user_id, permission_id, company_id NULL, granted_by, reason, expires_at, revoked_at NULL,
+  revoked_by NULL, created_at)` — per-user exception, required by `[FROM_TZ §3.1]`. Expiry is mandatory; expired
+  grants give no access. Rows are revoked with `revoked_at`/`revoked_by` (not hard-deleted) and are audited in the
+  same transaction; self-grant is forbidden by CHECK `user_id <> granted_by`. Two active-row partial unique indexes:
+  `(user_id, permission_id) WHERE company_id IS NULL AND revoked_at IS NULL` and
+  `(user_id, permission_id, company_id) WHERE company_id IS NOT NULL AND revoked_at IS NULL`. A revoked or expired
+  row frees the key, so a re-grant inserts a new active row; a company-scoped grant locks the active
+  `company_members` row and re-checks membership before granting. Writer: `AdminModule` (Q-Identity-06). Exact
+  partial-index keys and predicates are specified, not implemented, in [RULES §13.1](DATABASE_RULES.md).
   Resolution: user grant → role permissions → deny.
 
 ### `otp_codes`, `refresh_tokens`, `user_sessions`
 - `otp_codes(id, phone, code_hash, purpose, attempts, expires_at, consumed_at, created_at)`
-- `refresh_tokens(id, user_id, session_id, token_hash UNIQUE, expires_at, revoked_at, replaced_by, created_at)` —
-  unique constraint specified, not implemented.
+- `refresh_tokens(id, user_id, session_id, token_hash varchar(64) UNIQUE, expires_at, revoked_at, replaced_by uuid
+  NULL UNIQUE, created_at)` — composite FK `(session_id, user_id) → user_sessions(id, user_id)` keeps session
+  ownership. Family = `UserSession`. Retention cleanup is chain-atomic and bounded; active tokens are never deleted;
+  `replaced_by` `SetNull` can lock and update a predecessor, so cleanup deletes a whole rotation chain only when
+  every row is past the retention window. Unique constraints and cleanup behavior are specified, not implemented.
 - `user_sessions(id, user_id, auth_method enum[otp,password,telegram], user_agent, ip_hash, created_at,
   last_seen_at, expires_at, revoked_at)`
 

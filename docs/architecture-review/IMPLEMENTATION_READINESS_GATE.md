@@ -27,6 +27,20 @@ checkout/payment scope'dan tashqarida qoladi.
 Prisma issue #31144 va exact patch tanlovi mustaqil production safety gate'dir. Ushbu reconciliation regression
 test o'tkazgani yoki Prisma transaction safety tasdiqlanganini anglatmaydi.
 
+**2026-12-19 scope update:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan **14 model + 1 enum**
+ga kengaytirishni tasdiqladi (`UserRole`, `RolePermission`, `UserPermission`, `AuditLog`, `AuditActorType`). Bu
+faqat schema scope qarori. Database Freeze, initial migrations va boshqa gate statuslari o'zgarmadi.
+
+**2026-12-19 R2 correction:** Task 02.44-R2 updates the proposal only for the `UserRole` revocation lifecycle,
+membership-removal transaction handoff, grant/re-grant concurrency, and refresh-token cleanup batching. Scope, gate
+verdicts and ownership decisions are unchanged.
+
+**2026-12-19 R3 correction:** Task 02.44-R3 corrects the R2 audit conditions: company-scoped grant locks and
+re-checks the active membership row `FOR SHARE`; `23505` retry is limited to named active partial unique indexes;
+refresh-token cleanup is chain-atomic and the `ON DELETE SET NULL` no-block claim is withdrawn; stale
+documentation is synced. Scope, gate verdicts and ownership decisions are unchanged. No ACL or protocol is
+implemented or tested.
+
 ---
 
 ## 1. Executive Summary
@@ -190,6 +204,13 @@ Quyidagi jadval avvalgi audit paytidagi hujjat holatini saqlaydi; u joriy toolin
 - **Hujjat:** `database/DATABASE_REVIEW.md` §3; `database/DATA_DICTIONARY.md` `dealer_offers`, `roles`
 - **Hozirgi holat:** "company type ∈ dealer/distributor" va "role scope = company/platform" uchun SQL CHECK imkonsizligi tan olingan, "service check" deyilgan, lekin qaysi modul/guard buni majburlashi va testi yo'q.
 - **Talab:** har bir cross-table invariant uchun egasi (service yoki trigger) + test case.
+- **2026-12-19 izohi:** `IDENTITY_SCHEMA_DELTA_PROPOSAL.md` (02.44-R1/R2/R3) guard egalarini nomlaydi:
+  `CompanyMembersModule` kompaniya rollari uchun, `AdminModule` platform rollari uchun. R2 membership removal uchun
+  `AdminModule.revokeCompanyScopedGrants` transaction handoff'ini va grant/re-grant retry qoidasini belgiladi. R3
+  company-scoped grant oldidan membership `FOR SHARE` lock/recheck, named-index `23505` retry va chain-atomic
+  refresh-token cleanup qoidasini qo‘shdi; `ON DELETE SET NULL` no-block da’vosi qaytarib olindi. Guardlar va
+  protokollar hali implementatsiya qilinmagan va test qilinmagan; chain-wide cleanup locking implementation blocker;
+  IR-13 ochiq qoladi.
 - **Bloklaydigan bosqich:** Backend Foundation (guard) / Offers.
 
 ---
@@ -205,8 +226,9 @@ Quyidagi jadval avvalgi audit paytidagi hujjat holatini saqlaydi; u joriy toolin
 | `companies` | CompaniesModule | — |
 | **`company_members`** | **CompaniesModule §3 + CompanyMembersModule §4** | **Ikki egasi** |
 | **`company_branches`** | **CompaniesModule §3 + BranchesModule §5** | **Ikki egasi** |
-| `user_roles` | CompaniesModule (read) | Yozuvchi modul yo'q (Auth/Admin?) |
-| **`user_permissions`** | CompaniesModule (read) | **Yozuvchi egasi yo'q** |
+| `user_roles` | CompaniesModule (read); `AdminModule` (write, Q-Identity-06) | Yozuvchi `AdminModule`, Q-Identity-06 (2026-12-14) bilan belgilangan |
+| `user_permissions` | CompaniesModule (read); `AdminModule` (write, Q-Identity-06) | Yozuvchi `AdminModule`, Q-Identity-06 (2026-12-14) bilan belgilangan |
+| `roles`, `permissions`, `role_permissions` | rol/permission katalogi va matritsa; yozuvchi hali belgilanmagan | **TD-01 ochiq** — yozuvchi ixtiro qilinmaydi |
 | `stores` | StoresModule | — |
 | `dealers`, `dealer_service_regions` | DealersModule | — |
 | `products`, barcodes, images, translations, match requests | ProductsModule | `product_search_terms`, `search_synonyms` ro'yxatda yo'q (matnda "owns search service") |
@@ -228,7 +250,7 @@ Quyidagi jadval avvalgi audit paytidagi hujjat holatini saqlaydi; u joriy toolin
 #### IR-04 — Modul egaligi ziddiyati va egasiz jadvallar
 - **Severity:** CRITICAL
 - **Hujjat:** `backend/MODULES.md` §3, §4, §5, §8, §12, §17; `architecture/SYSTEM_ARCHITECTURE.md` §6
-- **Hozirgi holat:** `company_members` va `company_branches` ikki modulda "Entities" sifatida sanalgan; CompaniesModule `addMember`/`addBranch` operatsiyalarini e'lon qiladi; `export_jobs` hech bir modulda yo'q; `user_permissions` yozuvchi yo'q; `product_search_terms`/`search_synonyms` Products entities ro'yxatida yo'q.
+- **Hozirgi holat:** `company_members` va `company_branches` ikki modulda "Entities" sifatida sanalgan; CompaniesModule `addMember`/`addBranch` operatsiyalarini e'lon qiladi; `export_jobs` hech bir modulda yo'q; `product_search_terms`/`search_synonyms` Products entities ro'yxatida yo'q. `user_roles` va `user_permissions` yozuvchisi 2026-12-19 da `AdminModule` sifatida hujjatlashtirildi (Q-Identity-06); `roles`/`permissions` katalogi va `role_permissions` yozuvchisi TD-01 bo'yicha ochiq qoladi. 02.44-R2 membership removal va company-scoped grant revocation uchun `CompanyMembersModule` → `AdminModule` public revoke transaction handoff'ini belgilaydi; `CompanyMembersModule` `user_permissions` jadvaliga bevosita yozmaydi. IR-04 ning qolgan egalik bandlari ochiq.
 - **Nega muhim:** modular monolitda "module owns its table" — asosiy qoida (ADR-002, NFR-015). Egalik aniq bo'lmasa repository chegarasi buziladi va keyin ajratish qimmat.
 - **Talab:** bitta qaror: `company_members` → CompanyMembersModule, `company_branches` → BranchesModule, CompaniesModule faqat o'qiydi; `export_jobs` → ImportsModule (yoki yangi Exports); search jadvallari → ProductsModule entities ro'yxatiga.
 - **Bloklaydigan bosqich:** Backend Foundation (module skeleton).
@@ -366,8 +388,8 @@ Umumiy baho: **kontraktlar to'liq va izchil, birinchi implementatsiya qilinadiga
 
 | Savol | Javob | Dalil |
 |---|---|---|
-| Development environment uchun ma'lumot yetarlimi? | **Ha** — Compose, `.env.example`, health check, seed | `DOCKER.md` §2/§5, `ENVIRONMENT_VARIABLES.md` §6 |
-| PostgreSQL configuration | **Documented**: PostgreSQL 18; shadow DB documented as a separate target | `DOCKER.md` §2, `ENVIRONMENT_VARIABLES.md` §2 |
+| Development environment uchun ma'lumot yetarlimi? | **Ha** — approved minimal layout `ODR-A02`: only `postgres` in Docker, API/Web on host; Compose file not created | `DOCKER.md` §1–§2, §5–§6; `ENVIRONMENT_VARIABLES.md` §5–§6 |
+| PostgreSQL configuration | **Documented**: PostgreSQL 18; `postgres:18.7-trixie` (TD-09); loopback port, named volume, healthcheck, restart (TD-12); shadow DB via init SQL, not used until migration permission (TD-14) | `DOCKER.md` §2, `ENVIRONMENT_VARIABLES.md` §1/§5 |
 | Redis/BullMQ configuration | **Deferred**; not an initial dependency. Add only after workload decision | `ADR-001`, `DOCKER.md`, `ENVIRONMENT_VARIABLES.md` |
 | Env var ro'yxati | **Ha**, 60+ kalit, 3 muhit qoidasi | `ENVIRONMENT_VARIABLES.md` §1–§3 |
 | Docker Compose local dev | **Ha** | `DOCKER.md` §2 |
@@ -375,6 +397,11 @@ Umumiy baho: **kontraktlar to'liq va izchil, birinchi implementatsiya qilinadiga
 | Logging/error monitoring | **Ha** — pino JSON, Sentry, redaction | `MONITORING.md` §3/§4 |
 | Backup/recovery | **Ha**, lekin RPO/RTO `[ASSUMPTION]` (Q-09) | `BACKUP_AND_RECOVERY.md` §1 |
 | CI quality gate'lar | **Ha** — 10 blocking gate | `CI_CD.md` §2, `QUALITY_GATES.md` §1 |
+
+**Development-environment decision (2026-12-18):** `ODR-A02` records only PostgreSQL in Docker and API/Web on the
+Ubuntu host. TD-09 records the image tag; TD-12…TD-14 record container controls, credential/env rules and the shadow
+DB bootstrap gate. No `docker-compose.yml`, init SQL, Docker container or `.env` was created. Stage 2 implementation
+remains outstanding. These decisions do not change any verdict or Database Freeze status.
 
 **Infra to'siqlari (kichik):**
 
@@ -410,8 +437,9 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 ### 2. PostgreSQL development environment
 - **Dependencies:** 0
 - **Prerequisites:** yo'q
-- **Deliverables:** `docker-compose.yml`, PostgreSQL 18, required extension migration strategy, `.env.example`, separate shadow DB configuration
-- **Acceptance:** PostgreSQL healthy and shadow database distinct; extension creation reproducible from migration history
+- **Deliverables:** `docker-compose.yml` with only the `postgres` service; PostgreSQL 18 (`postgres:18.7-trixie`, TD-09); `.env.example` with container-only keys; init SQL that creates `xdealer_shadow`; the local env contract from TD-12…TD-14. Extension migration strategy remains with the later migration stage.
+- **Acceptance:** Compose config is valid; only `127.0.0.1:5432` is published; healthcheck uses `pg_isready -U xdealer -d xdealer` with approved timing; restart policy is `unless-stopped`; `pgdata:/var/lib/postgresql` persists data; `xdealer_shadow` exists and is distinct; the shadow database is not used until Prisma migration permission; extension creation remains reproducible from migration history at the migration stage.
+- **Status (2026-12-18):** documentation only. No `docker-compose.yml`, init SQL, Docker container or `.env` was created.
 - **Blockers:** yo'q
 
 ### 3. Prisma configuration
@@ -504,7 +532,7 @@ Har bir bosqich faqat oldingisi bergan narsaga tayanadi.
 |---|---|---|---|
 | **Architecture Freeze** | **NO-GO** | ADR-001…005 Proposed (ADR-001 partially owner-approved); IR-04; IR-05; D-09…D-11 | ADR remaining decisions, 11 D qarorlari, egalik va dependency masalalari |
 | **Database Freeze** | **NO-GO** | IR-02, IR-03, IR-08, IR-09, IR-12, IR-13 | 6 ta tuzatish + D-09/D-10/D-11 tasdig'i |
-| **Prisma Schema Implementation** | **CONDITIONAL GO** | IR-01 implementation/runtime verification; existing DB blockers | Faqat identity/tenancy modeli bilan boshlash; documented schema/SQL policy'ni implementatsiya va runtime'da tekshirish |
+| **Prisma Schema Implementation** | **CONDITIONAL GO** | IR-01 implementation/runtime verification; existing DB blockers | Identity/tenancy scope: **14 model + 1 enum** (`UserRole`, `RolePermission`, `UserPermission`, `AuditLog`, `AuditActorType`), 2026-12-19 owner scope approval bilan. Faqat identity/tenancy modeli bilan boshlash; documented schema/SQL policy'ni implementatsiya va runtime'da tekshirish; Database Freeze NO-GO qoladi |
 | **Initial Database Migrations** | **NO-GO** | IR-03, IR-08, IR-09, D-10 | Database Freeze bajarilishi |
 | **Backend Foundation** | **CONDITIONAL GO** | IR-04, IR-05 | Bootstrap/config/health/error envelope darhol; module skeleti egalik qaroridan keyin |
 
@@ -552,7 +580,14 @@ Q-05, Q-07, Q-10…Q-14, Q-16 — implementatsiya davomida yopilishi mumkin.
 **Yo'q.** 6 ta hujjat teshigi (IR-03, IR-08, IR-09, IR-12, IR-13, IR-02) va D-09/D-10/D-11 tasdig'i kerak. Vaqtinchalik default e'lon qilish vakolati UNDEFINED; hozirda tasdiqlangan default yo'q.
 
 **3. Prisma schema yozishni boshlash mumkinmi?**
-**Shartli — ha, faqat identity/tenancy qismi.** `users`, `user_sessions`, `refresh_tokens`, `roles`, `permissions`, `companies`, `company_members`, `company_branches`, `stores`, `dealers` modellari hujjatga mos va barqaror. Catalog/offer/billing modellari IR-03/08/09/12 yopilmaguncha yozilmasin; unsupported constraint/index/extension SQL migration strategy amal qilishi kerak. Partial indexlarning Prisma 7 Preview predicate support'i selected patch'da tekshiriladi.
+**Shartli — ha, faqat identity/tenancy qismi.** Project Owner 2026-12-19 da scope'ni **14 model + 1 enum** ga
+tasdiqladi: `users`, `user_sessions`, `refresh_tokens`, `roles`, `permissions`, `companies`, `company_members`,
+`company_branches`, `stores`, `dealers` hamda `user_roles`, `role_permissions`, `user_permissions`, `audit_logs` va
+`AuditActorType`. Shartlar: 02.44-R3 proposal hujjati bo'yicha schema delta qo'llanadi; Database Freeze va Initial
+Migrations **NO-GO** bo'lib qoladi; token hash algorithm/encoding (M1), TD-01 katalog yozuvchisi, Q-Identity-05
+distributor scope'i, audit role design (INSERT-only write role + SELECT-only read role) va Prisma 7 Preview predicate
+support'i ochiq. Catalog/offer/billing modellari IR-03/08/09/12 yopilmaguncha yozilmasin; unsupported
+constraint/index/extension SQL migration strategy amal qilishi kerak.
 
 **4. Initial migrations yaratish mumkinmi?**
 **Yo'q.** IR-03/08/09 tuzatilmaguncha birinchi migratsiya keyinchalik qayta yoziladi.
@@ -636,8 +671,13 @@ module ownership or API definitions. `D-03` remains Proposed.
 - **IR-13:** proposed READ COMMITTED lock/transaction protocols are in `DATABASE_RULES.md` §13; no protocol has been
   implemented or concurrency-tested. CompanyMembersModule and BranchesModule own their tables; DealersModule owns
   dealer service-region assignments while GeographyModule owns geographic reference tables; PricingModule owns
-  `offer_price_history`; OffersModule owns `dealer_offers` and its projection. The writer for `user_permissions` remains
-  unassigned. Provider event receipts and application idempotency receipts are not modeled or implemented.
+  `offer_price_history`; OffersModule owns `dealer_offers` and its projection. `user_roles` and `user_permissions`
+  writers are assigned to `AdminModule` by Q-Identity-06 (2026-12-14; documented 2026-12-19); the role/permission
+  catalog and `role_permissions` writer remains TD-01 open. 02.44-R1/R2/R3 names guard owners for `Role.scope`
+  (`CompanyMembersModule`, `AdminModule`) and documents membership locking on company-scoped grants, the
+  membership-removal transaction handoff, named-index `23505` retry and chain-atomic refresh-token cleanup. None is
+  implemented or tested; chain-wide cleanup locking is an implementation blocker until verified. IR-13 stays open. Provider
+  event receipts and application idempotency receipts are not modeled or implemented.
 - **Promotions:** Model A (offer-level) is a recommended MVP proposal and Model B (product-level) remains an
   alternative. Target, minimum quantity unit/eligibility, region cardinality, `new_product` semantics, and invalidation
   on offer changes require owner decisions. No business scope was changed.

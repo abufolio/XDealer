@@ -11,7 +11,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/.next/**',
       '**/coverage/**',
-      'apps/api/prisma/generated/**',
+      'apps/api/src/generated/prisma/**',
     ],
   },
   ...tseslint.configs.recommended,

@@ -3,7 +3,8 @@
  *
  * The test starts the real application wiring (`configureApplication`) on an
  * ephemeral port and talks to it with `fetch`. No database, no external
- * service. Readiness must stay 503 because no database client exists yet.
+ * service. The Prisma readiness query is mocked: it rejects by default so the
+ * readiness route stays 503 without opening a connection.
  *
  * Note: vitest compiles with esbuild, which does not emit decorator metadata.
  * A route therefore cannot receive `design:paramtypes`, so the validation test
@@ -32,12 +33,14 @@ import { Type } from 'class-transformer';
 import { IsArray, IsInt, IsOptional, IsString, Min, ValidateNested } from 'class-validator';
 import type { INestApplication } from '@nestjs/common';
 import type { DestinationStream } from 'pino';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 
 import { configureApplication } from './app.factory.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import { loadConfig, validateConfig } from './config/env.js';
 import { createAppLogger } from './logging/logger.js';
+import { PrismaService } from './prisma/prisma.service.js';
 
 const ENV: Record<string, string> = {
   NODE_ENV: 'development',
@@ -235,12 +238,20 @@ function lastLogFor(requestId: string): Record<string, unknown> | undefined {
   return undefined;
 }
 
+type QueryRaw = (...args: unknown[]) => Promise<unknown>;
+
 let real: RunningApp;
 let probe: RunningApp;
+let queryRaw: MockInstance<QueryRaw>;
 
 beforeAll(async () => {
   const config = loadConfig(ENV);
   const probeConfig = validateConfig({ ...ENV, PORT: '4001' });
+  queryRaw = vi.spyOn(
+    PrismaService.prototype as unknown as { $queryRaw: QueryRaw },
+    '$queryRaw',
+  );
+  queryRaw.mockRejectedValue(new Error('database unavailable'));
   real = await startApp((await import('./app.module.js')).AppModule, config);
   probe = await startApp(ProbeModule, probeConfig);
 });
@@ -248,6 +259,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await real.app.close();
   await probe.app.close();
+  queryRaw.mockRestore();
 });
 
 describe('request id', () => {
@@ -499,16 +511,28 @@ describe('error contract: 403, 429 and 503', () => {
 });
 
 describe('health endpoints', () => {
-  it('keeps readiness at 503 with its fixed body', async () => {
+  it('keeps readiness at 503 when the database is unavailable', async () => {
     const response = await fetch(`${real.base}/health/ready`);
     const body = (await response.json()) as Record<string, unknown>;
 
     expect(response.status).toBe(503);
     expect(body).toEqual({
       status: 'not_ready',
-      dependencies: { database: 'not_configured', storage: 'not_configured' },
+      dependencies: { database: 'unavailable', storage: 'not_configured' },
     });
     expect(response.headers.get('x-request-id')).toMatch(/^req_/);
+  });
+
+  it('returns ready when the database answers the ping', async () => {
+    queryRaw.mockResolvedValueOnce([{ ok: 1 }]);
+    const response = await fetch(`${real.base}/health/ready`);
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(body).toEqual({
+      status: 'ready',
+      dependencies: { database: 'ok', storage: 'not_configured' },
+    });
   });
 
   it('writes exactly one warn line for a readiness request', async () => {
@@ -842,5 +866,82 @@ describe('error contract: 400, 404, 409, 422 and 503 (ODR-E01…ODR-E07)', () =>
     expect(body.error.details).toEqual(
       expect.arrayContaining([{ field: 'branches', issue: 'isArray' }]),
     );
+  });
+});
+
+describe('companies auth boundary', () => {
+  const companyId = '00000000-0000-4000-8000-000000000001';
+
+  it('rejects listing companies without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies`);
+    const body = (await response.json()) as { error: { code: string; message: string } };
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+    expect(body.error.message).toBe('Authentication is required.');
+  });
+
+  it('rejects reading a company without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies/${companyId}`);
+    const body = (await response.json()) as { error: { code: string } };
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+  });
+
+  it('rejects creating a company without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type: 'store', name: 'Test company' }),
+    });
+    const body = (await response.json()) as { error: { code: string } };
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+  });
+
+  it('rejects updating a company without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies/${companyId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Updated' }),
+    });
+    const body = (await response.json()) as { error: { code: string } };
+
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+  });
+});
+
+describe('company members auth boundary', () => {
+  const companyId = '00000000-0000-4000-8000-000000000001';
+  const userId = '00000000-0000-4000-8000-000000000002';
+
+  it('rejects listing members without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies/${companyId}/members`);
+    const body = (await response.json()) as { error: { code: string } };
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+  });
+
+  it('rejects adding a member without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies/${companyId}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, roleId: '00000000-0000-4000-8000-000000000003' }),
+    });
+    const body = (await response.json()) as { error: { code: string } };
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
+  });
+
+  it('rejects revoking a member without auth context', async () => {
+    const response = await fetch(`${real.base}/api/v1/companies/${companyId}/members/${userId}`, {
+      method: 'DELETE',
+    });
+    const body = (await response.json()) as { error: { code: string } };
+    expect(response.status).toBe(401);
+    expect(body.error.code).toBe('AUTH_INVALID_TOKEN');
   });
 });

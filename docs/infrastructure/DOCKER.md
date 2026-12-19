@@ -1,70 +1,52 @@
 # Docker
 
-Containerization is required `[FROM_TZ §8.3]`. This describes the proposed Compose layout `[PROPOSED]`. The target
+Containerization is required `[FROM_TZ §8.3]`. The approved development layout (`ODR-A02`, 2026-12-18) runs only
+`postgres` in Docker; API and Web run on the Ubuntu host. A later production layout stays `[PROPOSED]`. The target
 workspace is pnpm Workspace with `apps/api` and `apps/web`; Redis/BullMQ is deferred until justified by workload.
 Large Excel background processing remains required, and its durable job mechanism must be selected before
 implementation.
 
 ## 1. Services
 
-| Service | Image | Port | Purpose |
+The current development environment has one service. Redis, MinIO, Nginx and Mailhog are not part of it (`ODR-A02`).
+
+| Service | Image | Host port | Purpose |
 |---|---|---|---|
-| `api` | Node.js 24 image (exact patch pinned at bootstrap) | 4000 | NestJS 12 API |
-| `web` | Node.js 24 image (exact patch pinned at bootstrap) | 3000 | Next.js app: store, dealer and admin |
-| `postgres` | postgres:18 | 5432 | Database; shadow database is separate from the migration target |
-| `minio` | minio/minio | 9000/9001 | Local S3 |
-| `nginx` | nginx:alpine | 80/443 | Reverse proxy |
-| `mailhog` | mailhog/mailhog | 8025 | Local email `[PROPOSED]` |
+| `postgres` | `postgres:18.7-trixie` (TD-09) | `127.0.0.1:5432` | Database; shadow database is separate from the migration target |
+
+Containerized API/Web, MinIO, Nginx and Mailhog remain later deployment options, not current development services.
 
 ## 2. Local `docker-compose.yml` (outline)
 
 ```yaml
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18.7-trixie
+    restart: unless-stopped
     environment:
       POSTGRES_DB: xdealer
       POSTGRES_USER: xdealer
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U xdealer"]
+      test: ["CMD-SHELL", "pg_isready -U xdealer -d xdealer"]
       interval: 5s
+      timeout: 5s
       retries: 10
-
-  minio:
-    image: minio/minio
-    command: ["server", "/data", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY}
-    ports: ["9000:9000", "9001:9001"]
-
-  api:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile # target path; this document does not create the Dockerfile
-    env_file: [.env]
-    depends_on:
-      postgres: { condition: service_healthy }
-    ports: ["4000:4000"]
-
-  web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile # target path; this document does not create the Dockerfile
-    env_file: [.env]
-    ports: ["3000:3000"]
-
-  nginx:
-    image: nginx:alpine
-    volumes: ["./nginx/conf.d:/etc/nginx/conf.d:ro"]
-    ports: ["80:80"]
-    depends_on: [api, web]
+      start_period: 10s
 
 volumes:
   pgdata:
 ```
+
+- PostgreSQL 18 uses `/var/lib/postgresql` as the volume mount path (TD-12). The old `/var/lib/postgresql/data` path is not used.
+- `.env` is the single local credential source and is not committed. `POSTGRES_PASSWORD` must equal the password in `DATABASE_URL` (TD-13). Host API `DATABASE_URL` uses `127.0.0.1`.
+- `docker/postgres/init/10-create-shadow-db.sql` creates only `xdealer_shadow` owned by `xdealer`. It runs only when `pgdata` is empty. That SQL creates no schema, extension or migration (TD-14).
+- Shadow database is not used until separate Prisma migration permission. `SHADOW_DATABASE_URL` stays inactive/commented.
+- A separate environment file for a future container API is reserved and is not created now (TD-13).
 
 ## 3. Dockerfile rules
 
@@ -89,16 +71,17 @@ volumes:
 
 ## 5. Local development
 
-- `docker compose up -d postgres minio`
-- Run api/web locally for fast reload `[PROPOSED]`.
-- Migrations run against local PostgreSQL 18. `prisma migrate dev` uses a dedicated shadow database, distinct
-  from the migration target.
+- Start only PostgreSQL in Docker: `docker compose up -d postgres`.
+- Run API and Web on the Ubuntu host for fast reload. The API does not load `.env` by itself; pass it explicitly.
+- Host API keeps `HOST=127.0.0.1` and uses `DATABASE_URL` with host `127.0.0.1`.
+- Migrations are not part of the current minimal environment. When Prisma migration is separately permitted,
+  `prisma migrate dev` uses the separate `xdealer_shadow` database; it is not used before that permission.
 - Seed data: regions, districts, categories, brands, plans `[PROPOSED]`.
 
 ## 6. Volumes and data
 
-- `pgdata` persists the database.
-- MinIO data volume persists uploads.
+- `pgdata` is a named volume mounted at `/var/lib/postgresql` for PostgreSQL 18. It persists the database.
+- MinIO and its upload volume are not part of the current development environment.
 - Backups are taken from the DB, not from the container filesystem.
 
 ## 7. Testing with Docker
@@ -108,6 +91,8 @@ volumes:
 - Seed minimal fixtures.
 
 ## 8. Failure modes
+
+Rows below apply to the later containerized/production layout; in the current minimal development environment only the PostgreSQL container exists.
 
 | Failure | Behavior |
 |---|---|

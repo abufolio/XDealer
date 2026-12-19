@@ -18,7 +18,7 @@ Conventions:
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
-| phone | varchar(20) | no | Unique, E.164 |
+| phone | varchar(20) | no | Unique among active rows (`deleted_at IS NULL`), E.164. Partial unique specified, not implemented; see [DATABASE_RULES §13.1](DATABASE_RULES.md) |
 | email | varchar(255) | yes | Optional |
 | password_hash | text | yes | Argon2id; null for phone-only |
 | full_name | varchar(150) | no | Display name |
@@ -26,7 +26,7 @@ Conventions:
 | preferred_language | varchar(8) | no | `uz-Latn` default, `ru` |
 | status | enum | no | active, blocked, deleted |
 | last_login_at | timestamptz | yes | |
-| created_at / updated_at / deleted_at | timestamptz | | |
+| created_at / updated_at / deleted_at | timestamptz | | `status='deleted'` and `deleted_at` are set together; consistency CHECK specified, not implemented (02.44) |
 
 ### roles
 | Column | Type | Null | Meaning |
@@ -44,7 +44,7 @@ Conventions:
 | description | varchar(255) | yes | |
 
 ### role_permissions
-`role_id uuid · permission_id uuid` — PK `(role_id, permission_id)`.
+`role_id uuid · permission_id uuid` — PK `(role_id, permission_id)`. Companion delta in 02.44; writer ownership remains open under TD-01.
 
 ### user_roles
 | Column | Type | Null | Meaning |
@@ -53,9 +53,11 @@ Conventions:
 | user_id | uuid | no | FK users |
 | role_id | uuid | no | FK roles (scope=platform) |
 | granted_by | uuid | yes | FK users |
+| revoked_at | timestamptz | yes | Revocation time; null = active row |
+| revoked_by | uuid | yes | FK users; set together with `revoked_at` |
 | created_at | timestamptz | no | |
 
-Unique `(user_id, role_id)`.
+Active-row unique scope is specified, not implemented: `UNIQUE (user_id, role_id) WHERE revoked_at IS NULL`; revoke-pair CHECK `(revoked_at IS NULL) = (revoked_by IS NULL)`. Rows are not hard-deleted; revocation keeps provenance and is audited. Re-grant revokes the old row and inserts a new row in one transaction. Writer: `AdminModule` (Q-Identity-06). Bootstrap guard uses the Q-Identity-02 durable marker, not the presence of an active `super_admin` row.
 
 ### user_permissions (per-user grant, AR-08)
 | Column | Type | Null | Meaning |
@@ -66,12 +68,13 @@ Unique `(user_id, role_id)`.
 | company_id | uuid | yes | FK companies; null = platform-wide grant |
 | granted_by | uuid | no | FK users (admin) |
 | reason | varchar(255) | no | Why the exception exists (audited) |
-| expires_at | timestamptz | yes | Optional expiry |
+| expires_at | timestamptz | no | Mandatory expiry (Q-Identity-07) |
+| revoked_at | timestamptz | yes | Revocation time; null = active row |
+| revoked_by | uuid | yes | FK users; set together with `revoked_at` |
 | created_at | timestamptz | no | |
 
-Unique scope is specified, not implemented: `UNIQUE (user_id, permission_id) WHERE company_id IS NULL` and
-`UNIQUE (user_id, permission_id, company_id) WHERE company_id IS NOT NULL`; see [DATABASE_RULES §13.1](DATABASE_RULES.md).
-Resolution order: user grant → role permissions → deny.
+Active-row unique scope is specified, not implemented: `UNIQUE (user_id, permission_id) WHERE company_id IS NULL AND revoked_at IS NULL` and `UNIQUE (user_id, permission_id, company_id) WHERE company_id IS NOT NULL AND revoked_at IS NULL`; see [DATABASE_RULES §13.1](DATABASE_RULES.md). Self-grant CHECK `user_id <> granted_by` and revoke-pair CHECK are specified, not implemented (02.44).
+Resolution order: user grant → role permissions → deny. Expired grant gives no access and must be revoked in the same transaction before re-grant inserts a new row. Concurrent grant/re-grant uses the partial unique index as final defense; `23505` is retried only when the violated index name matches `user_permissions_global_unique` or `user_permissions_company_unique`, after rollback and fresh re-read, at most once. A company-scoped grant first locks the active `company_members` row `FOR SHARE` and re-checks active status; grant and removal paths use membership → grants lock order. Writer: `AdminModule` (Q-Identity-06). Membership removal calls `AdminModule.revokeCompanyScopedGrants` in the same transaction; `CompanyMembersModule` never writes this table.
 
 ### otp_codes
 | Column | Type | Null | Meaning |
@@ -102,8 +105,8 @@ No Telegram payload, no `initData`, and no token is stored here. `auth_method` r
 `telegram_init boolean` (removed: ambiguous and unnecessary — see AR-06).
 
 ### refresh_tokens
-`id uuid PK · user_id uuid · session_id uuid · token_hash text UNIQUE · expires_at timestamptz · revoked_at timestamptz null · replaced_by uuid null · created_at timestamptz`
-Unique on `token_hash` is specified, not implemented.
+`id uuid PK · user_id uuid · session_id uuid · token_hash varchar(64) UNIQUE · expires_at timestamptz · revoked_at timestamptz null · replaced_by uuid null UNIQUE · created_at timestamptz`
+Unique on `token_hash` and `replaced_by` is specified, not implemented. `varchar(64)` assumes a SHA-256 hex digest; confirm hash encoding before Database Freeze. Family = `UserSession`; retention per Q-Identity-04. Composite FK keeps session ownership. `replaced_by` `SetNull` is not a no-block guarantee: deleting a successor updates and locks the predecessor. Cleanup is chain-atomic in bounded transactions: all rows in a rotation chain must be past the 30-day window, all chain rows are locked `FOR UPDATE` oldest-first, and predecessor rows are deleted before successors. Never delete a row from a partially retained chain. Active tokens are never deleted. If chain-wide locking cannot be established, cleanup is an implementation blocker.
 
 ## Tenancy
 
@@ -465,7 +468,7 @@ Partial unique: one live subscription per company over
 | request_id | varchar(64) | yes | Correlates a multi-row action |
 | created_at | timestamptz | no | |
 
-Append-only. Redaction list: [SECURITY_ARCHITECTURE §9](../architecture/SECURITY_ARCHITECTURE.md).
+Append-only. Redaction list: [SECURITY_ARCHITECTURE §9](../architecture/SECURITY_ARCHITECTURE.md). Writer: `AuditModule.record`; `AuditModule.list` reads through a `SELECT`-only role while the write role is `INSERT` only (02.44, R-04). Actor invariant CHECK (`actor_type='user'` ↔ `actor_user_id IS NOT NULL`) and BRIN index are specified, not implemented. Retention stays open under Q-06.
 
 ### system_settings
 `key varchar(80) PK · value jsonb · description varchar(255) · updated_by uuid · updated_at timestamptz`
