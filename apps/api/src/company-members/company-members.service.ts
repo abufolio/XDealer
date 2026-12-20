@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -14,6 +15,11 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { CompanyMember } from '../generated/prisma/client.js';
 
 import { AdminService } from '../admin/admin.service.js';
+import {
+  AUTHORIZATION_PROVIDER,
+  requireAuthorization,
+  type AuthorizationProvider,
+} from '../common/authorization.js';
 import { CompaniesService } from '../companies/companies.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
 import {
@@ -48,6 +54,12 @@ async function persist<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Documented permission for staff invite/remove (MODULES.md §4,
+ * USER_ROLES_AND_PERMISSIONS.md §2).
+ */
+const STAFF_MANAGE_PERMISSION = 'dealer:staff_manage';
+
 @Injectable()
 export class CompanyMembersService {
   constructor(
@@ -55,13 +67,30 @@ export class CompanyMembersService {
     private readonly repository: CompanyMembersRepository,
     @Inject(CompaniesService) private readonly companies: CompaniesService,
     @Inject(AdminService) private readonly admin: AdminService,
+    @Optional()
+    @Inject(AUTHORIZATION_PROVIDER)
+    private readonly authorization?: AuthorizationProvider,
   ) {}
 
+  /**
+   * Membership mutation (Task 02.48-B2, H-1).
+   *
+   * Company read access alone never authorizes a mutation. The actor must pass
+   * the fail-closed `dealer:staff_manage` authorization check. No production
+   * authorization provider is registered yet, so this endpoint fails closed
+   * with 403 until the auth/permission layer exists.
+   */
   async addMember(
     companyId: string,
     actorUserId: string,
     input: AddCompanyMemberDto,
   ): Promise<CompanyMember> {
+    await requireAuthorization(this.authorization, {
+      actorUserId,
+      permission: STAFF_MANAGE_PERMISSION,
+      companyId,
+    });
+
     // Tenant boundary: the actor must be able to read the company.
     await this.companies.getCompany(actorUserId, companyId);
 
@@ -111,12 +140,31 @@ export class CompanyMembersService {
     };
   }
 
+  /**
+   * Membership removal (Task 02.48-B2, H-1).
+   *
+   * Requires the fail-closed `dealer:staff_manage` authorization before any
+   * read or write. The company primary owner (`companies.primary_user_id`) is
+   * protected from removal through ordinary membership management. Removal and
+   * company-scoped grant cleanup run in one READ COMMITTED transaction owned
+   * here; the admin cleanup receives this transaction client and opens no
+   * nested transaction.
+   */
   async revokeMembership(
     companyId: string,
     userId: string,
     actorUserId: string,
   ): Promise<CompanyMember> {
-    await this.companies.getCompany(actorUserId, companyId);
+    await requireAuthorization(this.authorization, {
+      actorUserId,
+      permission: STAFF_MANAGE_PERMISSION,
+      companyId,
+    });
+
+    const company = await this.companies.getCompany(actorUserId, companyId);
+    if (company.primaryUserId === userId) {
+      throw new UnprocessableEntityException();
+    }
 
     return persist(() =>
       this.repository.transaction(async (tx) => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CompanyMember, Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
+import type { CompanyMember } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
 
@@ -120,6 +121,10 @@ describe('CompanyMembersRepository', () => {
 
     expect(result).toBe('done');
     expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    });
+    expect(prisma.$transaction.mock.calls[0]?.[1]).toEqual({ isolationLevel: 'ReadCommitted' });
     expect(operation).toHaveBeenCalledOnce();
   });
 

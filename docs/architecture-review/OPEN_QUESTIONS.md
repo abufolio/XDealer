@@ -220,6 +220,24 @@ Legend: **Blocks** — `DB` schema/migration, `BE` backend behavior, `FE` fronte
 
 ---
 
+## Q-17 — Is tuple-level grant revocation a separate operation?
+
+- **Blocks:** BE
+- **Owner:** product owner / technical lead
+- **Status:** **Open** — recorded by Task 02.48-B2 (M-3); no behavior change made.
+- **Why it matters:** `revokePermission(actorId, grantId)` revokes only the referenced grant row. A replacement or
+  later grant for the same user+permission[+company] tuple stays active. Revoking an old grant id must not silently
+  revoke a newer grant, and historical rows must stay intact.
+- **Alternatives:**
+  - **A — id-only revocation (current behavior).** Revoke exactly one row; keep history. Caller must revoke each
+    active row it intends to remove.
+  - **B — tuple-level revocation.** Add an explicit operation that revokes every active grant for a tuple, with its
+    own audit and lock rules. This needs an owner/API decision and is **not** implemented.
+- **Default in effect:** A. Tuple-level revocation is an unresolved contract and must not be inferred from the
+  existing grantId-based operation.
+
+---
+
 ## Summary
 
 | Question | Blocks | Severity if unanswered |
@@ -240,6 +258,7 @@ Legend: **Blocks** — `DB` schema/migration, `BE` backend behavior, `FE` fronte
 | Q-14 freshness notifications | BE | Blocks notification cadence |
 | Q-15 branch-vs-branch resolution | BE | Blocks the final search-resolution test |
 | Q-16 out-of-stock visibility | BE, FE | Blocks display and count semantics |
+| Q-17 tuple-level grant revocation | BE | id-only revocation is the current default; tuple-wide revocation needs an owner decision |
 
 Q-01, Q-02 and Q-03 block the first schema migration. Each now has a documented recommendation (D-09, D-10, D-11)
 that can be implemented, but **none is accepted** — the project owner has not approved them. Q-15 and Q-16 were opened

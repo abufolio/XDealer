@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -10,6 +11,7 @@ import {
 import { AuditActorType } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { AuditService } from '../audit/audit.service.js';
+import type { AuthorizationProvider } from '../common/authorization.js';
 import type { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
 import { PROVISIONAL_ADMIN_AUDIT_ACTIONS } from './admin.audit.js';
@@ -34,7 +36,9 @@ type MockRepository = {
   lockActivePlatformRole: ReturnType<typeof vi.fn>;
   lockActiveUserPermissionForTuple: ReturnType<typeof vi.fn>;
   lockActiveUserPermissionById: ReturnType<typeof vi.fn>;
-  lockActiveCompanyScopedGrants: ReturnType<typeof vi.fn>;
+  currentDatabaseTime: ReturnType<typeof vi.fn>;
+  findActiveCompanyScopedGrantIds: ReturnType<typeof vi.fn>;
+  lockUserPermissionById: ReturnType<typeof vi.fn>;
   createUserRole: ReturnType<typeof vi.fn>;
   updateUserRole: ReturnType<typeof vi.fn>;
   createUserPermission: ReturnType<typeof vi.fn>;
@@ -51,7 +55,9 @@ function makeRepository(): MockRepository {
     lockActivePlatformRole: vi.fn(),
     lockActiveUserPermissionForTuple: vi.fn(),
     lockActiveUserPermissionById: vi.fn(),
-    lockActiveCompanyScopedGrants: vi.fn(),
+    currentDatabaseTime: vi.fn().mockResolvedValue(NOW),
+    findActiveCompanyScopedGrantIds: vi.fn(),
+    lockUserPermissionById: vi.fn(),
     createUserRole: vi.fn(),
     updateUserRole: vi.fn(),
     createUserPermission: vi.fn(),
@@ -102,12 +108,14 @@ function uniqueError(constraint?: string): Prisma.PrismaClientKnownRequestError 
 describe('AdminService', () => {
   let repository: MockRepository;
   let audit: { record: ReturnType<typeof vi.fn> };
+  let authorization: { authorize: ReturnType<typeof vi.fn> };
   let tx: { marker: string; $transaction: ReturnType<typeof vi.fn> };
   let service: AdminService;
 
   beforeEach(() => {
     repository = makeRepository();
     audit = { record: vi.fn().mockResolvedValue({}) };
+    authorization = { authorize: vi.fn().mockReturnValue({ allowed: true }) };
     tx = { marker: 'caller-transaction', $transaction: vi.fn() };
     repository.transaction.mockImplementation(
       async (operation: (client: unknown) => Promise<unknown>) => operation(tx),
@@ -115,6 +123,7 @@ describe('AdminService', () => {
     service = new AdminService(
       repository as unknown as AdminRepository,
       audit as unknown as AuditService,
+      authorization as unknown as AuthorizationProvider,
     );
   });
 
@@ -864,7 +873,10 @@ describe('AdminService', () => {
         revokedBy: ACTOR_ID,
       };
       repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
-      repository.lockActiveCompanyScopedGrants.mockResolvedValue([grantOne, grantTwo]);
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([grantTwo.id, grantOne.id]);
+      repository.lockUserPermissionById.mockImplementation(async (_tx: unknown, id: string) =>
+        id === grantOne.id ? grantOne : grantTwo,
+      );
       repository.updateUserPermission.mockImplementation(
         async (_tx: unknown, id: string) =>
           id === grantOne.id ? revokedOne : revokedTwo,
@@ -887,13 +899,17 @@ describe('AdminService', () => {
         'share',
       );
       expect(repository.lockMembership.mock.invocationCallOrder[0]).toBeLessThan(
-        repository.lockActiveCompanyScopedGrants.mock.invocationCallOrder[0] ?? 0,
+        repository.findActiveCompanyScopedGrantIds.mock.invocationCallOrder[0] ?? 0,
       );
-      expect(repository.lockActiveCompanyScopedGrants).toHaveBeenCalledWith(
+      expect(repository.findActiveCompanyScopedGrantIds).toHaveBeenCalledWith(
         tx,
         USER_ID,
         COMPANY_ID,
       );
+      expect(repository.lockUserPermissionById.mock.calls.map((call) => call[1])).toEqual([
+        grantOne.id,
+        grantTwo.id,
+      ]);
       expect(repository.updateUserPermission.mock.calls.map((call) => call[1])).toEqual([
         grantOne.id,
         grantTwo.id,
@@ -913,7 +929,7 @@ describe('AdminService', () => {
 
     it('is idempotent when no active company-scoped grant exists', async () => {
       repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
-      repository.lockActiveCompanyScopedGrants.mockResolvedValue([]);
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([]);
 
       const count = await service.revokeCompanyScopedGrants(
         USER_ID,
@@ -932,7 +948,8 @@ describe('AdminService', () => {
       const grant = makeGrantRow({ companyId: COMPANY_ID });
       const failure = new Error('audit insert failed');
       repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
-      repository.lockActiveCompanyScopedGrants.mockResolvedValue([grant]);
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([grant.id]);
+      repository.lockUserPermissionById.mockResolvedValue(grant);
       repository.updateUserPermission.mockResolvedValue({
         ...grant,
         revokedAt: new Date(),
@@ -952,7 +969,8 @@ describe('AdminService', () => {
       const failure = new Error('update failed');
       const grant = makeGrantRow({ companyId: COMPANY_ID });
       repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
-      repository.lockActiveCompanyScopedGrants.mockResolvedValue([grant]);
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([grant.id]);
+      repository.lockUserPermissionById.mockResolvedValue(grant);
       repository.updateUserPermission.mockRejectedValue(failure);
 
       await expect(
@@ -986,7 +1004,377 @@ describe('AdminService', () => {
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
       expect(repository.lockMembership).not.toHaveBeenCalled();
-      expect(repository.lockActiveCompanyScopedGrants).not.toHaveBeenCalled();
+      expect(repository.findActiveCompanyScopedGrantIds).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fail-closed authorization (H-2)', () => {
+    function serviceWithoutProvider(): AdminService {
+      return new AdminService(
+        repository as unknown as AdminRepository,
+        audit as unknown as AuditService,
+      );
+    }
+
+    const privilegedCalls: readonly [string, (target: AdminService) => Promise<unknown>][] = [
+      [
+        'grantPlatformRole',
+        (target) => target.grantPlatformRole(ACTOR_ID, { userId: USER_ID, roleId: ROLE_ID }),
+      ],
+      [
+        'revokePlatformRole',
+        (target) => target.revokePlatformRole(ACTOR_ID, { userId: USER_ID, roleId: ROLE_ID }),
+      ],
+      [
+        'grantPermission',
+        (target) =>
+          target.grantPermission(ACTOR_ID, {
+            userId: USER_ID,
+            permissionId: PERMISSION_ID,
+            reason: 'temporary access',
+            expiresAt: FUTURE,
+          }),
+      ],
+      ['revokePermission', (target) => target.revokePermission(ACTOR_ID, GRANT_ID)],
+    ];
+
+    it.each(privilegedCalls)('%s is denied without an authorization provider', async (_name, call) => {
+      const closed = serviceWithoutProvider();
+
+      await expect(call(closed)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(repository.findRoleById).not.toHaveBeenCalled();
+      expect(repository.findPermissionById).not.toHaveBeenCalled();
+      expect(repository.findUserPermissionById).not.toHaveBeenCalled();
+      expect(repository.createUserRole).not.toHaveBeenCalled();
+      expect(repository.createUserPermission).not.toHaveBeenCalled();
+      expect(repository.updateUserRole).not.toHaveBeenCalled();
+      expect(repository.updateUserPermission).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(privilegedCalls)('%s is denied when the provider denies', async (_name, call) => {
+      authorization.authorize.mockReturnValue({ allowed: false });
+
+      await expect(call(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(privilegedCalls)('%s is denied when authorization cannot be verified', async (_name, call) => {
+      authorization.authorize
+        .mockReturnValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('authorization service down'));
+
+      await expect(call(service)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(call(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('requests role:manage authorization for platform role operations', async () => {
+      repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
+      repository.lockActivePlatformRole.mockResolvedValue(null);
+      repository.createUserRole.mockResolvedValue(makeRoleRow());
+
+      await service.grantPlatformRole(ACTOR_ID, { userId: USER_ID, roleId: ROLE_ID });
+
+      expect(authorization.authorize).toHaveBeenCalledWith({
+        actorUserId: ACTOR_ID,
+        permission: 'role:manage',
+        companyId: null,
+      });
+    });
+
+    it('passes the target company scope to the authorization request', async () => {
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'catalog:read' });
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'active' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.createUserPermission.mockResolvedValue(makeGrantRow({ companyId: COMPANY_ID }));
+
+      await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        companyId: COMPANY_ID,
+        reason: 'temporary access',
+        expiresAt: FUTURE,
+      });
+
+      expect(authorization.authorize).toHaveBeenCalledWith({
+        actorUserId: ACTOR_ID,
+        permission: 'role:manage',
+        companyId: COMPANY_ID,
+      });
+    });
+  });
+
+  describe('fresh expiry time after locks (M-1)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('revokes a grant that expires while the request waits, using fresh database time', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      const expired = makeGrantRow({ expiresAt: new Date('2026-12-20T00:00:01.000Z') });
+      const revoked = makeGrantRow({
+        expiresAt: expired.expiresAt as Date,
+        revokedAt: freshDbTime,
+        revokedBy: ACTOR_ID,
+      });
+      const created = makeGrantRow({
+        id: '88888888-8888-4888-8888-888888888888',
+        reason: 'renewed',
+      });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(expired);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.updateUserPermission.mockResolvedValue(revoked);
+      repository.createUserPermission.mockResolvedValue(created);
+
+      const result = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        reason: 'renewed',
+        expiresAt: FUTURE,
+      });
+
+      expect(result).toBe(created);
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx,
+        GRANT_ID,
+        expect.objectContaining({ revokedAt: freshDbTime, revokedBy: ACTOR_ID }),
+      );
+      expect(repository.createUserPermission).toHaveBeenCalledOnce();
+      expect(audit.record).toHaveBeenCalledTimes(2);
+    });
+
+    it('evaluates the expiry comparison after membership and grant locks', async () => {
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      const expired = makeGrantRow({ expiresAt: PAST });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'catalog:read' });
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'active' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(expired);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.updateUserPermission.mockResolvedValue({
+        ...expired,
+        revokedAt: freshDbTime,
+        revokedBy: ACTOR_ID,
+      });
+      repository.createUserPermission.mockResolvedValue(
+        makeGrantRow({ id: '88888888-8888-4888-8888-888888888888', companyId: COMPANY_ID }),
+      );
+
+      await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        companyId: COMPANY_ID,
+        reason: 'renewed',
+        expiresAt: FUTURE,
+      });
+
+      const timeOrder = repository.currentDatabaseTime.mock.invocationCallOrder[0] ?? 0;
+      expect(repository.lockMembership.mock.invocationCallOrder[0]).toBeLessThan(timeOrder);
+      expect(repository.lockActiveUserPermissionForTuple.mock.invocationCallOrder[0]).toBeLessThan(
+        timeOrder,
+      );
+      expect(repository.currentDatabaseTime).toHaveBeenCalledWith(tx);
+    });
+
+    it('refreshes database time on the retry path in a new transaction', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
+      const firstTime = new Date('2026-12-20T00:00:02.000Z');
+      const secondTime = new Date('2026-12-20T00:00:09.000Z');
+      const existing = makeGrantRow({ expiresAt: new Date('2026-12-20T00:00:05.000Z') });
+      const revoked = makeGrantRow({
+        expiresAt: existing.expiresAt as Date,
+        revokedAt: secondTime,
+        revokedBy: ACTOR_ID,
+      });
+      const created = makeGrantRow({
+        id: '88888888-8888-4888-8888-888888888888',
+        reason: 'renewed',
+      });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing);
+      repository.currentDatabaseTime
+        .mockResolvedValueOnce(firstTime)
+        .mockResolvedValueOnce(secondTime);
+      repository.createUserPermission
+        .mockRejectedValueOnce(uniqueError('user_permissions_global_unique'))
+        .mockResolvedValueOnce(created);
+      repository.updateUserPermission.mockResolvedValue(revoked);
+
+      const result = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        reason: 'renewed',
+        expiresAt: FUTURE,
+      });
+
+      expect(result).toBe(created);
+      expect(repository.transaction).toHaveBeenCalledTimes(2);
+      expect(repository.currentDatabaseTime).toHaveBeenCalledTimes(2);
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx,
+        GRANT_ID,
+        expect.objectContaining({ revokedAt: secondTime, revokedBy: ACTOR_ID }),
+      );
+      expect(repository.createUserPermission).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects a grant whose expiry passes before the locks are held', async () => {
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.createUserPermission.mockResolvedValue(makeGrantRow());
+
+      await expect(
+        service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'too late',
+          expiresAt: new Date('2026-12-20T00:00:04.000Z'),
+        }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(repository.createUserPermission).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deterministic grant locking and revoke semantics (M-2, M-3)', () => {
+    const GRANT_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const GRANT_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const GRANT_C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+    it('locks each grant id individually in ascending order', async () => {
+      const grantA = makeGrantRow({ id: GRANT_A, companyId: COMPANY_ID });
+      const grantB = makeGrantRow({ id: GRANT_B, companyId: COMPANY_ID });
+      const grantC = makeGrantRow({ id: GRANT_C, companyId: COMPANY_ID });
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([GRANT_C, GRANT_A, GRANT_B]);
+      repository.lockUserPermissionById.mockImplementation(async (_tx: unknown, id: string) => {
+        if (id === GRANT_A) return grantA;
+        if (id === GRANT_B) return grantB;
+        return grantC;
+      });
+      repository.updateUserPermission.mockImplementation(async (_tx: unknown, id: string) => ({
+        ...(id === GRANT_A ? grantA : id === GRANT_B ? grantB : grantC),
+        revokedAt: NOW,
+        revokedBy: ACTOR_ID,
+      }));
+
+      const count = await service.revokeCompanyScopedGrants(
+        USER_ID,
+        COMPANY_ID,
+        ACTOR_ID,
+        tx as never,
+      );
+
+      expect(count).toBe(3);
+      expect(repository.lockUserPermissionById.mock.calls.map((call) => call[1])).toEqual([
+        GRANT_A,
+        GRANT_B,
+        GRANT_C,
+      ]);
+      expect(repository.lockUserPermissionById.mock.calls.every((call) => call[0] === tx)).toBe(true);
+      expect(repository.updateUserPermission.mock.calls.map((call) => call[1])).toEqual([
+        GRANT_A,
+        GRANT_B,
+        GRANT_C,
+      ]);
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(tx.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('re-checks eligibility after each lock and skips a row revoked while waiting', async () => {
+      const active = makeGrantRow({ id: GRANT_A, companyId: COMPANY_ID });
+      const revokedWhileWaiting = makeGrantRow({
+        id: GRANT_B,
+        companyId: COMPANY_ID,
+        revokedAt: NOW,
+        revokedBy: ACTOR_ID,
+      });
+      const missing = null;
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([GRANT_A, GRANT_B, GRANT_C]);
+      repository.lockUserPermissionById
+        .mockResolvedValueOnce(active)
+        .mockResolvedValueOnce(revokedWhileWaiting)
+        .mockResolvedValueOnce(missing);
+      repository.updateUserPermission.mockResolvedValue({
+        ...active,
+        revokedAt: NOW,
+        revokedBy: ACTOR_ID,
+      });
+
+      const count = await service.revokeCompanyScopedGrants(
+        USER_ID,
+        COMPANY_ID,
+        ACTOR_ID,
+        tx as never,
+      );
+
+      expect(count).toBe(1);
+      expect(repository.lockUserPermissionById).toHaveBeenCalledTimes(3);
+      expect(repository.updateUserPermission).toHaveBeenCalledTimes(1);
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx,
+        GRANT_A,
+        expect.objectContaining({ revokedBy: ACTOR_ID }),
+      );
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record.mock.calls[0]?.[0]).toBe(tx);
+      expect(audit.record.mock.calls[0]?.[1]).toMatchObject({ entityId: GRANT_A });
+    });
+
+    it('skips a locked row that belongs to another user or company', async () => {
+      const foreign = makeGrantRow({
+        id: GRANT_A,
+        companyId: '99999999-9999-4999-8999-999999999999',
+      });
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
+      repository.findActiveCompanyScopedGrantIds.mockResolvedValue([GRANT_A]);
+      repository.lockUserPermissionById.mockResolvedValue(foreign);
+
+      const count = await service.revokeCompanyScopedGrants(
+        USER_ID,
+        COMPANY_ID,
+        ACTOR_ID,
+        tx as never,
+      );
+
+      expect(count).toBe(0);
+      expect(repository.updateUserPermission).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('revokePermission revokes only the referenced grant row and keeps history', async () => {
+      const active = makeGrantRow();
+      const revoked = makeGrantRow({ revokedAt: NOW, revokedBy: ACTOR_ID });
+      repository.findUserPermissionById.mockResolvedValue(active);
+      repository.lockActiveUserPermissionById.mockResolvedValue(active);
+      repository.updateUserPermission.mockResolvedValue(revoked);
+
+      await service.revokePermission(ACTOR_ID, GRANT_ID);
+
+      expect(repository.updateUserPermission).toHaveBeenCalledOnce();
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx,
+        GRANT_ID,
+        expect.objectContaining({ revokedBy: ACTOR_ID, revokedAt: expect.any(Date) }),
+      );
+      expect(repository.createUserPermission).not.toHaveBeenCalled();
+      expect(repository.findActiveCompanyScopedGrantIds).not.toHaveBeenCalled();
     });
   });
 });

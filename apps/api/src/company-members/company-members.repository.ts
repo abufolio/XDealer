@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 
 import type { CompanyMember, Prisma, Role } from '../generated/prisma/client.js';
+import { Prisma as PrismaNamespace } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface CompanyMemberPageParams {
@@ -19,7 +20,9 @@ export interface CompanyMemberPage {
  * CompanyMembersModule is the sole writer of this table. Reads are scoped by
  * `company_id`; pagination is deterministic. Membership removal runs in one
  * caller-owned transaction so the status change and the AdminModule grant
- * cleanup commit or roll back together.
+ * cleanup commit or roll back together. Task 02.48-B2 (M-4): that transaction
+ * sets READ COMMITTED explicitly and owns the isolation level for every
+ * cleanup operation that receives its client.
  */
 @Injectable()
 export class CompanyMembersRepository {
@@ -57,7 +60,9 @@ export class CompanyMembersRepository {
   }
 
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction((tx) => operation(tx));
+    return this.prisma.$transaction((tx) => operation(tx), {
+      isolationLevel: PrismaNamespace.TransactionIsolationLevel.ReadCommitted,
+    });
   }
 
   /**

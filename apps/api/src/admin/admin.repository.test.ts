@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AdminRepository } from './admin.repository.js';
 
@@ -77,7 +77,7 @@ describe('AdminRepository', () => {
     repository = new AdminRepository(prisma as unknown as PrismaService);
   });
 
-  it('runs one Prisma interactive transaction and passes its client', async () => {
+  it('runs one Prisma interactive transaction with READ COMMITTED isolation and passes its client', async () => {
     const operation = vi.fn(async (client: unknown) => {
       expect(client).toBe(tx);
       return 'ok';
@@ -85,7 +85,39 @@ describe('AdminRepository', () => {
 
     await expect(repository.transaction(operation)).resolves.toBe('ok');
     expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    });
+    expect(prisma.$transaction.mock.calls[0]?.[1]).toEqual({ isolationLevel: 'ReadCommitted' });
     expect(operation).toHaveBeenCalledWith(tx);
+  });
+
+  it('reads the database clock through the supplied transaction client', async () => {
+    queryRaw.mockResolvedValue([{ now: new Date('2026-12-20T00:00:05.000Z') }]);
+
+    const now = await repository.currentDatabaseTime(tx as unknown as Prisma.TransactionClient);
+
+    expect(now).toEqual(new Date('2026-12-20T00:00:05.000Z'));
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(sqlOf(queryRaw.mock.calls[0] ?? [])).toContain('SELECT now()');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('normalizes a string database time value to a Date', async () => {
+    queryRaw.mockResolvedValue([{ now: '2026-12-20T00:00:05.000Z' }]);
+
+    const now = await repository.currentDatabaseTime(tx as unknown as Prisma.TransactionClient);
+
+    expect(now).toBeInstanceOf(Date);
+    expect(now.toISOString()).toBe('2026-12-20T00:00:05.000Z');
+  });
+
+  it('fails when the database time query returns no row', async () => {
+    queryRaw.mockResolvedValue([]);
+
+    await expect(
+      repository.currentDatabaseTime(tx as unknown as Prisma.TransactionClient),
+    ).rejects.toThrow();
   });
 
   it('locks membership FOR SHARE when requested', async () => {
@@ -211,22 +243,52 @@ describe('AdminRepository', () => {
     expect(valuesOf(queryRaw.mock.calls[0] ?? [])).toEqual([GRANT_ID]);
   });
 
-  it('locks active company-scoped grants in ascending id order', async () => {
-    queryRaw.mockResolvedValue([GRANT_ROW]);
+  it('reads active company-scoped grant ids ordered ascending without a row lock', async () => {
+    queryRaw.mockResolvedValue([{ id: GRANT_ID }]);
 
-    const rows = await repository.lockActiveCompanyScopedGrants(
+    const ids = await repository.findActiveCompanyScopedGrantIds(
       tx as unknown as Prisma.TransactionClient,
       USER_ID,
       COMPANY_ID,
     );
 
-    expect(rows).toHaveLength(1);
+    expect(ids).toEqual([GRANT_ID]);
     const sql = sqlOf(queryRaw.mock.calls[0] ?? []);
+    expect(sql).toContain('SELECT "id"');
     expect(sql).toContain('"company_id" = ?::uuid');
     expect(sql).toContain('"revoked_at" IS NULL');
     expect(sql).toContain('ORDER BY "id" ASC');
-    expect(sql).toContain('FOR UPDATE');
+    expect(sql).not.toContain('FOR UPDATE');
+    expect(sql).not.toContain('FOR SHARE');
     expect(valuesOf(queryRaw.mock.calls[0] ?? [])).toEqual([USER_ID, COMPANY_ID]);
+  });
+
+  it('locks one grant row by id FOR UPDATE with a bound parameter and no revoked filter', async () => {
+    queryRaw.mockResolvedValue([GRANT_ROW]);
+
+    const row = await repository.lockUserPermissionById(
+      tx as unknown as Prisma.TransactionClient,
+      GRANT_ID,
+    );
+
+    expect(row).toMatchObject({ id: GRANT_ID, userId: USER_ID, companyId: COMPANY_ID });
+    const sql = sqlOf(queryRaw.mock.calls[0] ?? []);
+    expect(sql).toContain('FROM "user_permissions"');
+    expect(sql).toContain('WHERE "id" = ?::uuid');
+    expect(sql).toContain('FOR UPDATE');
+    expect(sql).not.toContain('"revoked_at" IS NULL');
+    expect(valuesOf(queryRaw.mock.calls[0] ?? [])).toEqual([GRANT_ID]);
+  });
+
+  it('returns null when the locked grant id does not exist', async () => {
+    queryRaw.mockResolvedValue([]);
+
+    const row = await repository.lockUserPermissionById(
+      tx as unknown as Prisma.TransactionClient,
+      GRANT_ID,
+    );
+
+    expect(row).toBeNull();
   });
 
   it('uses read-only model lookups for roles, permissions and grant resolution', async () => {

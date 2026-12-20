@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 
+import { Prisma } from '../generated/prisma/client.js';
 import type {
   Permission,
-  Prisma,
   Role,
   UserPermission,
   UserRole,
@@ -79,13 +79,36 @@ function mapUserPermission(row: UserPermissionRow): UserPermission {
  * `company_members` is only read and locked here; CompanyMembersModule owns its
  * lifecycle. Row locks use parameterized queries because Prisma's model API
  * has no FOR SHARE / FOR UPDATE primitive. No query is executed by tests.
+ *
+ * Task 02.48-B2 (M-4): every interactive transaction opened here sets the
+ * isolation level explicitly to READ COMMITTED. The locking rules of this
+ * module rely on READ COMMITTED semantics (a locked row is re-read after the
+ * lock is granted and a WHERE filter that no longer matches drops the row).
  */
 @Injectable()
 export class AdminRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction((tx) => operation(tx));
+    return this.prisma.$transaction((tx) => operation(tx), {
+      isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+    });
+  }
+
+  /**
+   * Current database-clock time through the caller's transaction client.
+   *
+   * Used after locks are acquired so an expiry decision never reuses a
+   * timestamp captured before a possible lock wait, and so app/database clock
+   * skew does not change the decision.
+   */
+  async currentDatabaseTime(tx: Prisma.TransactionClient): Promise<Date> {
+    const rows = await tx.$queryRaw<{ now: Date | string }[]>`SELECT now() AS "now"`;
+    const row = rows[0];
+    if (row === undefined) {
+      throw new Error('Database time query returned no row.');
+    }
+    return toDate(row.now);
   }
 
   findRoleById(tx: Prisma.TransactionClient, id: string): Promise<Role | null> {
@@ -201,24 +224,52 @@ export class AdminRepository {
     return row === undefined ? null : mapUserPermission(row);
   }
 
-  async lockActiveCompanyScopedGrants(
+  /**
+   * Read the ids of applicable active company-scoped grants in ascending order.
+   *
+   * Task 02.48-B2 (M-2): this read takes no row lock. A single
+   * `ORDER BY id ASC FOR UPDATE` statement does not prove ascending lock
+   * acquisition order, so the caller locks each returned id separately with
+   * `lockUserPermissionById` in ascending id order.
+   */
+  async findActiveCompanyScopedGrantIds(
     tx: Prisma.TransactionClient,
     userId: string,
     companyId: string,
-  ): Promise<UserPermission[]> {
+  ): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id"
+      FROM "user_permissions"
+      WHERE "user_id" = ${userId}::uuid
+        AND "company_id" = ${companyId}::uuid
+        AND "revoked_at" IS NULL
+      ORDER BY "id" ASC
+    `;
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Lock one grant row FOR UPDATE by id, without a revoked filter.
+   *
+   * The caller re-checks `revokedAt`, `userId` and `companyId` after the lock
+   * is granted, so a row that became revoked while waiting is not treated as
+   * active. The id is a bound parameter.
+   */
+  async lockUserPermissionById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<UserPermission | null> {
     const rows = await tx.$queryRaw<UserPermissionRow[]>`
       SELECT "id", "user_id" AS "userId", "permission_id" AS "permissionId",
              "company_id" AS "companyId", "granted_by" AS "grantedBy",
              "reason", "expires_at" AS "expiresAt", "revoked_at" AS "revokedAt",
              "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
       FROM "user_permissions"
-      WHERE "user_id" = ${userId}::uuid
-        AND "company_id" = ${companyId}::uuid
-        AND "revoked_at" IS NULL
-      ORDER BY "id" ASC
+      WHERE "id" = ${id}::uuid
       FOR UPDATE
     `;
-    return rows.map(mapUserPermission);
+    const row = rows[0];
+    return row === undefined ? null : mapUserPermission(row);
   }
 
   createUserRole(
