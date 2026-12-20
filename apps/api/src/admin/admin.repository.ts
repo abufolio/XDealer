@@ -1,0 +1,253 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import type {
+  Permission,
+  Prisma,
+  Role,
+  UserPermission,
+  UserRole,
+} from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+export interface MembershipLockRow {
+  readonly id: string;
+  readonly status: string;
+}
+
+interface UserRoleRow {
+  readonly id: string;
+  readonly userId: string;
+  readonly roleId: string;
+  readonly grantedBy: string | null;
+  readonly revokedAt: Date | string | null;
+  readonly revokedBy: string | null;
+  readonly createdAt: Date | string;
+}
+
+interface UserPermissionRow {
+  readonly id: string;
+  readonly userId: string;
+  readonly permissionId: string;
+  readonly companyId: string | null;
+  readonly grantedBy: string;
+  readonly reason: string;
+  readonly expiresAt: Date | string;
+  readonly revokedAt: Date | string | null;
+  readonly revokedBy: string | null;
+  readonly createdAt: Date | string;
+}
+
+function toDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
+}
+
+function toNullableDate(value: Date | string | null): Date | null {
+  return value === null ? null : toDate(value);
+}
+
+function mapUserRole(row: UserRoleRow): UserRole {
+  return {
+    id: row.id,
+    userId: row.userId,
+    roleId: row.roleId,
+    grantedBy: row.grantedBy,
+    revokedAt: toNullableDate(row.revokedAt),
+    revokedBy: row.revokedBy,
+    createdAt: toDate(row.createdAt),
+  };
+}
+
+function mapUserPermission(row: UserPermissionRow): UserPermission {
+  return {
+    id: row.id,
+    userId: row.userId,
+    permissionId: row.permissionId,
+    companyId: row.companyId,
+    grantedBy: row.grantedBy,
+    reason: row.reason,
+    expiresAt: toDate(row.expiresAt),
+    revokedAt: toNullableDate(row.revokedAt),
+    revokedBy: row.revokedBy,
+    createdAt: toDate(row.createdAt),
+  };
+}
+
+/**
+ * Persistence for AdminModule grant tables.
+ *
+ * AdminModule is the sole writer of `user_roles` and `user_permissions`.
+ * `company_members` is only read and locked here; CompanyMembersModule owns its
+ * lifecycle. Row locks use parameterized queries because Prisma's model API
+ * has no FOR SHARE / FOR UPDATE primitive. No query is executed by tests.
+ */
+@Injectable()
+export class AdminRepository {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction((tx) => operation(tx));
+  }
+
+  findRoleById(tx: Prisma.TransactionClient, id: string): Promise<Role | null> {
+    return tx.role.findFirst({ where: { id } });
+  }
+
+  findPermissionById(tx: Prisma.TransactionClient, id: string): Promise<Permission | null> {
+    return tx.permission.findFirst({ where: { id } });
+  }
+
+  findUserPermissionById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<UserPermission | null> {
+    return tx.userPermission.findFirst({ where: { id } });
+  }
+
+  async lockMembership(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    userId: string,
+    mode: 'share' | 'update',
+  ): Promise<MembershipLockRow | null> {
+    const rows =
+      mode === 'share'
+        ? await tx.$queryRaw<MembershipLockRow[]>`
+            SELECT "id", "status"::text AS "status"
+            FROM "company_members"
+            WHERE "company_id" = ${companyId}::uuid
+              AND "user_id" = ${userId}::uuid
+            FOR SHARE
+          `
+        : await tx.$queryRaw<MembershipLockRow[]>`
+            SELECT "id", "status"::text AS "status"
+            FROM "company_members"
+            WHERE "company_id" = ${companyId}::uuid
+              AND "user_id" = ${userId}::uuid
+            FOR UPDATE
+          `;
+    return rows[0] ?? null;
+  }
+
+  async lockActivePlatformRole(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    roleId: string,
+  ): Promise<UserRole | null> {
+    const rows = await tx.$queryRaw<UserRoleRow[]>`
+      SELECT "id", "user_id" AS "userId", "role_id" AS "roleId",
+             "granted_by" AS "grantedBy", "revoked_at" AS "revokedAt",
+             "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
+      FROM "user_roles"
+      WHERE "user_id" = ${userId}::uuid
+        AND "role_id" = ${roleId}::uuid
+        AND "revoked_at" IS NULL
+      FOR UPDATE
+    `;
+    const row = rows[0];
+    return row === undefined ? null : mapUserRole(row);
+  }
+
+  async lockActiveUserPermissionForTuple(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    permissionId: string,
+    companyId: string | null,
+  ): Promise<UserPermission | null> {
+    const rows =
+      companyId === null
+        ? await tx.$queryRaw<UserPermissionRow[]>`
+            SELECT "id", "user_id" AS "userId", "permission_id" AS "permissionId",
+                   "company_id" AS "companyId", "granted_by" AS "grantedBy",
+                   "reason", "expires_at" AS "expiresAt", "revoked_at" AS "revokedAt",
+                   "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
+            FROM "user_permissions"
+            WHERE "user_id" = ${userId}::uuid
+              AND "permission_id" = ${permissionId}::uuid
+              AND "company_id" IS NULL
+              AND "revoked_at" IS NULL
+            FOR UPDATE
+          `
+        : await tx.$queryRaw<UserPermissionRow[]>`
+            SELECT "id", "user_id" AS "userId", "permission_id" AS "permissionId",
+                   "company_id" AS "companyId", "granted_by" AS "grantedBy",
+                   "reason", "expires_at" AS "expiresAt", "revoked_at" AS "revokedAt",
+                   "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
+            FROM "user_permissions"
+            WHERE "user_id" = ${userId}::uuid
+              AND "permission_id" = ${permissionId}::uuid
+              AND "company_id" = ${companyId}::uuid
+              AND "revoked_at" IS NULL
+            FOR UPDATE
+          `;
+    const row = rows[0];
+    return row === undefined ? null : mapUserPermission(row);
+  }
+
+  async lockActiveUserPermissionById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<UserPermission | null> {
+    const rows = await tx.$queryRaw<UserPermissionRow[]>`
+      SELECT "id", "user_id" AS "userId", "permission_id" AS "permissionId",
+             "company_id" AS "companyId", "granted_by" AS "grantedBy",
+             "reason", "expires_at" AS "expiresAt", "revoked_at" AS "revokedAt",
+             "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
+      FROM "user_permissions"
+      WHERE "id" = ${id}::uuid
+        AND "revoked_at" IS NULL
+      FOR UPDATE
+    `;
+    const row = rows[0];
+    return row === undefined ? null : mapUserPermission(row);
+  }
+
+  async lockActiveCompanyScopedGrants(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    companyId: string,
+  ): Promise<UserPermission[]> {
+    const rows = await tx.$queryRaw<UserPermissionRow[]>`
+      SELECT "id", "user_id" AS "userId", "permission_id" AS "permissionId",
+             "company_id" AS "companyId", "granted_by" AS "grantedBy",
+             "reason", "expires_at" AS "expiresAt", "revoked_at" AS "revokedAt",
+             "revoked_by" AS "revokedBy", "created_at" AS "createdAt"
+      FROM "user_permissions"
+      WHERE "user_id" = ${userId}::uuid
+        AND "company_id" = ${companyId}::uuid
+        AND "revoked_at" IS NULL
+      ORDER BY "id" ASC
+      FOR UPDATE
+    `;
+    return rows.map(mapUserPermission);
+  }
+
+  createUserRole(
+    tx: Prisma.TransactionClient,
+    data: Prisma.UserRoleUncheckedCreateInput,
+  ): Promise<UserRole> {
+    return tx.userRole.create({ data });
+  }
+
+  updateUserRole(
+    tx: Prisma.TransactionClient,
+    id: string,
+    data: Prisma.UserRoleUncheckedUpdateInput,
+  ): Promise<UserRole> {
+    return tx.userRole.update({ where: { id }, data });
+  }
+
+  createUserPermission(
+    tx: Prisma.TransactionClient,
+    data: Prisma.UserPermissionUncheckedCreateInput,
+  ): Promise<UserPermission> {
+    return tx.userPermission.create({ data });
+  }
+
+  updateUserPermission(
+    tx: Prisma.TransactionClient,
+    id: string,
+    data: Prisma.UserPermissionUncheckedUpdateInput,
+  ): Promise<UserPermission> {
+    return tx.userPermission.update({ where: { id }, data });
+  }
+}

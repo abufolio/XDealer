@@ -13,6 +13,7 @@ import { MemberStatus, RoleScope } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { CompanyMember } from '../generated/prisma/client.js';
 
+import { AdminService } from '../admin/admin.service.js';
 import { CompaniesService } from '../companies/companies.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
 import {
@@ -53,6 +54,7 @@ export class CompanyMembersService {
     @Inject(CompanyMembersRepository)
     private readonly repository: CompanyMembersRepository,
     @Inject(CompaniesService) private readonly companies: CompaniesService,
+    @Inject(AdminService) private readonly admin: AdminService,
   ) {}
 
   async addMember(
@@ -116,6 +118,12 @@ export class CompanyMembersService {
   ): Promise<CompanyMember> {
     await this.companies.getCompany(actorUserId, companyId);
 
-    return persist(() => this.repository.revokeMembership(companyId, userId));
+    return persist(() =>
+      this.repository.transaction(async (tx) => {
+        const member = await this.repository.markMembershipRemoved(tx, companyId, userId);
+        await this.admin.revokeCompanyScopedGrants(userId, companyId, actorUserId, tx);
+        return member;
+      }),
+    );
   }
 }

@@ -365,4 +365,41 @@ describe('AuditService', () => {
     );
     expect(repository.create).not.toHaveBeenCalled();
   });
+
+  it('shares one node budget across large adversarial before and after payloads', async () => {
+    repository.create.mockResolvedValue(AUDIT_ROW);
+    const oversized = 'k'.repeat(300);
+    const before: Record<string, unknown> = Object.fromEntries(
+      Array.from({ length: 600 }, (_, index) => [`before${index}`, `visible-${index}`]),
+    );
+    before['password'] = 'service-secret';
+    before[oversized] = 'oversized-secret';
+    const after: Record<string, unknown> = Object.fromEntries(
+      Array.from({ length: 600 }, (_, index) => [
+        `after${index}`,
+        index % 2 === 0 ? `after-value-${index}` : 'token=after-secret',
+      ]),
+    );
+
+    await service.record(tx(), makeInput({ before, after }));
+
+    const [, data] = repository.create.mock.calls[0] as [unknown, Record<string, unknown>];
+    const beforeResult = data['before'] as Record<string, unknown>;
+    const afterResult = data['after'] as Record<string, unknown>;
+    const serialized = JSON.stringify({ before: beforeResult, after: afterResult });
+
+    expect(Object.keys(beforeResult)).toHaveLength(602);
+    expect(beforeResult['password']).toBe('[REDACTED]');
+    expect(beforeResult['[REDACTED: key exceeds max length 128]']).toBe('[REDACTED]');
+    const afterKeys = Object.keys(afterResult);
+    expect(afterKeys).toHaveLength(397);
+    expect(afterKeys).toContain('[TRUNCATED]');
+    expect(afterResult['[TRUNCATED]']).toBe(
+      '[TRUNCATED: global node limit 1000 exceeded; remaining object keys omitted]',
+    );
+    expect(serialized).not.toContain('service-secret');
+    expect(serialized).not.toContain('oversized-secret');
+    expect(serialized).not.toContain('after-secret');
+    expect(serialized).not.toContain(oversized);
+  });
 });

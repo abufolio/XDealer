@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CompanyMember } from '../generated/prisma/client.js';
+import type { CompanyMember, Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
 
@@ -23,7 +23,11 @@ describe('CompanyMembersRepository', () => {
     updateMany: ReturnType<typeof vi.fn>;
   };
   let role: { findFirst: ReturnType<typeof vi.fn> };
-  let prisma: { companyMember: typeof companyMember; role: typeof role; $transaction: ReturnType<typeof vi.fn> };
+  let prisma: {
+    companyMember: typeof companyMember;
+    role: typeof role;
+    $transaction: ReturnType<typeof vi.fn>;
+  };
   let repository: CompanyMembersRepository;
 
   beforeEach(() => {
@@ -103,27 +107,48 @@ describe('CompanyMembersRepository', () => {
     expect(role.findFirst).toHaveBeenCalledWith({ where: { id: 'role-1' } });
   });
 
-  it('revokes an active membership in a transaction', async () => {
+  it('runs a callback in one Prisma transaction with the transaction client', async () => {
+    const operation = vi.fn(async (tx: Prisma.TransactionClient) => {
+      expect((tx as unknown as { marker?: string }).marker).toBe('caller-transaction');
+      return 'done';
+    });
+    prisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({ marker: 'caller-transaction' }),
+    );
+
+    const result = await repository.transaction(operation);
+
+    expect(result).toBe('done');
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(operation).toHaveBeenCalledOnce();
+  });
+
+  it('marks an active membership removed through the supplied transaction', async () => {
     companyMember.updateMany.mockResolvedValue({ count: 1 });
     companyMember.findFirst.mockResolvedValue({ ...MEMBER, status: 'removed' });
+    const tx = { companyMember } as never;
 
-    const result = await repository.revokeMembership('company-1', 'user-2');
+    const result = await repository.markMembershipRemoved(tx, 'company-1', 'user-2');
 
     expect(result).toMatchObject({ status: 'removed' });
-    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(companyMember.updateMany).toHaveBeenCalledWith({
       where: { companyId: 'company-1', userId: 'user-2', status: 'active' },
       data: { status: 'removed' },
+    });
+    expect(companyMember.findFirst).toHaveBeenCalledWith({
+      where: { companyId: 'company-1', userId: 'user-2' },
     });
   });
 
   it('throws 404 when the membership is not active', async () => {
     companyMember.updateMany.mockResolvedValue({ count: 0 });
+    const tx = { companyMember } as never;
 
     await expect(
-      repository.revokeMembership('company-1', 'user-2'),
+      repository.markMembershipRemoved(tx, 'company-1', 'user-2'),
     ).rejects.toThrow();
 
-    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(companyMember.findFirst).not.toHaveBeenCalled();
   });
 });

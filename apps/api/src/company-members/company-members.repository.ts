@@ -17,8 +17,9 @@ export interface CompanyMemberPage {
  * Persistence for `company_members`.
  *
  * CompanyMembersModule is the sole writer of this table. Reads are scoped by
- * `company_id`; pagination is deterministic. Membership removal is performed
- * inside a single Prisma transaction so a failure rolls back the status change.
+ * `company_id`; pagination is deterministic. Membership removal runs in one
+ * caller-owned transaction so the status change and the AdminModule grant
+ * cleanup commit or roll back together.
  */
 @Injectable()
 export class CompanyMembersRepository {
@@ -55,26 +56,36 @@ export class CompanyMembersRepository {
     return this.prisma.role.findFirst({ where: { id } });
   }
 
-  async revokeMembership(companyId: string, userId: string): Promise<CompanyMember> {
-    return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.companyMember.updateMany({
-        where: { companyId, userId, status: 'active' },
-        data: { status: 'removed' },
-      });
+  transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction((tx) => operation(tx));
+  }
 
-      if (updated.count !== 1) {
-        throw new NotFoundException();
-      }
-
-      const member = await tx.companyMember.findFirst({
-        where: { companyId, userId },
-      });
-
-      if (member === null) {
-        throw new NotFoundException();
-      }
-
-      return member;
+  /**
+   * Mark the active membership removed. The UPDATE takes the membership row
+   * `FOR UPDATE` lock before the caller invokes AdminModule grant cleanup.
+   */
+  async markMembershipRemoved(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    userId: string,
+  ): Promise<CompanyMember> {
+    const updated = await tx.companyMember.updateMany({
+      where: { companyId, userId, status: 'active' },
+      data: { status: 'removed' },
     });
+
+    if (updated.count !== 1) {
+      throw new NotFoundException();
+    }
+
+    const member = await tx.companyMember.findFirst({
+      where: { companyId, userId },
+    });
+
+    if (member === null) {
+      throw new NotFoundException();
+    }
+
+    return member;
   }
 }

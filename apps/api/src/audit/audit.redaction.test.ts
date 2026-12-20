@@ -760,4 +760,100 @@ describe('redactAuditPayload', () => {
     expect(result[OBJECT_TRUNCATION_KEY_CANDIDATE]).toBe(7);
     expect(result[`${OBJECT_TRUNCATION_KEY_CANDIDATE}#1`]).toBe(OBJECT_TRUNCATION_MARKER);
   });
+
+  it('preserves own constructor and prototype keys without changing prototypes', () => {
+    const parsed = JSON.parse(
+      '{"constructor":"ctor-value","prototype":"proto-value","__proto__":{"polluted":"no"},"safe":1}',
+    ) as Record<string, unknown>;
+    const result = redactAuditPayload(parsed) as Record<string, unknown>;
+
+    expect(Object.prototype.hasOwnProperty.call(result, 'constructor')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(result, 'prototype')).toBe(true);
+    expect(result['constructor']).toBe('ctor-value');
+    expect(result['prototype']).toBe('proto-value');
+    expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect((Object.prototype as { polluted?: unknown }).polluted).toBeUndefined();
+    expect(({} as { constructor?: unknown }).constructor).toBe(Object);
+    expect(result['safe']).toBe(1);
+  });
+
+  it('handles a cyclic object with an oversized key and an own __proto__ key', () => {
+    const oversized = 'x'.repeat(300);
+    const input: Record<string, unknown> = { safe: 'visible' };
+    Object.defineProperty(input, '__proto__', {
+      value: input,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    Object.defineProperty(input, oversized, {
+      value: 'cyclic-oversized-secret',
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    input['self'] = input;
+
+    const result = redactAuditPayload(input) as Record<string, unknown>;
+    const serialized = JSON.stringify(result);
+
+    expect(Object.prototype.hasOwnProperty.call(result, '__proto__')).toBe(true);
+    expect(result['__proto__']).toBe('[Circular]');
+    expect(result['self']).toBe('[Circular]');
+    expect(result[OVERSIZED_KEY_MARKER]).toBe(REDACTED);
+    expect(result['safe']).toBe('visible');
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(serialized).not.toContain(oversized);
+    expect(serialized).not.toContain('cyclic-oversized-secret');
+  });
+
+  it('applies exact string length boundaries around 2000 and the 2256-code-point input prefix', () => {
+    const at1999 = 'z'.repeat(1999);
+    const at2000 = 'z'.repeat(2000);
+    const at2001 = 'z'.repeat(2001);
+    expect(redactAuditString(at1999)).toBe(at1999);
+    expect(redactAuditString(at2000)).toBe(at2000);
+    expect(redactAuditString(at2001)).toBe(`${'z'.repeat(2000)}${STRING_TRUNCATION_SUFFIX}`);
+
+    for (const length of [2255, 2256, 2257] as const) {
+      const input = 'w'.repeat(length);
+      const result = redactAuditString(input);
+      expect(result).toBe(`${'w'.repeat(2000)}${STRING_TRUNCATION_SUFFIX}`);
+    }
+
+    for (const length of [2255, 2256, 2257] as const) {
+      const tail = 'password=BoundarySecretValue';
+      const input = `${'w'.repeat(length)}${tail}`;
+      const result = redactAuditString(input);
+      expect(result).not.toContain('BoundarySecretValue');
+      expect(result).not.toContain('password');
+      expect(result.endsWith(STRING_TRUNCATION_SUFFIX)).toBe(true);
+    }
+
+    const emojiBoundary = '😀'.repeat(2256);
+    const emojiResult = redactAuditString(emojiBoundary);
+    expect(emojiResult).toBe(`${'😀'.repeat(2000)}${STRING_TRUNCATION_SUFFIX}`);
+  });
+
+  it('handles 100,000 oversized keys within the shared node budget', () => {
+    const input: Record<string, string> = {};
+    for (let index = 0; index < 100_000; index += 1) {
+      input[`k${String(index).padStart(6, '0')}${'q'.repeat(130)}`] = `value-${index}`;
+    }
+
+    const result = redactAuditPayload(input) as Record<string, unknown>;
+    const keys = Object.keys(result);
+    const serialized = JSON.stringify(result);
+
+    expect(keys).toHaveLength(AUDIT_PAYLOAD_NODE_LIMIT);
+    expect(keys).toContain(OBJECT_TRUNCATION_KEY_CANDIDATE);
+    expect(result[OBJECT_TRUNCATION_KEY_CANDIDATE]).toBe(OBJECT_TRUNCATION_MARKER);
+    expect(keys.filter((key) => key === OBJECT_TRUNCATION_KEY_CANDIDATE)).toHaveLength(1);
+    expect(keys.filter((key) => result[key] === REDACTED)).toHaveLength(
+      AUDIT_PAYLOAD_NODE_LIMIT - 1,
+    );
+    expect(serialized).not.toContain('value-');
+    expect(serialized).not.toContain('q'.repeat(50));
+  });
 });

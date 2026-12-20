@@ -289,10 +289,10 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Operations:** `dashboard`, `dealers`, `catalog`, `brands`, `ads`, `plans`, `complaints`, `grantPlatformRole`, `revokePlatformRole`, `grantPermission`, `revokePermission`, `revokeCompanyScopedGrants`.
 - **Dependencies:** all admin-facing modules; it does not import `CompanyMembersModule` (`CompanyMembersModule` calls `AdminModule`'s public revoke operation), so the dependency direction adds no cycle.
 - **Authorization:** `dealer:moderate`, `product:moderate`, `advertisement:manage`, `plan:manage`; individual permission grants only by Super Admin (Q-Identity-07).
-- **Rules:** admin actions audited; platform role must have `scope = 'platform'`; individual grants need a reason and expiry, forbid self-grant, and are audited on grant and revoke. Platform role and permission revocation keep history (`revoked_at`/`revoked_by`); re-grant revokes the old row and inserts a new row in one transaction. A company-scoped grant first locks the active `company_members` row `FOR SHARE` and re-checks active status; grant and removal paths use membership → grants lock order. Retry `23505` only when the violated constraint name matches an expected active partial unique index; roll back, re-read and retry at most once, then return a deterministic conflict. `revokeCompanyScopedGrants(userId, companyId, actorId, tx)` is the public operation called by `CompanyMembersModule.remove` inside the same transaction: lock active company-scoped grant rows `FOR UPDATE` in ascending id order, set revoke fields, write audit rows through `AuditModule.record`, and return. With `tx`, it must not open a nested transaction, commit or roll back; any failure propagates and rolls back the whole transaction.
-- **Writer boundary:** role/permission catalog and `role_permissions` matrix ownership is open under TD-01; no writer is assumed here. `AdminModule` is the sole writer of `user_roles` and `user_permissions`.
-- **Events:** none own.
-- **Testing:** permission gating per admin endpoint; platform-role scope guard; grant/revoke audit and expiry; self-grant denial; company-scoped reserved-permission denial; company-scoped grant membership lock and rejection for removed/inactive membership; grant vs removal race in both orders; simultaneous grant/re-grant `23505` retry only for named indexes, at most once, with rollback and fresh re-read; membership-removal transaction handoff commits or rolls back as one unit; boundary test proves `CompanyMembersModule` never writes `user_permissions`.
+- **Rules:** internal grant lifecycle is implemented without HTTP controllers. Admin actions are audited through `AuditService.record(tx, input)` in the same transaction; audit action names and payload snapshots are provisional until the owner fixes the event contract. Platform role must have `scope = 'platform'`; individual grants need a non-empty reason of at most 255 code points and a future expiry, forbid self-grant, and are audited on grant and revoke. An active, unexpired grant is returned unchanged (idempotent, no new audit). An expired active grant is revoked and a new row is inserted in one transaction. Platform role and permission revocation keep history (`revoked_at`/`revoked_by`) and do not hard-delete. A company-scoped grant locks the active `company_members` row `FOR SHARE`, re-checks active status, then locks any existing active grant `FOR UPDATE`. Grant and removal paths use membership → grants lock order. Retry `23505` only when the reported constraint/index name exactly matches an expected active partial unique index; roll back, re-read in a fresh transaction and retry at most once, then return a deterministic conflict. If the constraint name is not readable, do not retry. `revokeCompanyScopedGrants(userId, companyId, actorId, tx)` is the public operation called by `CompanyMembersModule.revokeMembership` inside the same transaction: lock membership before grants, lock active company-scoped grant rows `FOR UPDATE` in ascending id order, set revoke fields, write audit rows through `AuditModule.record`, and return the revoked count. With `tx`, it never opens, commits or rolls back a transaction; any failure propagates so the caller rolls back the whole operation.
+- **Writer boundary:** role/permission catalog and `role_permissions` matrix ownership is open under TD-01; no writer is assumed here. `AdminModule` is the sole writer of `user_roles` and `user_permissions`; it locks `company_members` read-only and never writes it. `CompanyMembersModule` calls `AdminService.revokeCompanyScopedGrants` and never writes `user_permissions`.
+- **Events:** provisionally `admin.platform_role.granted`, `admin.platform_role.revoked`, `admin.user_permission.granted`, `admin.user_permission.revoked`; final names and payloads remain an owner decision.
+- **Testing:** platform-role scope guard, active idempotency and revoked-history preservation; grant/revoke audit and expiry; self-grant denial; company-scoped reserved-permission denial; company-scoped grant membership lock and rejection for removed/inactive membership; named-index `23505` retry once in a fresh transaction and no retry for other or unreadable conflicts; membership-removal transaction handoff with cleanup failure propagation; lock-order checks; boundary test proves `CompanyMembersModule` never writes `user_permissions` and `AdminModule` never writes `company_members`. PostgreSQL row-lock and rollback behavior is not verified by mocks.
 
 ## 25. AuditModule
 
@@ -306,10 +306,17 @@ Global rules `[ARCHITECTURE_DECISION]`:
   Unicode code points before normalization and limited to 128; oversized names become a bounded marker key and their
   values are replaced without traversal. Normal-length names are redacted with the free-text policy, and sanitized-key
   or marker collisions receive deterministic `#n` suffixes. Output properties are own data properties, so `__proto__`
-  is preserved safely. Reached unsupported object values and non-finite numbers reject; values hidden by sensitive,
-  phone or oversized keys or by depth/node limits become markers; Date, Error, bigint, function and symbol use
-  supported conversions. `userAgent` original input must be at most 255 code points; redacted output is bounded to
-  255 code points without splitting markers.
+  is preserved safely. The 128-code-point limit applies to the original input key, measured before normalization. A
+  normal-length input key can grow after embedded secrets or PII are replaced, so the sanitized output key can be
+  longer than 128 code points; it stays bounded by the free-text redaction limit (2000 code points plus the
+  truncation marker). Oversized input keys (more than 128 code points) become the fixed marker key and their values
+  are replaced with `[REDACTED]` without traversal. Values under sensitive or redacted property names, and values
+  under oversized keys, are replaced with `[REDACTED]` without traversal. Phone-key strings are masked as `***last4`
+  (four or fewer digits become `[REDACTED]`); non-string phone-key values become `[REDACTED]`. Reached unsupported
+  object values and non-finite numbers reject; values hidden by sensitive, phone, redacted-key or oversized-key
+  rules or by depth/node limits become markers; Date, Error, bigint, function and symbol use supported conversions.
+  `userAgent` original input must be at most 255 code points; redacted output is bounded to 255 code points without
+  splitting markers.
   Dependency-cruiser blocks imports of `AuditRepository` and audit internals. The source boundary test detects literal
   `auditLog`, `AuditRepository` and `audit_logs` references in `apps/api/src` TypeScript files, including literal raw SQL
   calls (`$executeRaw`, `$queryRaw` and the unsafe variants). Static scanning does not detect computed delegate access
@@ -321,8 +328,9 @@ Global rules `[ARCHITECTURE_DECISION]`:
   but not the hash algorithm, encoding, minimum length, salt/HMAC key management or rotation; those remain owner
   decisions.
 - **Events:** none.
-- **Testing:** immutability, redaction, single per-record payload budget, property-name length and redaction, marker
-  collisions, `__proto__` preservation, `userAgent` redaction bounds, ownership literal boundary, and dynamic SQL
+- **Testing:** immutability, redaction, single per-record payload budget, property-name input limit and sanitized
+  output growth, marker collisions, `__proto__`/`constructor`/`prototype` own keys, cyclic plus oversized-key cases,
+  exact string boundaries, large key counts, `userAgent` redaction bounds, ownership literal boundary, and dynamic SQL
   bypass fixture.
 
 ## 26. TelegramModule

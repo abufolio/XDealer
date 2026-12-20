@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ConflictException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import type { CompanyMember } from '../generated/prisma/client.js';
+import type { AdminService } from '../admin/admin.service.js';
 import type { CompaniesService } from '../companies/companies.service.js';
 import type { CompanyMembersRepository } from './company-members.repository.js';
 import { CompanyMembersService } from './company-members.service.js';
@@ -15,7 +21,8 @@ type MockRepository = {
   findMembership: ReturnType<typeof vi.fn>;
   findPageForCompany: ReturnType<typeof vi.fn>;
   findRoleById: ReturnType<typeof vi.fn>;
-  revokeMembership: ReturnType<typeof vi.fn>;
+  transaction: ReturnType<typeof vi.fn>;
+  markMembershipRemoved: ReturnType<typeof vi.fn>;
 };
 
 function makeRepository(): MockRepository {
@@ -24,7 +31,8 @@ function makeRepository(): MockRepository {
     findMembership: vi.fn(),
     findPageForCompany: vi.fn(),
     findRoleById: vi.fn(),
-    revokeMembership: vi.fn(),
+    transaction: vi.fn(),
+    markMembershipRemoved: vi.fn(),
   };
 }
 
@@ -32,17 +40,29 @@ function makeCompanies(): { getCompany: ReturnType<typeof vi.fn> } {
   return { getCompany: vi.fn().mockResolvedValue({ id: 'company-1' }) };
 }
 
+function makeAdmin(): { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> } {
+  return { revokeCompanyScopedGrants: vi.fn().mockResolvedValue(0) };
+}
+
 describe('CompanyMembersService', () => {
   let repository: MockRepository;
   let companies: { getCompany: ReturnType<typeof vi.fn> };
+  let admin: { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> };
+  let tx: { marker: string; $transaction: ReturnType<typeof vi.fn> };
   let service: CompanyMembersService;
 
   beforeEach(() => {
     repository = makeRepository();
     companies = makeCompanies();
+    admin = makeAdmin();
+    tx = { marker: 'caller-transaction', $transaction: vi.fn() };
+    repository.transaction.mockImplementation(async (operation: (client: unknown) => Promise<unknown>) =>
+      operation(tx),
+    );
     service = new CompanyMembersService(
       repository as unknown as CompanyMembersRepository,
       companies as unknown as CompaniesService,
+      admin as unknown as AdminService,
     );
   });
 
@@ -202,15 +222,52 @@ describe('CompanyMembersService', () => {
     expect(repository.findPageForCompany).not.toHaveBeenCalled();
   });
 
-  it('revokes a membership', async () => {
+  it('revokes membership and grants in one caller-owned transaction', async () => {
     const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
-    repository.revokeMembership.mockResolvedValue(revoked);
+    repository.markMembershipRemoved.mockResolvedValue(revoked);
+    admin.revokeCompanyScopedGrants.mockResolvedValue(2);
 
     const result = await service.revokeMembership('company-1', 'user-2', 'user-1');
 
     expect(result).toBe(revoked);
     expect(companies.getCompany).toHaveBeenCalledWith('user-1', 'company-1');
-    expect(repository.revokeMembership).toHaveBeenCalledWith('company-1', 'user-2');
+    expect(repository.transaction).toHaveBeenCalledOnce();
+    expect(repository.markMembershipRemoved).toHaveBeenCalledWith(
+      tx,
+      'company-1',
+      'user-2',
+    );
+    expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledWith(
+      'user-2',
+      'company-1',
+      'user-1',
+      tx,
+    );
+    expect(tx.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('propagates an AdminModule cleanup failure so the transaction can roll back', async () => {
+    const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
+    const failure = new Error('grant cleanup failed');
+    repository.markMembershipRemoved.mockResolvedValue(revoked);
+    admin.revokeCompanyScopedGrants.mockRejectedValue(failure);
+
+    await expect(
+      service.revokeMembership('company-1', 'user-2', 'user-1'),
+    ).rejects.toBe(failure);
+
+    expect(repository.transaction).toHaveBeenCalledOnce();
+    expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledOnce();
+  });
+
+  it('never calls AdminModule when the active membership is missing', async () => {
+    repository.markMembershipRemoved.mockRejectedValue(new NotFoundException());
+
+    await expect(
+      service.revokeMembership('company-1', 'user-2', 'user-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
   });
 
   it('throws 404 when revoking outside the tenant', async () => {
@@ -220,11 +277,13 @@ describe('CompanyMembersService', () => {
       service.revokeMembership('company-1', 'user-2', 'user-3'),
     ).rejects.toBeInstanceOf(NotFoundException);
 
-    expect(repository.revokeMembership).not.toHaveBeenCalled();
+    expect(repository.transaction).not.toHaveBeenCalled();
+    expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
   });
 
   it('maps a revoke failure to 404', async () => {
-    repository.revokeMembership.mockRejectedValue(new NotFoundException());
+    repository.transaction.mockRejectedValue(new NotFoundException());
+    repository.markMembershipRemoved.mockRejectedValue(new NotFoundException());
 
     await expect(
       service.revokeMembership('company-1', 'user-2', 'user-1'),
