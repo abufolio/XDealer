@@ -301,9 +301,29 @@ Global rules `[ARCHITECTURE_DECISION]`:
 - **Operations:** `record`, `list`.
 - **Dependencies:** none (called by all).
 - **Authorization:** `audit:read`.
-- **Rules:** append-only; no update/delete; redact secrets.
+- **Rules:** append-only; no update/delete; redact secrets; all `audit_logs` writes go through `AuditService.record(tx, input)`.
+  One payload node budget (1000 nodes) is shared by `before` and `after` per record. Property names are measured in
+  Unicode code points before normalization and limited to 128; oversized names become a bounded marker key and their
+  values are replaced without traversal. Normal-length names are redacted with the free-text policy, and sanitized-key
+  or marker collisions receive deterministic `#n` suffixes. Output properties are own data properties, so `__proto__`
+  is preserved safely. Reached unsupported object values and non-finite numbers reject; values hidden by sensitive,
+  phone or oversized keys or by depth/node limits become markers; Date, Error, bigint, function and symbol use
+  supported conversions. `userAgent` original input must be at most 255 code points; redacted output is bounded to
+  255 code points without splitting markers.
+  Dependency-cruiser blocks imports of `AuditRepository` and audit internals. The source boundary test detects literal
+  `auditLog`, `AuditRepository` and `audit_logs` references in `apps/api/src` TypeScript files, including literal raw SQL
+  calls (`$executeRaw`, `$queryRaw` and the unsafe variants). Static scanning does not detect computed delegate access
+  or dynamically constructed SQL table names. An AST ban on all raw SQL outside AuditModule is not added because the
+  health check legitimately uses `$queryRaw` for `SELECT 1`. Database privileges remain the final enforcement layer.
+  Product phone
+  format is E.164; accepted local phone formats and numeric business identifier formats remain open, local separated
+  forms are masked conservatively and bare local digit strings are not masked. Approved docs fix `ip_hash varchar(64)`
+  but not the hash algorithm, encoding, minimum length, salt/HMAC key management or rotation; those remain owner
+  decisions.
 - **Events:** none.
-- **Testing:** immutability, redaction.
+- **Testing:** immutability, redaction, single per-record payload budget, property-name length and redaction, marker
+  collisions, `__proto__` preservation, `userAgent` redaction bounds, ownership literal boundary, and dynamic SQL
+  bypass fixture.
 
 ## 26. TelegramModule
 

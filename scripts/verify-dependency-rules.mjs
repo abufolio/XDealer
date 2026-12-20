@@ -91,6 +91,16 @@ const FILES = {
   // deep import through the package name, bypassing the public exports entry.
   'apps/api/src/bad-deep-package-import.ts':
     "import { contract } from '@xdealer/shared/src/contracts/health.js';\n\nexport const bad = contract;\n",
+  // direct import of the private audit repository outside AuditModule.
+  'apps/api/src/audit/audit.repository.ts': 'export class AuditRepository {}\n',
+  'apps/api/src/audit/audit.service.ts':
+    "import { AuditRepository } from './audit.repository.js';\n\nexport const allowed = AuditRepository;\n",
+  'apps/api/src/bad-audit-repository.ts':
+    "import { AuditRepository } from './audit/audit.repository.js';\n\nexport const bad = AuditRepository;\n",
+  // import of another audit internal outside AuditModule.
+  'apps/api/src/bad-audit-internal.ts':
+    "import { redactAuditPayload } from './audit/audit.redaction.js';\n\nexport const bad = redactAuditPayload;\n",
+  'apps/api/src/audit/audit.redaction.ts': 'export const redactAuditPayload = () => {};\n',
   // module cycle.
   'apps/api/src/cycle-a.ts': "import { b } from './cycle-b.js';\n\nexport const a = b;\n",
   'apps/api/src/cycle-b.ts': "import { a } from './cycle-a.js';\n\nexport const b = a;\n",
@@ -144,6 +154,16 @@ const CASES = [
     rule: 'no-unresolvable',
     kind: 'package subpath @xdealer/shared/src/... (not exported)',
   },
+  {
+    file: 'apps/api/src/bad-audit-repository.ts',
+    rule: 'audit-repository-private',
+    kind: 'direct AuditRepository import',
+  },
+  {
+    file: 'apps/api/src/bad-audit-internal.ts',
+    rule: 'audit-internal-private',
+    kind: 'audit internal import',
+  },
   { file: 'apps/api/src/cycle-a.ts', rule: 'no-circular', kind: 'cycle' },
 ];
 
@@ -151,6 +171,7 @@ const LEGAL_FILES = [
   'apps/api/src/main.ts',
   'apps/api/src/legal.ts',
   'apps/api/src/legal-shared.ts',
+  'apps/api/src/audit/audit.service.ts',
   'apps/web/app/page.ts',
   'packages/shared/src/index.ts',
   'packages/shared/src/contracts/health.ts',

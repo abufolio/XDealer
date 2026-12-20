@@ -108,6 +108,25 @@ module.exports = {
       },
     },
     {
+      name: 'audit-repository-private',
+      severity: 'error',
+      comment:
+        'AuditRepository is private to AuditModule. Other modules must call AuditService.record(tx, input) and must not write audit_logs directly.',
+      from: { path: '^apps/api/src/', pathNot: '^apps/api/src/audit/' },
+      to: { path: '^apps/api/src/audit/audit\\.repository\\.ts$' },
+    },
+    {
+      name: 'audit-internal-private',
+      severity: 'error',
+      comment:
+        'Only AuditModule, AuditService and AuditRecordInput are public audit entries. Other modules must not import audit internals such as redaction code.',
+      from: { path: '^apps/api/src/', pathNot: '^apps/api/src/audit/' },
+      to: {
+        path: '^apps/api/src/audit/',
+        pathNot: '^apps/api/src/audit/(audit\\.module|audit\\.service|audit\\.types)\\.ts$',
+      },
+    },
+    {
       name: 'no-unresolvable',
       severity: 'error',
       comment:
