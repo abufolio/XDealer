@@ -396,3 +396,47 @@ describe('loadConfig', () => {
     expectIssues(withEnv({ PORT: undefined }));
   });
 });
+
+describe('access-token issuer configuration', () => {
+  it('accepts a non-URL issuer string', () => {
+    const config = validateConfig(
+      withEnv({
+        ACCESS_TOKEN_ISSUER: 'xdealer-api',
+        ACCESS_TOKEN_AUDIENCE: 'xdealer-api',
+        ACCESS_TOKEN_CLIENT_ID: 'xdealer-web',
+        ACCESS_TOKEN_SIGNING_KID: 'kid-1',
+        ACCESS_TOKEN_SIGNING_KEY_FILE: '/tmp/private.pem',
+        ACCESS_TOKEN_KEYRING_FILE: '/tmp/keyring.json',
+      }),
+    );
+    expect(config.accessToken.issuer).toBe('xdealer-api');
+  });
+
+  it('rejects a whitespace-only issuer', () => {
+    const error = expectIssues(
+      withEnv({
+        ACCESS_TOKEN_ISSUER: '   ',
+        ACCESS_TOKEN_AUDIENCE: 'xdealer-api',
+        ACCESS_TOKEN_CLIENT_ID: 'xdealer-web',
+        ACCESS_TOKEN_SIGNING_KID: 'kid-1',
+        ACCESS_TOKEN_SIGNING_KEY_FILE: '/tmp/private.pem',
+        ACCESS_TOKEN_KEYRING_FILE: '/tmp/keyring.json',
+      }),
+    );
+    expect(issueKeys(error)).toContain('ACCESS_TOKEN_ISSUER');
+  });
+
+  it('rejects a padded issuer', () => {
+    const error = expectIssues(
+      withEnv({
+        ACCESS_TOKEN_ISSUER: ' xdealer-api',
+        ACCESS_TOKEN_AUDIENCE: 'xdealer-api',
+        ACCESS_TOKEN_CLIENT_ID: 'xdealer-web',
+        ACCESS_TOKEN_SIGNING_KID: 'kid-1',
+        ACCESS_TOKEN_SIGNING_KEY_FILE: '/tmp/private.pem',
+        ACCESS_TOKEN_KEYRING_FILE: '/tmp/keyring.json',
+      }),
+    );
+    expect(issueKeys(error)).toContain('ACCESS_TOKEN_ISSUER');
+  });
+});

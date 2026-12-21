@@ -1,12 +1,14 @@
 import { Controller, Get, Inject } from '@nestjs/common';
 import type { LivenessResponse, ReadinessResponse } from '@xdealer/shared';
 
+import { Public } from '../auth/public.decorator.js';
 import { PassthroughHttpException } from '../common/passthrough.exception.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** Upper bound for the readiness ping so a probe returns instead of hanging. */
 export const READINESS_QUERY_TIMEOUT_MS = 1000;
 
+@Public()
 @Controller()
 export class HealthController {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}

@@ -10,7 +10,7 @@ import {
 
 import { Prisma } from '../generated/prisma/client.js';
 import type { CompanyMember } from '../generated/prisma/client.js';
-import type { AdminService } from '../admin/admin.service.js';
+import type { AdminMembershipGrantCleanup } from '../admin/admin.membership-grant-cleanup.js';
 import type { AuthorizationProvider } from '../common/authorization.js';
 import type { CompaniesService } from '../companies/companies.service.js';
 import type { CompanyMembersRepository } from './company-members.repository.js';
@@ -42,18 +42,18 @@ function makeCompanies(): { getCompany: ReturnType<typeof vi.fn> } {
   return {
     getCompany: vi
       .fn()
-      .mockResolvedValue({ id: 'company-1', primaryUserId: 'owner-1' }),
+      .mockResolvedValue({ id: '33333333-3333-4333-8333-333333333333', primaryUserId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' }),
   };
 }
 
-function makeAdmin(): { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> } {
+function makeCleanup(): { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> } {
   return { revokeCompanyScopedGrants: vi.fn().mockResolvedValue(0) };
 }
 
 describe('CompanyMembersService', () => {
   let repository: MockRepository;
   let companies: { getCompany: ReturnType<typeof vi.fn> };
-  let admin: { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> };
+  let cleanup: { revokeCompanyScopedGrants: ReturnType<typeof vi.fn> };
   let authorization: { authorize: ReturnType<typeof vi.fn> };
   let tx: { marker: string; $transaction: ReturnType<typeof vi.fn> };
   let service: CompanyMembersService;
@@ -61,7 +61,7 @@ describe('CompanyMembersService', () => {
   beforeEach(() => {
     repository = makeRepository();
     companies = makeCompanies();
-    admin = makeAdmin();
+    cleanup = makeCleanup();
     authorization = { authorize: vi.fn().mockReturnValue({ allowed: true }) };
     tx = { marker: 'caller-transaction', $transaction: vi.fn() };
     repository.transaction.mockImplementation(async (operation: (client: unknown) => Promise<unknown>) =>
@@ -70,24 +70,24 @@ describe('CompanyMembersService', () => {
     service = new CompanyMembersService(
       repository as unknown as CompanyMembersRepository,
       companies as unknown as CompaniesService,
-      admin as unknown as AdminService,
+      cleanup as unknown as AdminMembershipGrantCleanup,
       authorization as unknown as AuthorizationProvider,
     );
   });
 
   it('adds a member when the company and role are valid', async () => {
     const created = { id: 'member-1' } as unknown as CompanyMember;
-    repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'company' });
+    repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'company' });
     repository.create.mockResolvedValue(created);
 
-    const result = await service.addMember('company-1', 'user-1', {
-      userId: 'user-2',
-      roleId: 'role-1',
+    const result = await service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+      userId: '22222222-2222-4222-8222-222222222222',
+      roleId: '66666666-6666-4666-8666-666666666666',
     } as AddCompanyMemberDto);
 
     expect(result).toBe(created);
-    expect(companies.getCompany).toHaveBeenCalledWith('user-1', 'company-1');
-    expect(repository.findRoleById).toHaveBeenCalledWith('role-1');
+    expect(companies.getCompany).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333');
+    expect(repository.findRoleById).toHaveBeenCalledWith('66666666-6666-4666-8666-666666666666');
     expect(repository.create).toHaveBeenCalledOnce();
   });
 
@@ -95,9 +95,9 @@ describe('CompanyMembersService', () => {
     repository.findRoleById.mockResolvedValue(null);
 
     await expect(
-      service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
@@ -105,12 +105,12 @@ describe('CompanyMembersService', () => {
   });
 
   it('rejects a role with platform scope', async () => {
-    repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'platform' });
+    repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'platform' });
 
     await expect(
-      service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
@@ -118,7 +118,7 @@ describe('CompanyMembersService', () => {
   });
 
   it('maps a duplicate membership to 409', async () => {
-    repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'company' });
+    repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'company' });
     const error = new Prisma.PrismaClientKnownRequestError('duplicate', {
       code: 'P2002',
       clientVersion: '7.10.1',
@@ -126,15 +126,15 @@ describe('CompanyMembersService', () => {
     repository.create.mockRejectedValue(error);
 
     await expect(
-      service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('maps a foreign key violation to 409', async () => {
-    repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'company' });
+    repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'company' });
     const error = new Prisma.PrismaClientKnownRequestError('foreign key', {
       code: 'P2003',
       clientVersion: '7.10.1',
@@ -142,22 +142,22 @@ describe('CompanyMembersService', () => {
     repository.create.mockRejectedValue(error);
 
     await expect(
-      service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('maps a Prisma initialization error to 503', async () => {
-    repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'company' });
+    repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'company' });
     const error = new Prisma.PrismaClientInitializationError('down', '7.10.1');
     repository.create.mockRejectedValue(error);
 
     await expect(
-      service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
@@ -166,9 +166,9 @@ describe('CompanyMembersService', () => {
     companies.getCompany.mockRejectedValue(new NotFoundException());
 
     await expect(
-      service.addMember('company-1', 'user-2', {
-        userId: 'user-3',
-        roleId: 'role-1',
+      service.addMember('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', {
+        userId: '44444444-4444-4444-8444-444444444444',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto),
     ).rejects.toBeInstanceOf(NotFoundException);
 
@@ -179,12 +179,12 @@ describe('CompanyMembersService', () => {
     const items = [{ id: 'member-1' }] as unknown as CompanyMember[];
     repository.findPageForCompany.mockResolvedValue({ items, total: 3 });
 
-    const result = await service.listMembers('company-1', 'user-1', {
+    const result = await service.listMembers('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
       page: 2,
       limit: 1,
     } as ListCompanyMembersQueryDto);
 
-    expect(repository.findPageForCompany).toHaveBeenCalledWith('company-1', {
+    expect(repository.findPageForCompany).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333', {
       skip: 1,
       take: 1,
     });
@@ -197,9 +197,9 @@ describe('CompanyMembersService', () => {
   it('uses defaults and zero pages when the list is empty', async () => {
     repository.findPageForCompany.mockResolvedValue({ items: [], total: 0 });
 
-    const result = await service.listMembers('company-1', 'user-1', {} as ListCompanyMembersQueryDto);
+    const result = await service.listMembers('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {} as ListCompanyMembersQueryDto);
 
-    expect(repository.findPageForCompany).toHaveBeenCalledWith('company-1', {
+    expect(repository.findPageForCompany).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333', {
       skip: 0,
       take: 20,
     });
@@ -209,12 +209,12 @@ describe('CompanyMembersService', () => {
   it('caps the requested page size', async () => {
     repository.findPageForCompany.mockResolvedValue({ items: [], total: 0 });
 
-    const result = await service.listMembers('company-1', 'user-1', {
+    const result = await service.listMembers('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
       page: 1,
       limit: 1000,
     } as ListCompanyMembersQueryDto);
 
-    expect(repository.findPageForCompany).toHaveBeenCalledWith('company-1', {
+    expect(repository.findPageForCompany).toHaveBeenCalledWith('33333333-3333-4333-8333-333333333333', {
       skip: 0,
       take: 100,
     });
@@ -225,7 +225,7 @@ describe('CompanyMembersService', () => {
     companies.getCompany.mockRejectedValue(new NotFoundException());
 
     await expect(
-      service.listMembers('company-1', 'user-2', {} as ListCompanyMembersQueryDto),
+      service.listMembers('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', {} as ListCompanyMembersQueryDto),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(repository.findPageForCompany).not.toHaveBeenCalled();
@@ -234,22 +234,22 @@ describe('CompanyMembersService', () => {
   it('revokes membership and grants in one caller-owned transaction', async () => {
     const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
     repository.markMembershipRemoved.mockResolvedValue(revoked);
-    admin.revokeCompanyScopedGrants.mockResolvedValue(2);
+    cleanup.revokeCompanyScopedGrants.mockResolvedValue(2);
 
-    const result = await service.revokeMembership('company-1', 'user-2', 'user-1');
+    const result = await service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111');
 
     expect(result).toBe(revoked);
-    expect(companies.getCompany).toHaveBeenCalledWith('user-1', 'company-1');
+    expect(companies.getCompany).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333');
     expect(repository.transaction).toHaveBeenCalledOnce();
     expect(repository.markMembershipRemoved).toHaveBeenCalledWith(
       tx,
-      'company-1',
-      'user-2',
+      '33333333-3333-4333-8333-333333333333',
+      '22222222-2222-4222-8222-222222222222',
     );
-    expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledWith(
-      'user-2',
-      'company-1',
-      'user-1',
+    expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledWith(
+      '22222222-2222-4222-8222-222222222222',
+      '33333333-3333-4333-8333-333333333333',
+      '11111111-1111-4111-8111-111111111111',
       tx,
     );
     expect(tx.$transaction).not.toHaveBeenCalled();
@@ -259,35 +259,35 @@ describe('CompanyMembersService', () => {
     const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
     const failure = new Error('grant cleanup failed');
     repository.markMembershipRemoved.mockResolvedValue(revoked);
-    admin.revokeCompanyScopedGrants.mockRejectedValue(failure);
+    cleanup.revokeCompanyScopedGrants.mockRejectedValue(failure);
 
     await expect(
-      service.revokeMembership('company-1', 'user-2', 'user-1'),
+      service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBe(failure);
 
     expect(repository.transaction).toHaveBeenCalledOnce();
-    expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledOnce();
+    expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledOnce();
   });
 
   it('never calls AdminModule when the active membership is missing', async () => {
     repository.markMembershipRemoved.mockRejectedValue(new NotFoundException());
 
     await expect(
-      service.revokeMembership('company-1', 'user-2', 'user-1'),
+      service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(NotFoundException);
 
-    expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+    expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
   });
 
   it('throws 404 when revoking outside the tenant', async () => {
     companies.getCompany.mockRejectedValue(new NotFoundException());
 
     await expect(
-      service.revokeMembership('company-1', 'user-2', 'user-3'),
+      service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '44444444-4444-4444-8444-444444444444'),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(repository.transaction).not.toHaveBeenCalled();
-    expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+    expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
   });
 
   it('maps a revoke failure to 404', async () => {
@@ -295,7 +295,7 @@ describe('CompanyMembersService', () => {
     repository.markMembershipRemoved.mockRejectedValue(new NotFoundException());
 
     await expect(
-      service.revokeMembership('company-1', 'user-2', 'user-1'),
+      service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -304,7 +304,7 @@ describe('CompanyMembersService', () => {
       return new CompanyMembersService(
         repository as unknown as CompanyMembersRepository,
         companies as unknown as CompaniesService,
-        admin as unknown as AdminService,
+        cleanup as unknown as AdminMembershipGrantCleanup,
       );
     }
 
@@ -312,12 +312,12 @@ describe('CompanyMembersService', () => {
       [
         'addMember',
         (target) =>
-          target.addMember('company-1', 'user-1', {
-            userId: 'user-2',
-            roleId: 'role-1',
+          target.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+            userId: '22222222-2222-4222-8222-222222222222',
+            roleId: '66666666-6666-4666-8666-666666666666',
           } as AddCompanyMemberDto),
       ],
-      ['revokeMembership', (target) => target.revokeMembership('company-1', 'user-2', 'user-1')],
+      ['revokeMembership', (target) => target.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111')],
     ];
 
     it.each(mutationCalls)('%s fails closed without an authorization provider', async (_name, call) => {
@@ -330,7 +330,7 @@ describe('CompanyMembersService', () => {
       expect(repository.findRoleById).not.toHaveBeenCalled();
       expect(repository.transaction).not.toHaveBeenCalled();
       expect(repository.markMembershipRemoved).not.toHaveBeenCalled();
-      expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
     });
 
     it.each(mutationCalls)('%s is denied when the provider denies staff management', async (_name, call) => {
@@ -341,7 +341,7 @@ describe('CompanyMembersService', () => {
       expect(companies.getCompany).not.toHaveBeenCalled();
       expect(repository.create).not.toHaveBeenCalled();
       expect(repository.transaction).not.toHaveBeenCalled();
-      expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
     });
 
     it.each(mutationCalls)('%s is denied when authorization cannot be verified', async (_name, call) => {
@@ -354,45 +354,45 @@ describe('CompanyMembersService', () => {
 
       expect(companies.getCompany).not.toHaveBeenCalled();
       expect(repository.transaction).not.toHaveBeenCalled();
-      expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
     });
 
     it('requests dealer:staff_manage with the company scope for both mutations', async () => {
-      repository.findRoleById.mockResolvedValue({ id: 'role-1', scope: 'company' });
+      repository.findRoleById.mockResolvedValue({ id: '66666666-6666-4666-8666-666666666666', scope: 'company' });
       repository.create.mockResolvedValue({ id: 'member-1' } as unknown as CompanyMember);
       repository.markMembershipRemoved.mockResolvedValue({
         id: 'member-1',
         status: 'removed',
       } as unknown as CompanyMember);
 
-      await service.addMember('company-1', 'user-1', {
-        userId: 'user-2',
-        roleId: 'role-1',
+      await service.addMember('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {
+        userId: '22222222-2222-4222-8222-222222222222',
+        roleId: '66666666-6666-4666-8666-666666666666',
       } as AddCompanyMemberDto);
-      await service.revokeMembership('company-1', 'user-2', 'user-1');
+      await service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111');
 
       expect(authorization.authorize).toHaveBeenCalledTimes(2);
       expect(authorization.authorize).toHaveBeenNthCalledWith(1, {
-        actorUserId: 'user-1',
+        actorUserId: '11111111-1111-4111-8111-111111111111',
         permission: 'dealer:staff_manage',
-        companyId: 'company-1',
+        companyId: '33333333-3333-4333-8333-333333333333',
       });
       expect(authorization.authorize).toHaveBeenNthCalledWith(2, {
-        actorUserId: 'user-1',
+        actorUserId: '11111111-1111-4111-8111-111111111111',
         permission: 'dealer:staff_manage',
-        companyId: 'company-1',
+        companyId: '33333333-3333-4333-8333-333333333333',
       });
     });
 
     it('protects the company primary owner from removal', async () => {
       await expect(
-        service.revokeMembership('company-1', 'owner-1', 'user-1'),
+        service.revokeMembership('33333333-3333-4333-8333-333333333333', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', '11111111-1111-4111-8111-111111111111'),
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
-      expect(companies.getCompany).toHaveBeenCalledWith('user-1', 'company-1');
+      expect(companies.getCompany).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111', '33333333-3333-4333-8333-333333333333');
       expect(repository.transaction).not.toHaveBeenCalled();
       expect(repository.markMembershipRemoved).not.toHaveBeenCalled();
-      expect(admin.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
     });
 
     it('does not require staff management authorization for listing', async () => {
@@ -400,7 +400,7 @@ describe('CompanyMembersService', () => {
       const closed = serviceWithoutProvider();
 
       await expect(
-        closed.listMembers('company-1', 'user-1', {} as ListCompanyMembersQueryDto),
+        closed.listMembers('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', {} as ListCompanyMembersQueryDto),
       ).resolves.toMatchObject({ data: [] });
 
       expect(authorization.authorize).not.toHaveBeenCalled();
@@ -409,21 +409,131 @@ describe('CompanyMembersService', () => {
     it('keeps membership removal, grant cleanup and audit in one non-nested transaction', async () => {
       const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
       repository.markMembershipRemoved.mockResolvedValue(revoked);
-      admin.revokeCompanyScopedGrants.mockResolvedValue(1);
+      cleanup.revokeCompanyScopedGrants.mockResolvedValue(1);
 
-      await service.revokeMembership('company-1', 'user-2', 'user-1');
+      await service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111');
 
       expect(repository.transaction).toHaveBeenCalledOnce();
       expect(companies.getCompany).toHaveBeenCalledOnce();
       expect(repository.markMembershipRemoved).toHaveBeenCalledOnce();
-      expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledOnce();
-      expect(admin.revokeCompanyScopedGrants).toHaveBeenCalledWith(
-        'user-2',
-        'company-1',
-        'user-1',
+      expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledOnce();
+      expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledWith(
+        '22222222-2222-4222-8222-222222222222',
+        '33333333-3333-4333-8333-333333333333',
+        '11111111-1111-4111-8111-111111111111',
         tx,
       );
       expect(tx.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('UUID canonicalization and owner protection (B3-R1 H-A)', () => {
+    const OWNER_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    const COMPANY_ID = '33333333-3333-4333-8333-333333333333';
+    const ACTOR_ID = '11111111-1111-4111-8111-111111111111';
+    const USER_ID = '22222222-2222-4222-8222-222222222222';
+
+    it.each([
+      ['lowercase', OWNER_ID],
+      ['uppercase', OWNER_ID.toUpperCase()],
+      ['mixed-case', 'AaAaAaAa-BbBb-4cCc-8dDd-EeEeEeEeEeEe'],
+    ])('protects the primary owner from removal with a %s UUID', async (_name, ownerId) => {
+      await expect(
+        service.revokeMembership(COMPANY_ID, ownerId, ACTOR_ID),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(repository.markMembershipRemoved).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
+    });
+
+    it('canonicalizes an uppercase target user and uppercase company UUID during removal', async () => {
+      const targetUserUpper = 'BBBBBBBB-CCCC-4DDD-8EEE-FFFFFFFFFFFF';
+      const companyUpper = 'CCCCCCCC-DDDD-4EEE-8FFF-AAAAAAAAAAAA';
+      const actorUpper = 'DDDDDDDD-EEEE-4FFF-8AAA-BBBBBBBBBBBB';
+      const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
+      repository.markMembershipRemoved.mockResolvedValue(revoked);
+      cleanup.revokeCompanyScopedGrants.mockResolvedValue(2);
+
+      const result = await service.revokeMembership(
+        companyUpper,
+        targetUserUpper,
+        actorUpper,
+      );
+
+      expect(result).toBe(revoked);
+      expect(authorization.authorize).toHaveBeenCalledWith({
+        actorUserId: actorUpper.toLowerCase(),
+        permission: 'dealer:staff_manage',
+        companyId: companyUpper.toLowerCase(),
+      });
+      expect(companies.getCompany).toHaveBeenCalledWith(
+        actorUpper.toLowerCase(),
+        companyUpper.toLowerCase(),
+      );
+      expect(repository.markMembershipRemoved).toHaveBeenCalledWith(
+        tx,
+        companyUpper.toLowerCase(),
+        targetUserUpper.toLowerCase(),
+      );
+      expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledWith(
+        targetUserUpper.toLowerCase(),
+        companyUpper.toLowerCase(),
+        actorUpper.toLowerCase(),
+        tx,
+      );
+    });
+
+    it('canonicalizes mixed-case userId and companyId together before cleanup', async () => {
+      const mixedUser = 'bBbBbBbB-CcCc-4dDd-8eEe-FfFfFfFfFfFf';
+      const mixedCompany = 'cCcCcCcC-dDdD-4eEe-8fFf-AaAaAaAaAaAa';
+      const mixedActor = 'dDdDdDdD-eEeE-4fFf-8aAa-BbBbBbBbBbBb';
+      const revoked = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
+      repository.markMembershipRemoved.mockResolvedValue(revoked);
+      cleanup.revokeCompanyScopedGrants.mockResolvedValue(2);
+
+      await service.revokeMembership(mixedCompany, mixedUser, mixedActor);
+
+      const canonicalUser = mixedUser.toLowerCase();
+      const canonicalCompany = mixedCompany.toLowerCase();
+      const canonicalActor = mixedActor.toLowerCase();
+      expect(repository.markMembershipRemoved).toHaveBeenCalledWith(
+        tx,
+        canonicalCompany,
+        canonicalUser,
+      );
+      expect(cleanup.revokeCompanyScopedGrants).toHaveBeenCalledWith(
+        canonicalUser,
+        canonicalCompany,
+        canonicalActor,
+        tx,
+      );
+    });
+
+    it('rejects malformed UUIDs at the service boundary', async () => {
+      await expect(
+        service.revokeMembership('not-a-uuid', USER_ID, ACTOR_ID),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      await expect(
+        service.revokeMembership(COMPANY_ID, 'not-a-uuid', ACTOR_ID),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      await expect(
+        service.revokeMembership(COMPANY_ID, USER_ID, 'not-a-uuid'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      await expect(
+        service.addMember(COMPANY_ID, ACTOR_ID, {
+          userId: 'not-a-uuid',
+          roleId: '66666666-6666-4666-8666-666666666666',
+        } as AddCompanyMemberDto),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      await expect(
+        service.listMembers('not-a-uuid', ACTOR_ID, {} as ListCompanyMembersQueryDto),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(companies.getCompany).not.toHaveBeenCalled();
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
+      expect(cleanup.revokeCompanyScopedGrants).not.toHaveBeenCalled();
     });
   });
 });

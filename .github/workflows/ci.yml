@@ -57,6 +57,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The boundary checker resolves Prisma Client imports from generated
+      # source. Generate the client before the boundary gate. `prisma generate`
+      # reads the schema only and does not connect to PostgreSQL.
+      - name: Generate Prisma Client
+        run: pnpm --filter @xdealer/api prisma:generate
+
       # Source-based checks: the boundary graph reads source, not dist.
       # They run before the build on purpose.
       - name: Check architecture boundaries and manifests

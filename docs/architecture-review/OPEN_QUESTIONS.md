@@ -238,6 +238,30 @@ Legend: **Blocks** — `DB` schema/migration, `BE` backend behavior, `FE` fronte
 
 ---
 
+## Q-18 — Is self-grant of a platform role forbidden?
+
+- **Blocks:** BE
+- **Owner:** product owner / technical lead
+- **Status:** **Open** — recorded by Task 02.48-B3-R1 (L-E); no behavior change made.
+- **Why it matters:** The approved self-grant ban applies to individual `user_permissions` grants. `UserRole` grants currently have no self-grant rule: a caller that passes `role:manage` authorization may grant a platform role to their own user id.
+- **Alternatives:**
+  - **A — keep current behavior (default).** The authorization provider controls who holds `role:manage`; the service adds no platform-role self-grant restriction.
+  - **B — forbid platform-role self-grant.** Treat the actor's own user id as invalid for `grantPlatformRole`, matching the individual-permission self-grant ban.
+- **Default in effect:** A. No platform-role self-grant restriction is implemented; this remains an owner decision.
+
+## Q-19 — What is the access-token cryptographic and lifecycle contract?
+
+- **Blocks:** BE (production token verification, login/refresh issuance)
+- **Owner:** technical lead / security architect (with project owner for final TTL/cookie transport)
+- **Status:** **Open** — Production Security Integration implemented a real AuthGuard but no production token verifier; protected routes fail closed until this is answered.
+- **Why it matters:** The documentation fixes the access claims (`sub`, `sid`, `iat`, `exp`, `iss`) and a proposed 15-minute access lifetime, but `SECURITY_REVIEW.md` §2.3 records `alg` as not stated. Without an approved algorithm, key and issuer/audience contract, wiring a verifier would silently invent a token protocol.
+- **Missing decisions:** (1) pinned JWT algorithm (`HS256` with a ≥256-bit secret or `RS256`/EdDSA) and rejection of `none`/algorithm confusion; (2) key format, secret/key storage, rotation and overlapping `kid` procedure; (3) expected `iss` and `aud` values and validation rules; (4) final access-token TTL (15 min is `[PROPOSED]`); (5) whether web uses the proposed httpOnly cookie transport or the currently implemented `Authorization: Bearer` header only (cookie auth is `[PROPOSED]`; CORS credentials remain false); (6) refresh-token signing/hash/rotation implementation contract is separate and remains unapproved beyond the approved policy decisions.
+- **Implemented boundary:** `ACCESS_TOKEN_VERIFIER` (`apps/api/src/auth/access-token-verifier.ts`) is the only token-verification seam. The default verifier rejects every token and the guard returns 401 `AUTH_INVALID_TOKEN`. No token issuance endpoint exists yet.
+- **Recommendation:** Approve one algorithm/key contract (prefer asymmetric `EdDSA`/`RS256` with rotated keys, or `HS256` with a ≥256-bit secret in a secret store), explicit issuer/audience values, 15-minute access TTL, and Bearer header for API clients; then implement and test the verifier and login/refresh flows before production.
+- **Default in effect:** Fail closed (no production verifier).
+
+---
+
 ## Summary
 
 | Question | Blocks | Severity if unanswered |
@@ -259,6 +283,8 @@ Legend: **Blocks** — `DB` schema/migration, `BE` backend behavior, `FE` fronte
 | Q-15 branch-vs-branch resolution | BE | Blocks the final search-resolution test |
 | Q-16 out-of-stock visibility | BE, FE | Blocks display and count semantics |
 | Q-17 tuple-level grant revocation | BE | id-only revocation is the current default; tuple-wide revocation needs an owner decision |
+| Q-18 platform-role self-grant | BE | no restriction is implemented; needs an owner decision |
+| Q-19 access-token cryptographic contract | BE | production verifier/issuance blocked; AuthGuard fails closed |
 
 Q-01, Q-02 and Q-03 block the first schema migration. Each now has a documented recommendation (D-09, D-10, D-11)
 that can be implemented, but **none is accepted** — the project owner has not approved them. Q-15 and Q-16 were opened

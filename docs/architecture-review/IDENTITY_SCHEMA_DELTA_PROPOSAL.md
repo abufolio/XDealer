@@ -410,7 +410,7 @@ CREATE UNIQUE INDEX user_permissions_company_unique
 - **Membership removal (R-08, R2).** `CompanyMembersModule` owns membership lifecycle. `AdminModule` is the sole
   writer of `user_permissions`. `CompanyMembersModule.remove` opens one database transaction, locks the active
   membership row `FOR UPDATE`, marks the membership removed, then calls the public
-  `AdminModule.revokeCompanyScopedGrants(userId, companyId, actorId, tx)` operation in the same transaction.
+  `AdminMembershipGrantCleanup.revokeCompanyScopedGrants(userId, companyId, actorId, tx)` contract (Task 02.48-B3-R1; exported by AdminModule) in the same transaction.
   `AdminModule` locks active company-scoped grant rows `FOR UPDATE` in ascending id order, sets
   `revoked_at`/`revoked_by`, writes `audit_logs` rows through `AuditModule.record` in that transaction, and returns.
   When called with `tx`, `AdminModule` must not start a nested transaction, commit or roll back.

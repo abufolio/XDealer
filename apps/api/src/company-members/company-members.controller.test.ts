@@ -17,18 +17,22 @@ function makeService() {
   } as unknown as CompanyMembersService;
 }
 
+const AUTH = {
+  userId: '11111111-1111-4111-8111-111111111111',
+  sessionId: '22222222-2222-4222-8222-222222222222',
+};
+
 describe('CompanyMembersController', () => {
   it('adds a member through the authenticated user', async () => {
     const service = makeService();
     const controller = new CompanyMembersController(service);
     const member = { id: 'member-1' } as unknown as CompanyMember;
     (service.addMember as ReturnType<typeof vi.fn>).mockResolvedValue(member);
-    const auth = { userId: 'user-1' };
     const body = { userId: 'user-2', roleId: 'role-1' } as AddCompanyMemberDto;
 
-    const result = await controller.add(auth, 'company-1', body);
+    const result = await controller.add(AUTH, 'company-1', body);
 
-    expect(service.addMember).toHaveBeenCalledWith('company-1', 'user-1', body);
+    expect(service.addMember).toHaveBeenCalledWith('company-1', AUTH.userId, body);
     expect(result).toEqual({ data: member });
   });
 
@@ -40,12 +44,11 @@ describe('CompanyMembersController', () => {
       meta: { page: 1, limit: 20, total: 0, totalPages: 0 },
     };
     (service.listMembers as ReturnType<typeof vi.fn>).mockResolvedValue(page);
-    const auth = { userId: 'user-1' };
     const query = { page: 1, limit: 20 } as ListCompanyMembersQueryDto;
 
-    const result = await controller.list(auth, 'company-1', query);
+    const result = await controller.list(AUTH, 'company-1', query);
 
-    expect(service.listMembers).toHaveBeenCalledWith('company-1', 'user-1', query);
+    expect(service.listMembers).toHaveBeenCalledWith('company-1', AUTH.userId, query);
     expect(result).toBe(page);
   });
 
@@ -54,11 +57,10 @@ describe('CompanyMembersController', () => {
     const controller = new CompanyMembersController(service);
     const member = { id: 'member-1', status: 'removed' } as unknown as CompanyMember;
     (service.revokeMembership as ReturnType<typeof vi.fn>).mockResolvedValue(member);
-    const auth = { userId: 'user-1' };
 
-    const result = await controller.revoke(auth, 'company-1', 'user-2');
+    const result = await controller.revoke(AUTH, 'company-1', 'user-2');
 
-    expect(service.revokeMembership).toHaveBeenCalledWith('company-1', 'user-2', 'user-1');
+    expect(service.revokeMembership).toHaveBeenCalledWith('company-1', 'user-2', AUTH.userId);
     expect(result).toEqual({ data: member });
   });
 });

@@ -20,18 +20,22 @@ function makeService() {
   } as unknown as CompaniesService;
 }
 
+const AUTH = {
+  userId: '11111111-1111-4111-8111-111111111111',
+  sessionId: '22222222-2222-4222-8222-222222222222',
+};
+
 describe('CompaniesController', () => {
   it('creates a company through the authenticated user', async () => {
     const service = makeService();
     const controller = new CompaniesController(service);
     const company = { id: 'company-1' } as unknown as Company;
     (service.createCompany as ReturnType<typeof vi.fn>).mockResolvedValue(company);
-    const auth = { userId: 'user-1' };
     const body = { type: CompanyType.store, name: 'Store Co' } as CreateCompanyDto;
 
-    const result = await controller.create(auth, body);
+    const result = await controller.create(AUTH, body);
 
-    expect(service.createCompany).toHaveBeenCalledWith('user-1', body);
+    expect(service.createCompany).toHaveBeenCalledWith(AUTH.userId, body);
     expect(result).toEqual({ data: company });
   });
 
@@ -43,12 +47,11 @@ describe('CompaniesController', () => {
       meta: { page: 1, limit: 20, total: 0, totalPages: 0 },
     };
     (service.listCompanies as ReturnType<typeof vi.fn>).mockResolvedValue(page);
-    const auth = { userId: 'user-1' };
     const query = { page: 1, limit: 20 } as ListCompaniesQueryDto;
 
-    const result = await controller.list(auth, query);
+    const result = await controller.list(AUTH, query);
 
-    expect(service.listCompanies).toHaveBeenCalledWith('user-1', query);
+    expect(service.listCompanies).toHaveBeenCalledWith(AUTH.userId, query);
     expect(result).toBe(page);
   });
 
@@ -57,11 +60,10 @@ describe('CompaniesController', () => {
     const controller = new CompaniesController(service);
     const company = { id: 'company-1' } as unknown as Company;
     (service.getCompany as ReturnType<typeof vi.fn>).mockResolvedValue(company);
-    const auth = { userId: 'user-1' };
 
-    const result = await controller.getById(auth, 'company-1');
+    const result = await controller.getById(AUTH, 'company-1');
 
-    expect(service.getCompany).toHaveBeenCalledWith('user-1', 'company-1');
+    expect(service.getCompany).toHaveBeenCalledWith(AUTH.userId, 'company-1');
     expect(result).toEqual({ data: company });
   });
 
@@ -70,12 +72,11 @@ describe('CompaniesController', () => {
     const controller = new CompaniesController(service);
     const company = { id: 'company-1', name: 'Updated' } as unknown as Company;
     (service.updateCompany as ReturnType<typeof vi.fn>).mockResolvedValue(company);
-    const auth = { userId: 'user-1' };
     const body = { name: 'Updated' } as UpdateCompanyDto;
 
-    const result = await controller.update(auth, 'company-1', body);
+    const result = await controller.update(AUTH, 'company-1', body);
 
-    expect(service.updateCompany).toHaveBeenCalledWith('user-1', 'company-1', body);
+    expect(service.updateCompany).toHaveBeenCalledWith(AUTH.userId, 'company-1', body);
     expect(result).toEqual({ data: company });
   });
 });
@@ -94,11 +95,31 @@ describe('requireAuthContext', () => {
     }
   });
 
-  it('returns a valid auth context', () => {
-    const context = { userId: 'user-1' };
-    const carrier = Object.create(null) as Record<symbol, unknown>;
+  it('returns a canonical frozen auth context', () => {
+    const principal = {
+      userId: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      sessionId: 'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB',
+    };
+    const carrier: Record<symbol, unknown> = {};
+    carrier[AUTH_CONTEXT_KEY] = principal;
+
+    const result = requireAuthContext(carrier);
+
+    expect(result).toEqual({
+      userId: principal.userId.toLowerCase(),
+      sessionId: principal.sessionId.toLowerCase(),
+    });
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it.each([
+    ['missing session', { userId: '11111111-1111-4111-8111-111111111111' }],
+    ['malformed user', { userId: 'user-1', sessionId: '22222222-2222-4222-8222-222222222222' }],
+    ['malformed session', { userId: '11111111-1111-4111-8111-111111111111', sessionId: 'session-1' }],
+  ])('rejects a context with %s', (_name, context) => {
+    const carrier: Record<symbol, unknown> = {};
     carrier[AUTH_CONTEXT_KEY] = context;
 
-    expect(requireAuthContext(carrier)).toBe(context);
+    expect(() => requireAuthContext(carrier)).toThrow(UnauthorizedException);
   });
 });

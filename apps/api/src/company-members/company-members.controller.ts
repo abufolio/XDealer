@@ -12,6 +12,10 @@ import {
 
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
+import {
+  AuthenticatedOnly,
+  RequirePermission,
+} from '../common/permissions.decorator.js';
 import { CompanyMembersService } from './company-members.service.js';
 import type { CompanyMemberEnvelope } from './company-members.types.js';
 import type { CompanyMemberListEnvelope } from './company-members.types.js';
@@ -24,6 +28,10 @@ export class CompanyMembersController {
     @Inject(CompanyMembersService) private readonly members: CompanyMembersService,
   ) {}
 
+  @RequirePermission('dealer:staff_manage', {
+    scope: 'company',
+    companyParam: 'companyId',
+  })
   @Post()
   async add(
     @CurrentAuth() auth: AuthContext,
@@ -35,6 +43,7 @@ export class CompanyMembersController {
     };
   }
 
+  @AuthenticatedOnly()
   @Get()
   list(
     @CurrentAuth() auth: AuthContext,
@@ -44,6 +53,10 @@ export class CompanyMembersController {
     return this.members.listMembers(companyId, auth.userId, query);
   }
 
+  @RequirePermission('dealer:staff_manage', {
+    scope: 'company',
+    companyParam: 'companyId',
+  })
   @Delete(':userId')
   async revoke(
     @CurrentAuth() auth: AuthContext,

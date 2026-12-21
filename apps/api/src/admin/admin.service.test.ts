@@ -12,6 +12,7 @@ import { AuditActorType } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { AuthorizationProvider } from '../common/authorization.js';
+import { AdminMembershipGrantCleanup } from './admin.membership-grant-cleanup.js';
 import type { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
 import { PROVISIONAL_ADMIN_AUDIT_ACTIONS } from './admin.audit.js';
@@ -105,12 +106,21 @@ function uniqueError(constraint?: string): Prisma.PrismaClientKnownRequestError 
   return new Prisma.PrismaClientKnownRequestError('unique', params);
 }
 
+function uniqueErrorWithMeta(meta: Record<string, unknown>): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('unique', {
+    code: 'P2002',
+    clientVersion: '7.10.1',
+    meta,
+  });
+}
+
 describe('AdminService', () => {
   let repository: MockRepository;
   let audit: { record: ReturnType<typeof vi.fn> };
   let authorization: { authorize: ReturnType<typeof vi.fn> };
   let tx: { marker: string; $transaction: ReturnType<typeof vi.fn> };
   let service: AdminService;
+  let cleanupService: AdminMembershipGrantCleanup;
 
   beforeEach(() => {
     repository = makeRepository();
@@ -124,6 +134,10 @@ describe('AdminService', () => {
       repository as unknown as AdminRepository,
       audit as unknown as AuditService,
       authorization as unknown as AuthorizationProvider,
+    );
+    cleanupService = new AdminMembershipGrantCleanup(
+      repository as unknown as AdminRepository,
+      audit as unknown as AuditService,
     );
   });
 
@@ -223,6 +237,12 @@ describe('AdminService', () => {
 
     it('retries an active unique conflict once in a fresh transaction and re-reads state', async () => {
       const existing = makeRoleRow();
+      const tx2 = { marker: 'second-transaction', $transaction: vi.fn() };
+      let attempt = 0;
+      repository.transaction.mockImplementation(
+        async (operation: (client: unknown) => Promise<unknown>) =>
+          operation(attempt++ === 0 ? tx : tx2),
+      );
       repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
       repository.lockActivePlatformRole
         .mockResolvedValueOnce(null)
@@ -238,8 +258,13 @@ describe('AdminService', () => {
 
       expect(result).toBe(existing);
       expect(repository.transaction).toHaveBeenCalledTimes(2);
-      expect(repository.lockActivePlatformRole).toHaveBeenCalledTimes(2);
+      expect(repository.findRoleById.mock.calls.map((call) => call[0])).toEqual([tx, tx2]);
+      expect(repository.lockActivePlatformRole.mock.calls.map((call) => call[0])).toEqual([
+        tx,
+        tx2,
+      ]);
       expect(repository.createUserRole).toHaveBeenCalledOnce();
+      expect(repository.createUserRole.mock.calls[0]?.[0]).toBe(tx);
       expect(audit.record).not.toHaveBeenCalled();
     });
 
@@ -259,7 +284,11 @@ describe('AdminService', () => {
 
     it.each([
       ['another named index', uniqueError('users_phone_active_unique')],
-      ['column list without index name', uniqueError()],
+      ['missing metadata', uniqueError()],
+      ['string target column list', uniqueErrorWithMeta({ target: 'user_id, role_id' })],
+      ['array target column list', uniqueErrorWithMeta({ target: ['user_id', 'role_id'] })],
+      ['unknown constraintName', uniqueErrorWithMeta({ constraintName: 'other_index' })],
+      ['unknown index', uniqueErrorWithMeta({ index: 'other_index' })],
     ])('does not retry an unexpected unique violation (%s)', async (_name, error) => {
       repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
       repository.lockActivePlatformRole.mockResolvedValue(null);
@@ -270,6 +299,8 @@ describe('AdminService', () => {
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(repository.transaction).toHaveBeenCalledOnce();
+      expect(repository.createUserRole).toHaveBeenCalledOnce();
+      expect(audit.record).not.toHaveBeenCalled();
     });
 
     it('revokes an active platform role, keeps the row, and audits before/after', async () => {
@@ -499,7 +530,6 @@ describe('AdminService', () => {
       ['reason over 255 characters', { reason: 'r'.repeat(256) }],
       ['missing expiry', { expiresAt: undefined }],
       ['invalid expiry', { expiresAt: new Date('invalid') }],
-      ['expired expiry', { expiresAt: PAST }],
       ['malformed actor', { actorId: 'actor-1' }],
       ['malformed userId', { userId: 'user-1' }],
       ['malformed permissionId', { permissionId: 'permission-1' }],
@@ -610,6 +640,14 @@ describe('AdminService', () => {
       'retries a named %s unique conflict once in a fresh transaction and re-reads state',
       async (_scope, companyId, indexName) => {
         const existing = makeGrantRow({ companyId });
+        const tx2 = { marker: 'second-transaction', $transaction: vi.fn() };
+        const firstTime = new Date('2026-12-20T00:00:02.000Z');
+        const secondTime = new Date('2026-12-20T00:00:09.000Z');
+        let attempt = 0;
+        repository.transaction.mockImplementation(
+          async (operation: (client: unknown) => Promise<unknown>) =>
+            operation(attempt++ === 0 ? tx : tx2),
+        );
         repository.findPermissionById.mockResolvedValue({
           id: PERMISSION_ID,
           code: 'catalog:read',
@@ -618,6 +656,9 @@ describe('AdminService', () => {
         repository.lockActiveUserPermissionForTuple
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(existing);
+        repository.currentDatabaseTime
+          .mockResolvedValueOnce(firstTime)
+          .mockResolvedValueOnce(secondTime);
         repository.createUserPermission.mockRejectedValueOnce(uniqueError(indexName));
 
         const result = await service.grantPermission(ACTOR_ID, {
@@ -630,11 +671,52 @@ describe('AdminService', () => {
 
         expect(result).toBe(existing);
         expect(repository.transaction).toHaveBeenCalledTimes(2);
-        expect(repository.lockActiveUserPermissionForTuple).toHaveBeenCalledTimes(2);
+        expect(repository.findPermissionById.mock.calls.map((call) => call[0])).toEqual([tx, tx2]);
+        expect(
+          repository.lockActiveUserPermissionForTuple.mock.calls.map((call) => call[0]),
+        ).toEqual([tx, tx2]);
+        expect(repository.lockMembership.mock.calls.map((call) => call[0])).toEqual(
+          companyId === null ? [] : [tx, tx2],
+        );
+        expect(repository.currentDatabaseTime.mock.calls.map((call) => call[0])).toEqual([
+          tx,
+          tx2,
+        ]);
+        expect(await repository.currentDatabaseTime.mock.results[0]?.value).toBe(firstTime);
+        expect(await repository.currentDatabaseTime.mock.results[1]?.value).toBe(secondTime);
         expect(repository.createUserPermission).toHaveBeenCalledOnce();
+        expect(repository.createUserPermission.mock.calls[0]?.[0]).toBe(tx);
         expect(audit.record).not.toHaveBeenCalled();
       },
     );
+
+    it.each([
+      ['string target column list', { target: 'user_id, permission_id' }],
+      ['array target column list', { target: ['user_id', 'permission_id'] }],
+      ['string target equal to an index name', { target: 'user_permissions_global_unique' }],
+      ['constraintName unknown index', { constraintName: 'some_other_unique_index' }],
+      ['index unknown index', { index: 'some_other_unique_index' }],
+    ])('does not retry ambiguous or unknown metadata (%s)', async (_name, meta) => {
+      repository.findPermissionById.mockResolvedValue({
+        id: PERMISSION_ID,
+        code: 'plan:manage',
+      });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.createUserPermission.mockRejectedValue(uniqueErrorWithMeta(meta));
+
+      await expect(
+        service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'temporary access',
+          expiresAt: FUTURE,
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      expect(repository.transaction).toHaveBeenCalledOnce();
+      expect(repository.createUserPermission).toHaveBeenCalledOnce();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
 
     it('returns a conflict after one retry when the named permission conflict persists', async () => {
       repository.findPermissionById.mockResolvedValue({
@@ -656,6 +738,67 @@ describe('AdminService', () => {
       ).rejects.toBeInstanceOf(ConflictException);
 
       expect(repository.transaction).toHaveBeenCalledTimes(2);
+      expect(repository.createUserPermission).toHaveBeenCalledTimes(2);
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('canonicalizes mixed-case UUIDs for grant lifecycle calls and audit', async () => {
+      const mixedActor = 'ABCDEF12-3456-4789-8ABC-DEF123456789';
+      const mixedUser = '12345678-ABCD-4ABC-8ABC-ABCDEF123456';
+      const mixedPermission = '87654321-DCBA-4CBA-8CBA-FEDCBA987654';
+      const mixedCompany = 'A1B2C3D4-E5F6-47A8-9B0C-D1E2F3A4B5C6';
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'catalog:read' });
+      repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'active' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.createUserPermission.mockResolvedValue(
+        makeGrantRow({ companyId: COMPANY_ID }),
+      );
+
+      await service.grantPermission(mixedActor, {
+        userId: mixedUser,
+        permissionId: mixedPermission,
+        companyId: mixedCompany,
+        reason: 'mixed case',
+        expiresAt: FUTURE,
+      });
+
+      expect(authorization.authorize).toHaveBeenCalledWith({
+        actorUserId: mixedActor.toLowerCase(),
+        permission: 'role:manage',
+        companyId: mixedCompany.toLowerCase(),
+      });
+      expect(repository.findPermissionById).toHaveBeenCalledWith(
+        tx,
+        mixedPermission.toLowerCase(),
+      );
+      expect(repository.lockMembership).toHaveBeenCalledWith(
+        tx,
+        mixedCompany.toLowerCase(),
+        mixedUser.toLowerCase(),
+        'share',
+      );
+      expect(repository.lockActiveUserPermissionForTuple).toHaveBeenCalledWith(
+        tx,
+        mixedUser.toLowerCase(),
+        mixedPermission.toLowerCase(),
+        mixedCompany.toLowerCase(),
+      );
+      expect(repository.createUserPermission).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          userId: mixedUser.toLowerCase(),
+          permissionId: mixedPermission.toLowerCase(),
+          companyId: mixedCompany.toLowerCase(),
+          grantedBy: mixedActor.toLowerCase(),
+        }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          actorUserId: mixedActor.toLowerCase(),
+          companyId: mixedCompany.toLowerCase(),
+        }),
+      );
     });
 
     it('does not retry an unexpected unique violation or convert it to success', async () => {
@@ -882,7 +1025,7 @@ describe('AdminService', () => {
           id === grantOne.id ? revokedOne : revokedTwo,
       );
 
-      const count = await service.revokeCompanyScopedGrants(
+      const count = await cleanupService.revokeCompanyScopedGrants(
         USER_ID,
         COMPANY_ID,
         ACTOR_ID,
@@ -931,7 +1074,7 @@ describe('AdminService', () => {
       repository.lockMembership.mockResolvedValue({ id: 'member-1', status: 'removed' });
       repository.findActiveCompanyScopedGrantIds.mockResolvedValue([]);
 
-      const count = await service.revokeCompanyScopedGrants(
+      const count = await cleanupService.revokeCompanyScopedGrants(
         USER_ID,
         COMPANY_ID,
         ACTOR_ID,
@@ -958,7 +1101,7 @@ describe('AdminService', () => {
       audit.record.mockRejectedValue(failure);
 
       await expect(
-        service.revokeCompanyScopedGrants(USER_ID, COMPANY_ID, ACTOR_ID, tx as never),
+        cleanupService.revokeCompanyScopedGrants(USER_ID, COMPANY_ID, ACTOR_ID, tx as never),
       ).rejects.toBe(failure);
 
       expect(repository.transaction).not.toHaveBeenCalled();
@@ -974,7 +1117,7 @@ describe('AdminService', () => {
       repository.updateUserPermission.mockRejectedValue(failure);
 
       await expect(
-        service.revokeCompanyScopedGrants(USER_ID, COMPANY_ID, ACTOR_ID, tx as never),
+        cleanupService.revokeCompanyScopedGrants(USER_ID, COMPANY_ID, ACTOR_ID, tx as never),
       ).rejects.toBe(failure);
 
       expect(repository.transaction).not.toHaveBeenCalled();
@@ -995,7 +1138,7 @@ describe('AdminService', () => {
       };
 
       await expect(
-        service.revokeCompanyScopedGrants(
+        cleanupService.revokeCompanyScopedGrants(
           args.userId,
           args.companyId,
           args.actorId,
@@ -1154,6 +1297,8 @@ describe('AdminService', () => {
     });
 
     it('evaluates the expiry comparison after membership and grant locks', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
       const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
       const expired = makeGrantRow({ expiresAt: PAST });
       repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'catalog:read' });
@@ -1188,6 +1333,12 @@ describe('AdminService', () => {
     it('refreshes database time on the retry path in a new transaction', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
+      const tx2 = { marker: 'second-transaction', $transaction: vi.fn() };
+      let attempt = 0;
+      repository.transaction.mockImplementation(
+        async (operation: (client: unknown) => Promise<unknown>) =>
+          operation(attempt++ === 0 ? tx : tx2),
+      );
       const firstTime = new Date('2026-12-20T00:00:02.000Z');
       const secondTime = new Date('2026-12-20T00:00:09.000Z');
       const existing = makeGrantRow({ expiresAt: new Date('2026-12-20T00:00:05.000Z') });
@@ -1221,16 +1372,107 @@ describe('AdminService', () => {
 
       expect(result).toBe(created);
       expect(repository.transaction).toHaveBeenCalledTimes(2);
-      expect(repository.currentDatabaseTime).toHaveBeenCalledTimes(2);
-      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+      expect(repository.currentDatabaseTime.mock.calls.map((call) => call[0])).toEqual([
         tx,
+        tx2,
+      ]);
+      expect(await repository.currentDatabaseTime.mock.results[0]?.value).toBe(firstTime);
+      expect(await repository.currentDatabaseTime.mock.results[1]?.value).toBe(secondTime);
+      expect(
+        repository.lockActiveUserPermissionForTuple.mock.calls.map((call) => call[0]),
+      ).toEqual([tx, tx2]);
+      expect(repository.updateUserPermission).toHaveBeenCalledOnce();
+      expect(repository.updateUserPermission.mock.calls[0]?.[0]).toBe(tx2);
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx2,
         GRANT_ID,
         expect.objectContaining({ revokedAt: secondTime, revokedBy: ACTOR_ID }),
       );
       expect(repository.createUserPermission).toHaveBeenCalledTimes(2);
+      expect(repository.createUserPermission.mock.calls.map((call) => call[0])).toEqual([
+        tx,
+        tx2,
+      ]);
+      expect(audit.record).toHaveBeenCalledTimes(2);
+      expect(audit.record.mock.calls[0]?.[0]).toBe(tx2);
+      expect(audit.record.mock.calls[1]?.[0]).toBe(tx2);
+      expect(audit.record).not.toHaveBeenCalledWith(tx, expect.anything());
+      expect(audit.record.mock.calls.map((call) => call[0])).not.toContain(tx);
+    });
+
+    it('uses the same fresh database timestamp for the expiry comparison and revokedAt', async () => {
+      vi.useFakeTimers();
+      // Application clock is before both the expiry and the database clock.
+      vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      const expiringExactlyNow = makeGrantRow({ expiresAt: freshDbTime });
+      const revoked = makeGrantRow({
+        expiresAt: freshDbTime,
+        revokedAt: freshDbTime,
+        revokedBy: ACTOR_ID,
+      });
+      const created = makeGrantRow({
+        id: '88888888-8888-4888-8888-888888888888',
+        reason: 'renewed',
+      });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(expiringExactlyNow);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.updateUserPermission.mockResolvedValue(revoked);
+      repository.createUserPermission.mockResolvedValue(created);
+
+      const result = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        reason: 'renewed',
+        expiresAt: FUTURE,
+      });
+
+      expect(result).toBe(created);
+      expect(repository.updateUserPermission).toHaveBeenCalledWith(
+        tx,
+        GRANT_ID,
+        expect.objectContaining({ revokedAt: freshDbTime, revokedBy: ACTOR_ID }),
+      );
+      expect(audit.record.mock.calls[0]?.[1]).toMatchObject({
+        action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.permissionRevoked,
+        before: expect.objectContaining({ revokedAt: null }),
+        after: expect.objectContaining({ revokedAt: freshDbTime }),
+      });
+    });
+
+    it('does not reject a valid expiry because of application/database clock skew', async () => {
+      vi.useFakeTimers();
+      // The app clock is ahead of the database clock. The expiry is in the past
+      // for the app clock but still in the future for the database clock.
+      vi.setSystemTime(new Date('2026-12-20T00:00:10.000Z'));
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      const expiresAt = new Date('2026-12-20T00:00:07.000Z');
+      const created = makeGrantRow({ expiresAt });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.createUserPermission.mockResolvedValue(created);
+
+      const result = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        reason: 'clock skew',
+        expiresAt,
+      });
+
+      expect(result).toBe(created);
+      expect(repository.currentDatabaseTime).toHaveBeenCalledWith(tx);
+      expect(repository.createUserPermission).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ expiresAt }),
+      );
     });
 
     it('rejects a grant whose expiry passes before the locks are held', async () => {
+      vi.useFakeTimers();
+      // Application clock is before the expiry; only database time can reject.
+      vi.setSystemTime(new Date('2026-12-20T00:00:00.000Z'));
       const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
       repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
       repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
@@ -1248,6 +1490,96 @@ describe('AdminService', () => {
 
       expect(repository.createUserPermission).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it('checks requested expiry boundaries against database time, not application time', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-01T00:00:00.000Z'));
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+      repository.createUserPermission.mockResolvedValue(makeGrantRow());
+
+      await expect(
+        service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'just after',
+          expiresAt: new Date(freshDbTime.getTime() + 1),
+        }),
+      ).resolves.toMatchObject({ id: GRANT_ID });
+      expect(repository.createUserPermission).toHaveBeenCalledOnce();
+
+      await expect(
+        service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'exact equality',
+          expiresAt: new Date(freshDbTime.getTime()),
+        }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      await expect(
+        service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'just before',
+          expiresAt: new Date(freshDbTime.getTime() - 1),
+        }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(repository.createUserPermission).toHaveBeenCalledOnce();
+    });
+
+    it('returns an active grant unchanged just after expiry and revokes at equality or before', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-01T00:00:00.000Z'));
+      const freshDbTime = new Date('2026-12-20T00:00:05.000Z');
+      const activeJustAfter = makeGrantRow({
+        expiresAt: new Date(freshDbTime.getTime() + 1),
+      });
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code: 'plan:manage' });
+      repository.currentDatabaseTime.mockResolvedValue(freshDbTime);
+
+      repository.lockActiveUserPermissionForTuple.mockResolvedValueOnce(activeJustAfter);
+      const activeResult = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        reason: 'still active',
+        expiresAt: FUTURE,
+      });
+      expect(activeResult).toBe(activeJustAfter);
+      expect(repository.updateUserPermission).not.toHaveBeenCalled();
+      expect(repository.createUserPermission).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+
+      for (const delta of [0, -1]) {
+        const expired = makeGrantRow({
+          expiresAt: new Date(freshDbTime.getTime() + delta),
+        });
+        const revoked = makeGrantRow({
+          expiresAt: expired.expiresAt as Date,
+          revokedAt: freshDbTime,
+          revokedBy: ACTOR_ID,
+        });
+        repository.lockActiveUserPermissionForTuple.mockResolvedValueOnce(expired);
+        repository.updateUserPermission.mockResolvedValueOnce(revoked);
+        repository.createUserPermission.mockResolvedValueOnce(
+          makeGrantRow({ id: '88888888-8888-4888-8888-888888888888' }),
+        );
+
+        await service.grantPermission(ACTOR_ID, {
+          userId: USER_ID,
+          permissionId: PERMISSION_ID,
+          reason: 'expired boundary',
+          expiresAt: FUTURE,
+        });
+      }
+      expect(repository.updateUserPermission).toHaveBeenCalledTimes(2);
+      for (const call of repository.updateUserPermission.mock.calls) {
+        expect(call[2]).toMatchObject({ revokedAt: freshDbTime });
+      }
     });
   });
 
@@ -1273,7 +1605,7 @@ describe('AdminService', () => {
         revokedBy: ACTOR_ID,
       }));
 
-      const count = await service.revokeCompanyScopedGrants(
+      const count = await cleanupService.revokeCompanyScopedGrants(
         USER_ID,
         COMPANY_ID,
         ACTOR_ID,
@@ -1317,7 +1649,7 @@ describe('AdminService', () => {
         revokedBy: ACTOR_ID,
       });
 
-      const count = await service.revokeCompanyScopedGrants(
+      const count = await cleanupService.revokeCompanyScopedGrants(
         USER_ID,
         COMPANY_ID,
         ACTOR_ID,
@@ -1346,7 +1678,7 @@ describe('AdminService', () => {
       repository.findActiveCompanyScopedGrantIds.mockResolvedValue([GRANT_A]);
       repository.lockUserPermissionById.mockResolvedValue(foreign);
 
-      const count = await service.revokeCompanyScopedGrants(
+      const count = await cleanupService.revokeCompanyScopedGrants(
         USER_ID,
         COMPANY_ID,
         ACTOR_ID,

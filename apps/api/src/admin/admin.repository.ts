@@ -101,9 +101,13 @@ export class AdminRepository {
    * Used after locks are acquired so an expiry decision never reuses a
    * timestamp captured before a possible lock wait, and so app/database clock
    * skew does not change the decision.
+   *
+   * Uses `clock_timestamp()`, not `now()`. PostgreSQL `now()` returns the
+   * transaction start timestamp and does not advance after a lock wait;
+   * `clock_timestamp()` reads the wall clock at statement execution.
    */
   async currentDatabaseTime(tx: Prisma.TransactionClient): Promise<Date> {
-    const rows = await tx.$queryRaw<{ now: Date | string }[]>`SELECT now() AS "now"`;
+    const rows = await tx.$queryRaw<{ now: Date | string }[]>`SELECT clock_timestamp() AS "now"`;
     const row = rows[0];
     if (row === undefined) {
       throw new Error('Database time query returned no row.');

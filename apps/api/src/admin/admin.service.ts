@@ -18,6 +18,7 @@ import {
   requireAuthorization,
   type AuthorizationProvider,
 } from '../common/authorization.js';
+import { canonicalUuid } from '../common/uuid.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { AuditRecordInput } from '../audit/audit.types.js';
 import {
@@ -27,13 +28,11 @@ import {
 } from './admin.audit.js';
 import { AdminRepository } from './admin.repository.js';
 import type {
-  AdminTransaction,
   GrantPermissionInput,
   GrantPlatformRoleInput,
   RevokePlatformRoleInput,
 } from './admin.types.js';
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASON_MAX_LENGTH = 255;
 /**
  * Permission requested from the authorization provider for the privileged grant
@@ -84,22 +83,12 @@ function toSnapshotPermission(grant: UserPermission): UserPermissionAuditSnapsho
   };
 }
 
-function assertUuid(value: unknown): asserts value is string {
-  if (typeof value !== 'string' || !UUID_PATTERN.test(value)) {
+function requireUuid(value: unknown): string {
+  const canonical = canonicalUuid(value);
+  if (canonical === null) {
     throw new UnprocessableEntityException();
   }
-}
-
-function normalizeUuid(value: string): string {
-  return value.toLowerCase();
-}
-
-function assertOptionalUuid(value: unknown): string | null {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  assertUuid(value);
-  return value;
+  return canonical;
 }
 
 function validateReason(reason: unknown): string {
@@ -113,11 +102,8 @@ function validateReason(reason: unknown): string {
   return normalized;
 }
 
-function validateExpiresAt(expiresAt: unknown, now: Date): Date {
+function validateExpiresAt(expiresAt: unknown): Date {
   if (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime())) {
-    throw new UnprocessableEntityException();
-  }
-  if (expiresAt.getTime() <= now.getTime()) {
     throw new UnprocessableEntityException();
   }
   return expiresAt;
@@ -132,15 +118,15 @@ function violatedUniqueIndex(error: unknown): string | null {
     return null;
   }
   const record = meta as Record<string, unknown>;
-  for (const field of ['constraint', 'constraintName', 'index', 'target'] as const) {
+  for (const field of ['constraint', 'constraintName', 'index'] as const) {
     const value = record[field];
     if (typeof value === 'string' && value.length > 0) {
       return value;
     }
   }
-  // Prisma may expose a column list in `meta.target`. A column list does not
-  // prove which partial unique index failed, so the name is treated as unknown
-  // and no retry is attempted.
+  // `meta.target` (string or array) is a field/column list, not a reliable
+  // name for a specific partial unique index. Ignore it so an unknown or
+  // ambiguous constraint is never retried.
   return null;
 }
 
@@ -174,8 +160,8 @@ function mapPersistenceError(error: unknown): never {
  * configured, when the provider throws, or when the decision is not
  * `{ allowed: true }`, the operation is denied with 403 before any read or
  * write. An `actorId`, module visibility or a role label is never treated as
- * authorization. No production provider is registered yet, so production
- * fails closed.
+ * authorization. Production registers PersistedAuthorizationProvider through
+ * AuthModule; missing wiring still fails closed.
  *
  * Revoke semantics (Task 02.48-B2, M-3): `revokePermission(actorId, grantId)`
  * revokes only the referenced grant row. It does not revoke a replacement or
@@ -183,6 +169,14 @@ function mapPersistenceError(error: unknown): never {
  * (`revoked_at`/`revoked_by`, no hard delete). Tuple-level revocation (revoke
  * every active grant for a user+permission[+company] tuple) is a separate
  * unresolved contract and is not implemented here.
+ *
+ * Task 02.48-B3-R1: all UUID inputs are validated and canonicalized to
+ * lowercase at this service boundary before queries, comparisons, writes or
+ * audit. Company-scoped membership cleanup is no longer part of this service;
+ * it lives in the narrow internal `AdminMembershipGrantCleanup` contract.
+ * Platform-role self-grant is intentionally not restricted here; the approved
+ * self-grant ban covers individual `UserPermission` grants. The platform-role
+ * self-grant policy remains an open owner decision.
  *
  * The service also enforces the approved data rules that do not depend on
  * that missing layer: platform role scope, self-grant denial, mandatory reason
@@ -205,39 +199,35 @@ export class AdminService {
     actorId: string,
     input: GrantPlatformRoleInput,
   ): Promise<UserRole> {
-    assertUuid(actorId);
+    const actor = requireUuid(actorId);
     await requireAuthorization(this.authorization, {
-      actorUserId: actorId,
+      actorUserId: actor,
       permission: GRANT_MANAGEMENT_PERMISSION,
       companyId: null,
     });
-    assertGrantPlatformRoleInput(input);
+    const { userId, roleId } = normalizeGrantPlatformRoleInput(input);
 
     return this.runWithNamedIndexRetry(['user_roles_active_unique'], () =>
       this.repository.transaction(async (tx) => {
-        const role = await this.repository.findRoleById(tx, input.roleId);
+        const role = await this.repository.findRoleById(tx, roleId);
         if (role === null || role.scope !== 'platform') {
           throw new UnprocessableEntityException();
         }
 
-        const existing = await this.repository.lockActivePlatformRole(
-          tx,
-          input.userId,
-          input.roleId,
-        );
+        const existing = await this.repository.lockActivePlatformRole(tx, userId, roleId);
         if (existing !== null) {
           return existing;
         }
 
         const created = await this.repository.createUserRole(tx, {
           id: randomUUID(),
-          userId: input.userId,
-          roleId: input.roleId,
-          grantedBy: actorId,
+          userId,
+          roleId,
+          grantedBy: actor,
           revokedAt: null,
           revokedBy: null,
         });
-        await this.recordAudit(tx, actorId, {
+        await this.recordAudit(tx, actor, {
           action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.platformRoleGranted,
           entityType: 'UserRole',
           entityId: created.id,
@@ -252,29 +242,25 @@ export class AdminService {
     actorId: string,
     input: RevokePlatformRoleInput,
   ): Promise<UserRole | null> {
-    assertUuid(actorId);
+    const actor = requireUuid(actorId);
     await requireAuthorization(this.authorization, {
-      actorUserId: actorId,
+      actorUserId: actor,
       permission: GRANT_MANAGEMENT_PERMISSION,
       companyId: null,
     });
-    assertGrantPlatformRoleInput(input);
+    const { userId, roleId } = normalizeGrantPlatformRoleInput(input);
 
     return this.runMappedTransaction(async (tx) => {
-      const active = await this.repository.lockActivePlatformRole(
-        tx,
-        input.userId,
-        input.roleId,
-      );
+      const active = await this.repository.lockActivePlatformRole(tx, userId, roleId);
       if (active === null) {
         return null;
       }
 
       const revoked = await this.repository.updateUserRole(tx, active.id, {
         revokedAt: new Date(),
-        revokedBy: actorId,
+        revokedBy: actor,
       });
-      await this.recordAudit(tx, actorId, {
+      await this.recordAudit(tx, actor, {
         action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.platformRoleRevoked,
         entityType: 'UserRole',
         entityId: revoked.id,
@@ -289,21 +275,23 @@ export class AdminService {
     actorId: string,
     input: GrantPermissionInput,
   ): Promise<UserPermission> {
-    assertUuid(actorId);
-    assertGrantPermissionInput(actorId, input);
-    const companyId = input.companyId ?? null;
+    const actor = requireUuid(actorId);
+    const { userId, permissionId, companyId } = normalizeGrantPermissionTargets(
+      actor,
+      input,
+    );
     await requireAuthorization(this.authorization, {
-      actorUserId: actorId,
+      actorUserId: actor,
       permission: GRANT_MANAGEMENT_PERMISSION,
       companyId,
     });
 
-    // Request-acceptance time only rejects an already-expired expiry before a
-    // transaction opens. The binding expiry decision uses fresh database time
-    // after the membership and grant locks are held.
-    const requestTime = new Date();
+    // Pre-transaction validation checks the Date type and validity only. The
+    // binding expiry decision uses fresh database time after the membership
+    // and grant locks are held, so application/database clock skew cannot
+    // reject a valid expiry.
     const reason = validateReason(input.reason);
-    const expiresAt = validateExpiresAt(input.expiresAt, requestTime);
+    const expiresAt = validateExpiresAt(input.expiresAt);
 
     const expectedIndex =
       companyId === null
@@ -312,7 +300,7 @@ export class AdminService {
 
     return this.runWithNamedIndexRetry([expectedIndex], () =>
       this.repository.transaction(async (tx) => {
-        const permission = await this.repository.findPermissionById(tx, input.permissionId);
+        const permission = await this.repository.findPermissionById(tx, permissionId);
         if (permission === null) {
           throw new UnprocessableEntityException();
         }
@@ -324,7 +312,7 @@ export class AdminService {
           const membership = await this.repository.lockMembership(
             tx,
             companyId,
-            input.userId,
+            userId,
             'share',
           );
           if (membership === null || membership.status !== 'active') {
@@ -334,13 +322,14 @@ export class AdminService {
 
         const existing = await this.repository.lockActiveUserPermissionForTuple(
           tx,
-          input.userId,
-          input.permissionId,
+          userId,
+          permissionId,
           companyId,
         );
 
-        // Fresh database-clock time, read after the locks are held. Every
-        // retry opens a new transaction and reads the time again.
+        // Fresh database-clock time (`clock_timestamp()`), read after the
+        // locks are held. Every retry opens a new transaction and reads the
+        // time again.
         const now = await this.repository.currentDatabaseTime(tx);
         if (expiresAt.getTime() <= now.getTime()) {
           throw new UnprocessableEntityException();
@@ -350,21 +339,21 @@ export class AdminService {
           if (existing.expiresAt.getTime() > now.getTime()) {
             return existing;
           }
-          await this.revokeExpiredPermission(tx, actorId, existing, now);
+          await this.revokeExpiredPermission(tx, actor, existing, now);
         }
 
         const created = await this.repository.createUserPermission(tx, {
           id: randomUUID(),
-          userId: input.userId,
-          permissionId: input.permissionId,
+          userId,
+          permissionId,
           companyId,
-          grantedBy: actorId,
+          grantedBy: actor,
           reason,
           expiresAt,
           revokedAt: null,
           revokedBy: null,
         });
-        await this.recordAudit(tx, actorId, {
+        await this.recordAudit(tx, actor, {
           action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.permissionGranted,
           entityType: 'UserPermission',
           entityId: created.id,
@@ -383,16 +372,16 @@ export class AdminService {
    * same user+permission[+company] tuple is not affected. History is kept.
    */
   async revokePermission(actorId: string, grantId: string): Promise<UserPermission | null> {
-    assertUuid(actorId);
-    assertUuid(grantId);
+    const actor = requireUuid(actorId);
+    const id = requireUuid(grantId);
     await requireAuthorization(this.authorization, {
-      actorUserId: actorId,
+      actorUserId: actor,
       permission: GRANT_MANAGEMENT_PERMISSION,
       companyId: null,
     });
 
     return this.runMappedTransaction(async (tx) => {
-      const current = await this.repository.findUserPermissionById(tx, grantId);
+      const current = await this.repository.findUserPermissionById(tx, id);
       if (current === null) {
         throw new NotFoundException();
       }
@@ -404,16 +393,16 @@ export class AdminService {
         await this.repository.lockMembership(tx, current.companyId, current.userId, 'share');
       }
 
-      const active = await this.repository.lockActiveUserPermissionById(tx, grantId);
+      const active = await this.repository.lockActiveUserPermissionById(tx, id);
       if (active === null) {
         return null;
       }
 
       const revoked = await this.repository.updateUserPermission(tx, active.id, {
         revokedAt: new Date(),
-        revokedBy: actorId,
+        revokedBy: actor,
       });
-      await this.recordAudit(tx, actorId, {
+      await this.recordAudit(tx, actor, {
         action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.permissionRevoked,
         entityType: 'UserPermission',
         entityId: revoked.id,
@@ -423,79 +412,6 @@ export class AdminService {
       });
       return revoked;
     });
-  }
-
-  /**
-   * Revoke all active grants for one user and company in the caller's
-   * transaction (internal membership-cleanup operation).
-   *
-   * Authorization: this method is not a standalone entry point and does not
-   * call the authorization provider. Its only caller is
-   * `CompanyMembersService.revokeMembership`, which enforces
-   * `dealer:staff_manage` through the fail-closed authorization contract before
-   * it opens the transaction. A future caller must do the same.
-   *
-   * Lock order (M-2): membership FOR SHARE, then read applicable active grant
-   * ids ordered ascending, then lock each grant row FOR UPDATE by id in
-   * ascending id order in this same transaction, re-checking eligibility after
-   * each lock. A row that became revoked while waiting is skipped. The sorted
-   * id list alone does not prove PostgreSQL lock acquisition order; real
-   * PostgreSQL deadlock/serialization behaviour needs integration tests.
-   *
-   * Requirements: caller owns `tx`; no nested transaction, commit or rollback;
-   * no provider fallback; audit every revocation in `tx`; return the count;
-   * propagate failures.
-   */
-  async revokeCompanyScopedGrants(
-    userId: string,
-    companyId: string,
-    actorId: string,
-    tx: AdminTransaction,
-  ): Promise<number> {
-    assertUuid(userId);
-    assertUuid(companyId);
-    assertUuid(actorId);
-    if (typeof tx !== 'object' || tx === null) {
-      throw new UnprocessableEntityException();
-    }
-
-    await this.repository.lockMembership(tx, companyId, userId, 'share');
-    const grantIds = await this.repository.findActiveCompanyScopedGrantIds(
-      tx,
-      userId,
-      companyId,
-    );
-    const orderedIds = [...grantIds].sort();
-
-    const now = new Date();
-    let revokedCount = 0;
-    for (const grantId of orderedIds) {
-      const locked = await this.repository.lockUserPermissionById(tx, grantId);
-      if (locked === null) {
-        continue;
-      }
-      if (
-        locked.revokedAt !== null ||
-        locked.userId !== userId ||
-        locked.companyId !== companyId
-      ) {
-        continue;
-      }
-      const revoked = await this.repository.updateUserPermission(tx, locked.id, {
-        revokedAt: now,
-        revokedBy: actorId,
-      });
-      await this.recordAudit(tx, actorId, {
-        action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.permissionRevoked,
-        entityType: 'UserPermission',
-        entityId: revoked.id,
-        companyId,
-        before: toSnapshotPermission(locked),
-        after: toSnapshotPermission(revoked),
-      });
-      revokedCount += 1;
-    }
-    return revokedCount;
   }
 
   private async revokeExpiredPermission(
@@ -567,25 +483,34 @@ export class AdminService {
   }
 }
 
-function assertGrantPlatformRoleInput(
+function normalizeGrantPlatformRoleInput(
   input: GrantPlatformRoleInput | RevokePlatformRoleInput,
-): void {
+): { userId: string; roleId: string } {
   if (input === null || typeof input !== 'object') {
     throw new UnprocessableEntityException();
   }
-  assertUuid(input.userId);
-  assertUuid(input.roleId);
+  return {
+    userId: requireUuid(input.userId),
+    roleId: requireUuid(input.roleId),
+  };
 }
 
-function assertGrantPermissionInput(actorId: string, input: GrantPermissionInput): void {
+function normalizeGrantPermissionTargets(
+  actorId: string,
+  input: GrantPermissionInput,
+): { userId: string; permissionId: string; companyId: string | null } {
   if (input === null || typeof input !== 'object') {
     throw new UnprocessableEntityException();
   }
-  assertUuid(input.userId);
-  assertUuid(input.permissionId);
-  assertOptionalUuid(input.companyId);
-  if (normalizeUuid(actorId) === normalizeUuid(input.userId)) {
+  const userId = requireUuid(input.userId);
+  const permissionId = requireUuid(input.permissionId);
+  const companyId =
+    input.companyId === undefined || input.companyId === null
+      ? null
+      : requireUuid(input.companyId);
+  if (actorId === userId) {
     throw new UnprocessableEntityException();
   }
+  return { userId, permissionId, companyId };
 }
 

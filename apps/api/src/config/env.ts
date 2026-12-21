@@ -56,6 +56,15 @@ export interface DatabaseConfig {
   readonly poolSize: number;
 }
 
+export interface AccessTokenConfig {
+  readonly issuer: string | undefined;
+  readonly audience: string | undefined;
+  readonly clientId: string | undefined;
+  readonly signingKid: string | undefined;
+  readonly signingKeyFile: string | undefined;
+  readonly keyringFile: string | undefined;
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
@@ -65,6 +74,7 @@ export interface AppConfig {
   readonly webBaseUrl: string;
   readonly corsOrigins: readonly string[];
   readonly database: DatabaseConfig;
+  readonly accessToken: AccessTokenConfig;
   readonly logLevel: LogLevel;
 }
 
@@ -228,6 +238,35 @@ export function parsePostgresUrl(raw: string): ParseResult<string> {
   }
   if (url.pathname === '' || url.pathname === '/') {
     return fail('must contain a database name');
+  }
+  return ok(raw);
+}
+
+const ACCESS_TOKEN_CLIENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+const ACCESS_TOKEN_KID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const ACCESS_TOKEN_FILE_MAX_LENGTH = 4096;
+
+function parseAccessTokenIdentifier(
+  raw: string,
+  pattern: RegExp,
+  label: string,
+): ParseResult<string> {
+  if (!pattern.test(raw)) {
+    return fail(`must be a ${label} of 1 to 128 characters from letters, digits, '.', '_', ':' or '-'`);
+  }
+  return ok(raw);
+}
+
+function parseAccessTokenAudience(raw: string): ParseResult<string> {
+  if (raw.trim() !== raw || raw.length === 0 || raw.length > 255 || /\s/.test(raw)) {
+    return fail('must be a single string between 1 and 255 characters without whitespace');
+  }
+  return ok(raw);
+}
+
+function parseAccessTokenFile(raw: string): ParseResult<string> {
+  if (raw.includes('\0') || raw.length > ACCESS_TOKEN_FILE_MAX_LENGTH) {
+    return fail('must be a file path without NUL bytes and at most 4096 characters');
   }
   return ok(raw);
 }
@@ -398,6 +437,106 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  const accessTokenKeys = [
+    'ACCESS_TOKEN_ISSUER',
+    'ACCESS_TOKEN_AUDIENCE',
+    'ACCESS_TOKEN_CLIENT_ID',
+    'ACCESS_TOKEN_SIGNING_KID',
+    'ACCESS_TOKEN_SIGNING_KEY_FILE',
+    'ACCESS_TOKEN_KEYRING_FILE',
+  ] as const;
+  const rawAccessToken: Record<(typeof accessTokenKeys)[number], string | undefined> = {
+    ACCESS_TOKEN_ISSUER: readOptional(source, 'ACCESS_TOKEN_ISSUER', add),
+    ACCESS_TOKEN_AUDIENCE: readOptional(source, 'ACCESS_TOKEN_AUDIENCE', add),
+    ACCESS_TOKEN_CLIENT_ID: readOptional(source, 'ACCESS_TOKEN_CLIENT_ID', add),
+    ACCESS_TOKEN_SIGNING_KID: readOptional(source, 'ACCESS_TOKEN_SIGNING_KID', add),
+    ACCESS_TOKEN_SIGNING_KEY_FILE: readOptional(source, 'ACCESS_TOKEN_SIGNING_KEY_FILE', add),
+    ACCESS_TOKEN_KEYRING_FILE: readOptional(source, 'ACCESS_TOKEN_KEYRING_FILE', add),
+  };
+  const accessTokenEnabled = accessTokenKeys.some((key) => rawAccessToken[key] !== undefined);
+  if (accessTokenEnabled) {
+    for (const key of accessTokenKeys) {
+      if (rawAccessToken[key] === undefined && !issues.some((issue) => issue.key === key)) {
+        add({ key, reason: 'is required when access-token configuration is enabled' });
+      }
+    }
+  }
+
+  let accessTokenIssuer: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_ISSUER !== undefined) {
+    const rawIssuer = rawAccessToken.ACCESS_TOKEN_ISSUER;
+    if (
+      rawIssuer.trim() !== rawIssuer ||
+      rawIssuer.length === 0 ||
+      rawIssuer.length > 255
+    ) {
+      add({
+        key: 'ACCESS_TOKEN_ISSUER',
+        reason: 'must be a non-empty string of at most 255 characters without leading or trailing whitespace',
+      });
+    } else {
+      accessTokenIssuer = rawIssuer;
+    }
+  }
+
+  let accessTokenAudience: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_AUDIENCE !== undefined) {
+    const parsed = parseAccessTokenAudience(rawAccessToken.ACCESS_TOKEN_AUDIENCE);
+    if (parsed.ok) {
+      accessTokenAudience = parsed.value;
+    } else {
+      add({ key: 'ACCESS_TOKEN_AUDIENCE', reason: parsed.reason });
+    }
+  }
+
+  let accessTokenClientId: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_CLIENT_ID !== undefined) {
+    const parsed = parseAccessTokenIdentifier(
+      rawAccessToken.ACCESS_TOKEN_CLIENT_ID,
+      ACCESS_TOKEN_CLIENT_ID,
+      'client id',
+    );
+    if (parsed.ok) {
+      accessTokenClientId = parsed.value;
+    } else {
+      add({ key: 'ACCESS_TOKEN_CLIENT_ID', reason: parsed.reason });
+    }
+  }
+
+  let accessTokenSigningKid: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_SIGNING_KID !== undefined) {
+    const parsed = parseAccessTokenIdentifier(
+      rawAccessToken.ACCESS_TOKEN_SIGNING_KID,
+      ACCESS_TOKEN_KID,
+      'key id',
+    );
+    if (parsed.ok) {
+      accessTokenSigningKid = parsed.value;
+    } else {
+      add({ key: 'ACCESS_TOKEN_SIGNING_KID', reason: parsed.reason });
+    }
+  }
+
+  let accessTokenSigningKeyFile: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_SIGNING_KEY_FILE !== undefined) {
+    const parsed = parseAccessTokenFile(rawAccessToken.ACCESS_TOKEN_SIGNING_KEY_FILE);
+    if (parsed.ok) {
+      accessTokenSigningKeyFile = parsed.value;
+    } else {
+      add({ key: 'ACCESS_TOKEN_SIGNING_KEY_FILE', reason: parsed.reason });
+    }
+  }
+
+  let accessTokenKeyringFile: string | undefined;
+  if (rawAccessToken.ACCESS_TOKEN_KEYRING_FILE !== undefined) {
+    const parsed = parseAccessTokenFile(rawAccessToken.ACCESS_TOKEN_KEYRING_FILE);
+    if (parsed.ok) {
+      accessTokenKeyringFile = parsed.value;
+    } else {
+      add({ key: 'ACCESS_TOKEN_KEYRING_FILE', reason: parsed.reason });
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
   }
@@ -411,6 +550,14 @@ export function validateConfig(source: EnvSource): AppConfig {
     webBaseUrl,
     corsOrigins,
     database: { url: databaseUrl, shadowUrl, poolSize },
+    accessToken: {
+      issuer: accessTokenIssuer,
+      audience: accessTokenAudience,
+      clientId: accessTokenClientId,
+      signingKid: accessTokenSigningKid,
+      signingKeyFile: accessTokenSigningKeyFile,
+      keyringFile: accessTokenKeyringFile,
+    },
     logLevel,
   };
 }

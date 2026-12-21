@@ -14,12 +14,13 @@ import { MemberStatus, RoleScope } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { CompanyMember } from '../generated/prisma/client.js';
 
-import { AdminService } from '../admin/admin.service.js';
+import { AdminMembershipGrantCleanup } from '../admin/admin.membership-grant-cleanup.js';
 import {
   AUTHORIZATION_PROVIDER,
   requireAuthorization,
   type AuthorizationProvider,
 } from '../common/authorization.js';
+import { canonicalUuid } from '../common/uuid.js';
 import { CompaniesService } from '../companies/companies.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
 import {
@@ -60,13 +61,22 @@ async function persist<T>(operation: () => Promise<T>): Promise<T> {
  */
 const STAFF_MANAGE_PERMISSION = 'dealer:staff_manage';
 
+function requireUuid(value: unknown): string {
+  const canonical = canonicalUuid(value);
+  if (canonical === null) {
+    throw new UnprocessableEntityException();
+  }
+  return canonical;
+}
+
 @Injectable()
 export class CompanyMembersService {
   constructor(
     @Inject(CompanyMembersRepository)
     private readonly repository: CompanyMembersRepository,
     @Inject(CompaniesService) private readonly companies: CompaniesService,
-    @Inject(AdminService) private readonly admin: AdminService,
+    @Inject(AdminMembershipGrantCleanup)
+    private readonly cleanup: AdminMembershipGrantCleanup,
     @Optional()
     @Inject(AUTHORIZATION_PROVIDER)
     private readonly authorization?: AuthorizationProvider,
@@ -76,36 +86,44 @@ export class CompanyMembersService {
    * Membership mutation (Task 02.48-B2, H-1).
    *
    * Company read access alone never authorizes a mutation. The actor must pass
-   * the fail-closed `dealer:staff_manage` authorization check. No production
-   * authorization provider is registered yet, so this endpoint fails closed
-   * with 403 until the auth/permission layer exists.
+   * the fail-closed `dealer:staff_manage` authorization check. Production
+   * registers PersistedAuthorizationProvider through AuthModule; denial,
+   * provider errors or missing wiring fail closed with 403.
    */
   async addMember(
     companyId: string,
     actorUserId: string,
     input: AddCompanyMemberDto,
   ): Promise<CompanyMember> {
+    const canonicalCompanyId = requireUuid(companyId);
+    const canonicalActorId = requireUuid(actorUserId);
+    if (input === null || typeof input !== 'object') {
+      throw new UnprocessableEntityException();
+    }
+    const canonicalUserId = requireUuid(input.userId);
+    const canonicalRoleId = requireUuid(input.roleId);
+
     await requireAuthorization(this.authorization, {
-      actorUserId,
+      actorUserId: canonicalActorId,
       permission: STAFF_MANAGE_PERMISSION,
-      companyId,
+      companyId: canonicalCompanyId,
     });
 
     // Tenant boundary: the actor must be able to read the company.
-    await this.companies.getCompany(actorUserId, companyId);
+    await this.companies.getCompany(canonicalActorId, canonicalCompanyId);
 
-    const role = await persist(() => this.repository.findRoleById(input.roleId));
+    const role = await persist(() => this.repository.findRoleById(canonicalRoleId));
     if (role === null || role.scope !== RoleScope.company) {
       throw new UnprocessableEntityException();
     }
 
     const data: Prisma.CompanyMemberUncheckedCreateInput = {
       id: randomUUID(),
-      companyId,
-      userId: input.userId,
-      roleId: input.roleId,
+      companyId: canonicalCompanyId,
+      userId: canonicalUserId,
+      roleId: canonicalRoleId,
       status: MemberStatus.active,
-      invitedBy: actorUserId,
+      invitedBy: canonicalActorId,
     };
 
     return persist(() => this.repository.create(data));
@@ -116,14 +134,16 @@ export class CompanyMembersService {
     actorUserId: string,
     query: ListCompanyMembersQueryDto,
   ): Promise<CompanyMemberListEnvelope> {
-    await this.companies.getCompany(actorUserId, companyId);
+    const canonicalCompanyId = requireUuid(companyId);
+    const canonicalActorId = requireUuid(actorUserId);
+    await this.companies.getCompany(canonicalActorId, canonicalCompanyId);
 
     const page = query.page ?? DEFAULT_MEMBER_PAGE;
     const limit = query.limit ?? DEFAULT_MEMBER_LIMIT;
     const safeLimit = Math.min(limit, MAX_MEMBER_LIMIT);
 
     const { items, total } = await persist(() =>
-      this.repository.findPageForCompany(companyId, {
+      this.repository.findPageForCompany(canonicalCompanyId, {
         skip: (page - 1) * safeLimit,
         take: safeLimit,
       }),
@@ -155,21 +175,33 @@ export class CompanyMembersService {
     userId: string,
     actorUserId: string,
   ): Promise<CompanyMember> {
+    const canonicalCompanyId = requireUuid(companyId);
+    const canonicalUserId = requireUuid(userId);
+    const canonicalActorId = requireUuid(actorUserId);
     await requireAuthorization(this.authorization, {
-      actorUserId,
+      actorUserId: canonicalActorId,
       permission: STAFF_MANAGE_PERMISSION,
-      companyId,
+      companyId: canonicalCompanyId,
     });
 
-    const company = await this.companies.getCompany(actorUserId, companyId);
-    if (company.primaryUserId === userId) {
+    const company = await this.companies.getCompany(canonicalActorId, canonicalCompanyId);
+    if (canonicalUuid(company.primaryUserId) === canonicalUserId) {
       throw new UnprocessableEntityException();
     }
 
     return persist(() =>
       this.repository.transaction(async (tx) => {
-        const member = await this.repository.markMembershipRemoved(tx, companyId, userId);
-        await this.admin.revokeCompanyScopedGrants(userId, companyId, actorUserId, tx);
+        const member = await this.repository.markMembershipRemoved(
+          tx,
+          canonicalCompanyId,
+          canonicalUserId,
+        );
+        await this.cleanup.revokeCompanyScopedGrants(
+          canonicalUserId,
+          canonicalCompanyId,
+          canonicalActorId,
+          tx,
+        );
         return member;
       }),
     );

@@ -23,7 +23,14 @@ Cross-company data leakage and IDOR are the highest-priority risks for XDealer.
 - Refresh token: stored hashed in `refresh_tokens`, rotated on every use, reuse detection revokes the family.
 - Tokens carry `sub` (user id) and `sid` (session id); **not** a trusted company list. Company context is
   resolved from `company_members` on each request `[ARCHITECTURE_DECISION]`.
-- Access token delivered in an httpOnly, Secure, SameSite cookie for web/Mini App `[PROPOSED]`.
+- Access token delivered in an httpOnly, Secure, SameSite cookie for web/Mini App `[PROPOSED]`; mobile/API
+  clients use `Authorization: Bearer` (API_CONVENTIONS). The implemented AuthGuard accepts only the Bearer
+  header; cookie transport remains proposed and unimplemented.
+- **Implemented foundation (Production Security Integration):** global fail-closed `AuthGuard`, frozen
+  `{ userId, sessionId }` principal, session revocation/expiry and active-user checks, 401 `AUTH_INVALID_TOKEN`,
+  and a pluggable `ACCESS_TOKEN_VERIFIER`. Cryptographic verification, token issuance, refresh, OTP and login
+  endpoints remain blocked on the missing access-token contract (Q-19: algorithm, keys/rotation, `iss`/`aud`,
+  final TTL). No production verifier is registered, so protected routes fail closed until that decision is made.
 
 ### OTP
 
@@ -49,9 +56,13 @@ Cross-company data leakage and IDOR are the highest-priority risks for XDealer.
 
 ### Admin
 
-- Stronger session policy, optional 2FA `[FROM_TZ §9.2]`.
-- Admin actions audited.
-- `[OPEN_QUESTION]` Whether 2FA is mandatory for Super Admin.
+- Stronger session policy; Q-Identity-09 (owner-approved 2026-12-14) makes 2FA mandatory for production
+  Super Admin accounts with server-side enforcement and audited recovery. The method, enrollment and recovery
+  technical design and schema field remain open; 2FA is not implemented, so production Super Admin privileges
+  remain a blocker.
+- Admin actions audited through `AuditService.record(tx, input)`; final audit event names/payload contracts remain open.
+- The production `PersistedAuthorizationProvider` resolves permissions from persisted platform roles/grants for
+  platform scope and active company membership/company roles/grants for company scope; it fails closed.
 
 ## 3. Authorization
 
@@ -70,8 +81,19 @@ Hard rules `[FROM_TZ §3.1]`:
 
 Enforcement points:
 
-- `PermissionsGuard` checks the required permission.
-- `CompanyScopeGuard` resolves `companyId` from membership, never from the body.
+- The implemented `PersistedAuthorizationProvider` (registered under `AUTHORIZATION_PROVIDER` by `AuthModule`)
+  resolves the required permission from persisted role permissions and individual grants. `AuthModule` registers
+  the real global `AuthGuard` followed by the global `PermissionsGuard` (`APP_GUARD` order is tested):
+  `PermissionsGuard` enforces declarative `@RequirePermission` / `@AuthenticatedOnly` route metadata through the
+  same fail-closed `requireAuthorization` gate, so missing/malformed/conflicting metadata and provider failures
+  return 403 `AUTH_FORBIDDEN`; missing/invalid principals return 401. Service-level `requireAuthorization` gates
+  remain in place for internal/direct callers (membership mutations enforce the same permission at both layers).
+- Company scope for route permissions is read only from a validated, canonicalized server-side route parameter;
+  `X-Company-Id`, query fields and body fields are never used by the route guard. The provider requires an active
+  `company_members` row for that company and never falls back to platform permissions; membership is never trusted
+  from a request body/header. Existing company routes with no established permission contract are explicitly
+  `@AuthenticatedOnly()` and scope repository queries by owner/active membership, returning 404 for foreign
+  resources. A separate `CompanyScopeGuard`/`@CurrentCompany` layer is not implemented yet.
 - Repositories require `companyId` in their query signature.
 - Foreign resources return `404`, not `403`, to reduce enumeration `[PROPOSED]`.
 

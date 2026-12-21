@@ -50,14 +50,24 @@ Same as register start; sends OTP for an existing user.
 - Response 200: new access + rotated refresh.
 - Errors: `AUTH_INVALID_TOKEN`, `AUTH_REFRESH_REUSE`.
 
-### `POST /auth/logout`
-- Auth: bearer/cookie.
-- Response 204.
-- Revokes the refresh token family.
+### `POST /auth/logout` (implemented)
+- Auth: bearer via global `AuthGuard`; the route has no permission contract (`@AuthenticatedOnly`).
+- Response: 204 with no body, including no token values.
+- Revokes only the current session identified by the trusted principal and every active refresh token linked to that session. Repeated requests with that session return 401 because the revoked session is rejected immediately.
+- Errors: `AUTH_INVALID_TOKEN`.
+
+### `POST /auth/logout-all` (implemented)
+- Auth: bearer via global `AuthGuard`; `@AuthenticatedOnly`.
+- Response: 204 with no body. Revokes every active session and refresh token owned by the authenticated user; other users' sessions are untouched.
+- Errors: `AUTH_INVALID_TOKEN`.
+
+### `DELETE /auth/sessions/:id` (implemented)
+- Auth: bearer via global `AuthGuard`; `@AuthenticatedOnly`.
+- Response: 204 with no body. Revokes the named session and its refresh tokens only when it belongs to the authenticated user. Repeating revocation of an owned, already revoked session is idempotent (204).
+- Errors: `AUTH_INVALID_TOKEN`, `VALIDATION_FAILED` for a non-UUID id, `RESOURCE_NOT_FOUND` for an unknown or another user's session.
 
 ### `GET /auth/sessions`
-- Auth: bearer.
-- Lists active sessions; `DELETE /auth/sessions/:id` revokes one.
+- Planned; not implemented yet. Lists active sessions; `DELETE /auth/sessions/:id` is implemented above.
 
 ## 4. Users
 
@@ -112,7 +122,8 @@ Same as register start; sends OTP for an existing user.
 
 | Endpoint | Permission |
 |---|---|
-| `/auth/*` | public |
+| `/auth/logout`, `/auth/logout-all`, `/auth/sessions/:id` | authenticated (self-only session revocation) |
+| `/auth/register/*`, `/auth/login/*`, `/auth/refresh` | planned public/credential flows |
 | `/users/me` | authenticated |
 | `/users/me/telegram/link` | authenticated |
 | `/telegram/session` | public (initData) |

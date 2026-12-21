@@ -92,14 +92,33 @@ describe('AdminRepository', () => {
     expect(operation).toHaveBeenCalledWith(tx);
   });
 
-  it('reads the database clock through the supplied transaction client', async () => {
+  it('reads the database clock through the supplied transaction client with clock_timestamp()', async () => {
     queryRaw.mockResolvedValue([{ now: new Date('2026-12-20T00:00:05.000Z') }]);
 
     const now = await repository.currentDatabaseTime(tx as unknown as Prisma.TransactionClient);
 
     expect(now).toEqual(new Date('2026-12-20T00:00:05.000Z'));
     expect(queryRaw).toHaveBeenCalledOnce();
-    expect(sqlOf(queryRaw.mock.calls[0] ?? [])).toContain('SELECT now()');
+    const sql = sqlOf(queryRaw.mock.calls[0] ?? []);
+    expect(sql).toContain('clock_timestamp()');
+    expect(sql).not.toContain('now()');
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('runs the clock query only on the caller-supplied transaction client', async () => {
+    const otherQueryRaw = vi.fn().mockResolvedValue([
+      { now: new Date('2026-12-20T00:00:07.000Z') },
+    ]);
+    const otherTx = { ...tx, $queryRaw: otherQueryRaw };
+
+    const now = await repository.currentDatabaseTime(
+      otherTx as unknown as Prisma.TransactionClient,
+    );
+
+    expect(now).toEqual(new Date('2026-12-20T00:00:07.000Z'));
+    expect(otherQueryRaw).toHaveBeenCalledOnce();
+    expect(queryRaw).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

@@ -12,6 +12,7 @@ import {
 
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
+import { AuthenticatedOnly } from '../common/permissions.decorator.js';
 import { CompaniesService } from './companies.service.js';
 import type {
   CompanyEnvelope,
@@ -21,6 +22,9 @@ import type { CreateCompanyDto } from './dto/create-company.dto.js';
 import type { ListCompaniesQueryDto } from './dto/list-companies-query.dto.js';
 import type { UpdateCompanyDto } from './dto/update-company.dto.js';
 
+// No declarative permission contract exists for company CRUD/read routes yet.
+// They keep the existing authenticated-only + repository ownership checks.
+@AuthenticatedOnly()
 @Controller('companies')
 export class CompaniesController {
   constructor(@Inject(CompaniesService) private readonly companies: CompaniesService) {}

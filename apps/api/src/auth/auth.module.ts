@@ -1,0 +1,115 @@
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+
+import { AUTHORIZATION_PROVIDER } from '../common/authorization.js';
+import { CLOCK, systemClock, type Clock } from '../common/clock.js';
+import { CompaniesModule } from '../companies/companies.module.js';
+import { getConfig } from '../config/env.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
+import {
+  ACCESS_TOKEN_KEYRING,
+  loadAccessTokenKeyring,
+  type AccessTokenKeyring,
+} from './access-token-keyring.js';
+import { AccessTokenSigner } from './access-token.signer.js';
+import {
+  ACCESS_TOKEN_VERIFIER,
+  type AccessTokenVerifier,
+} from './access-token-verifier.js';
+import { AuthController } from './auth.controller.js';
+import { AuthGuard } from './auth.guard.js';
+import { AuthRepository } from './auth.repository.js';
+import { CredentialIssuanceService } from './credential-issuance.service.js';
+import { Ed25519AccessTokenVerifier } from './ed25519-access-token-verifier.js';
+import { PermissionsGuard } from './permissions.guard.js';
+import { PersistedAuthorizationProvider } from './persisted-authorization.provider.js';
+import { RefreshTokenRepository } from './refresh-token.repository.js';
+import { SessionRepository } from './session.repository.js';
+import { SessionService } from './session.service.js';
+
+export interface AuthModuleOptions {
+  /**
+   * Trusted Ed25519 keyring for the production verifier and signer. When
+   * omitted, the keyring is loaded from validated configuration. Production
+   * startup fails closed if the configuration or keys are missing or invalid.
+   */
+  readonly accessTokenKeyring?: AccessTokenKeyring;
+  /** Optional test override. The default is the production verifier. */
+  readonly accessTokenVerifier?: AccessTokenVerifier;
+  readonly clock?: Clock;
+}
+
+/**
+ * Security foundation module.
+ *
+ * Registers the global authentication guard, the global permission guard, the
+ * production AuthorizationProvider and the production Ed25519 access-token
+ * verifier/signer. The module is global so future trusted auth flows can use
+ * the internal credential issuance service without a module cycle.
+ *
+ * Guard order is intentional: AuthGuard runs first and attaches the trusted
+ * principal; PermissionsGuard runs second and enforces route metadata.
+ * Token issuance is internal only; the single HTTP credential route is
+ * `POST /auth/refresh`, which requires a valid opaque refresh token.
+ */
+@Module({})
+export class AuthModule {
+  static register(options: AuthModuleOptions = {}): DynamicModule {
+    const clock = options.clock ?? systemClock;
+    return {
+      global: true,
+      module: AuthModule,
+      imports: [PrismaModule, CompaniesModule],
+      controllers: [AuthController],
+      providers: [
+        { provide: CLOCK, useValue: clock },
+        {
+          provide: ACCESS_TOKEN_KEYRING,
+          useFactory: async (): Promise<AccessTokenKeyring> => {
+            if (options.accessTokenKeyring !== undefined) {
+              return options.accessTokenKeyring;
+            }
+            const config = getConfig();
+            return loadAccessTokenKeyring(config.accessToken, config.isProduction);
+          },
+        },
+        {
+          provide: Ed25519AccessTokenVerifier,
+          inject: [ACCESS_TOKEN_KEYRING, CLOCK],
+          useFactory: (
+            keyring: AccessTokenKeyring,
+            configuredClock: Clock,
+          ): Ed25519AccessTokenVerifier =>
+            new Ed25519AccessTokenVerifier(keyring, configuredClock),
+        },
+        {
+          provide: ACCESS_TOKEN_VERIFIER,
+          inject: [Ed25519AccessTokenVerifier],
+          useFactory: (
+            productionVerifier: Ed25519AccessTokenVerifier,
+          ): AccessTokenVerifier => options.accessTokenVerifier ?? productionVerifier,
+        },
+        AuthRepository,
+        RefreshTokenRepository,
+        SessionRepository,
+        SessionService,
+        AccessTokenSigner,
+        CredentialIssuanceService,
+        PersistedAuthorizationProvider,
+        { provide: AUTHORIZATION_PROVIDER, useExisting: PersistedAuthorizationProvider },
+        AuthGuard,
+        { provide: APP_GUARD, useExisting: AuthGuard },
+        PermissionsGuard,
+        { provide: APP_GUARD, useExisting: PermissionsGuard },
+      ],
+      exports: [
+        AUTHORIZATION_PROVIDER,
+        ACCESS_TOKEN_VERIFIER,
+        AuthGuard,
+        PermissionsGuard,
+        CredentialIssuanceService,
+      ],
+    };
+  }
+}

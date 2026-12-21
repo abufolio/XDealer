@@ -22,19 +22,46 @@ flowchart TD
 - A `DealerScope` further checks the specific offer/branch ownership.
 - Foreign **resources** return `404` to prevent enumeration; foreign **route classes** return `403`. See §3.1.
 
-## 2. Guards (proposed implementation)
+## 2. Guards (implemented)
+
+`AuthModule` registers two global `APP_GUARD` providers in this order: `AuthGuard` then
+`PermissionsGuard` (`apps/api/src/auth/auth.module.ts`). The ordering is covered by a runtime test in
+`auth.module.test.ts`.
 
 ```ts
-@RequirePermission('offer:update')
-@UseGuards(JwtAuthGuard, PermissionsGuard)
-@Patch('dealer/offers/:id')
-updateOffer(@Param('id') id, @Body() dto, @CurrentCompany() companyId) {
-  return this.offers.updateOwn(id, companyId, dto);
-}
+@RequirePermission('dealer:staff_manage', { scope: 'company', companyParam: 'companyId' })
+@Post()
+addMember(...) { ... }
 ```
 
-- `@CurrentCompany()` comes from a resolved membership, never from a header/body directly.
-- Repositories require `companyId` and include it in the query; a route that cannot supply one is a bug.
+- `AuthGuard` validates the Bearer credential and active persisted session/user, then attaches the trusted
+  frozen `{ userId, sessionId }` principal. Missing/invalid credentials and revoked/expired sessions return 401.
+- `PermissionsGuard` requires that trusted principal (401 if absent) and reads route metadata:
+  - `@RequirePermission(permission, { scope: 'platform' })` calls the existing `AUTHORIZATION_PROVIDER` with
+    `companyId: null`.
+  - `@RequirePermission(permission, { scope: 'company', companyParam })` calls the same provider with the
+    canonical UUID read only from that server-side route parameter. `X-Company-Id`, query fields and body fields
+    are never used as guard authorization context. A missing or malformed parameter denies with 403.
+  - `@AuthenticatedOnly()` explicitly marks a route that currently has no established permission contract; the
+    trusted principal is still required.
+- Missing, malformed, unknown-shape or conflicting route metadata denies with 403 `AUTH_FORBIDDEN`. Every
+  non-public route must carry exactly one explicit authorization marker, so a new endpoint cannot silently skip
+  route-level authorization. `@Public()` routes bypass only authentication/permission checks; conflicting public
+  and authorization metadata is denied.
+- Permission evaluation reuses the single fail-closed `requireAuthorization` gate. Missing provider, provider
+  errors, malformed decisions and denials all return 403. No second permission resolver exists.
+- Current controller integration: `CompanyMembersController.add` and `.revoke` declare `dealer:staff_manage` in
+  company scope using `:companyId`. Their service methods keep the existing `requireAuthorization` check for direct
+  and internal callers and for the race between guard and mutation; the HTTP path therefore resolves twice, and no
+  request-scoped authorization cache is added so revocation stays immediate. `CompanyMembersController.list`,
+  `CompaniesController`, and `AuthController` use `@AuthenticatedOnly()` because they have no established
+  permission contract beyond authentication (company reads keep repository ownership scoping). No permission
+  names are invented for them.
+- `AuthModule` also registers the global `PermissionsGuard` in tests through the same guard order. The provider
+  must still verify the user's active membership and permission for the canonical company id; the guard does not
+  perform membership or permission resolution itself.
+- A separate `CompanyScopeGuard`/`@CurrentCompany` layer is still not implemented. Repositories require
+  `companyId` in their query signature and company resources continue to return 404 for foreign owners.
 
 ## 3. Company context: `X-Company-Id` is a selector, not an authorization source
 
@@ -81,6 +108,15 @@ effective_permissions(user, company) =
 - A company-scoped grant can never contain a platform-reserved permission (`settings:manage`, `role:manage`,
   `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`).
 - Deny wins: the absence of a permission is a denial; there is no implicit wildcard.
+
+### 4.1 Implemented authorization resolution (Production Security Integration)
+
+- `AuthModule` registers the production `PersistedAuthorizationProvider` under the existing `AUTHORIZATION_PROVIDER` token (`apps/api/src/auth/persisted-authorization.provider.ts`). The provider delegates read-only resolution to `AuthorizationResolutionService` in `CompaniesModule` (`apps/api/src/companies/authorization-resolution.service.ts`), preserving Q-Identity-06: AdminModule owns grant writes, CompanyMembersModule owns membership writes, and CompaniesModule only reads grant/role/membership data for resolution. It never writes grants and opens no transaction or audit write.
+- Platform scope (`companyId === null`) resolves active platform role permissions plus active, unexpired global `user_permissions` grants. Company memberships, company role permissions and company-scoped grants never contribute.
+- Company scope requires an active `company_members` row for the requested company with a company-scoped role. It resolves that role's permissions plus active, unexpired `user_permissions` matching the company or global (`company_id IS NULL`). A missing/inactive membership returns no permissions and never falls back to global grants; platform roles and other companies' grants never contribute.
+- Revoked assignments/grants and expired grants (`expires_at <= now`) are denied. Expiry is evaluated with the injected trusted clock in the provider; PostgreSQL clock/locking behavior is not verified by tests. Malformed persisted rows, cross-company rows returned by a query, non-active users, invalid input and provider errors all fail closed (`{ allowed: false }` → 403 `AUTH_FORBIDDEN`). Missing provider/malformed decision handling remains in `requireAuthorization`.
+- Authentication and authorization remain separate: `AuthGuard` attaches only the principal; `PermissionsGuard` enforces route metadata; the provider resolves permissions only from an actor id, permission and nullable company scope. Services never treat a client-supplied role or company id as authorization. `AdminService` and `CompanyMembersService` consume the provider through the H-2 gate, and the HTTP membership mutation routes enforce the same contract earlier through `PermissionsGuard`. `CompaniesModule` read/ownership routes and company member listing rely on the authenticated principal (`@AuthenticatedOnly()`) and scoped repository queries because no declarative permission contract exists for them yet.
+- Owner-policy gaps are not silently invented: Q-Identity-07's rule that only Super Admin grants individual permissions is currently enforced through the platform-reserved `role:manage` permission, not a separate `super_admin` role-code check; Q-Identity-08 moderator/dealer conflict enforcement is not implemented; Q-Identity-09 production Super Admin 2FA is not implemented (no approved method/enrollment/recovery contract or schema field); Q-17, Q-18 and audit event names/payloads remain open as recorded in the open-questions/owner-decision documents.
 
 ## 5. Escape hatches
 
