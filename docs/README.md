@@ -38,6 +38,7 @@ The three mechanisms that define the product (TZ §21, §22):
 | Database | [database/DATABASE_DESIGN.md](database/DATABASE_DESIGN.md) | Schema and rules |
 | ER model | [database/ER_DIAGRAM.md](database/ER_DIAGRAM.md) | Mermaid ER diagram |
 | Modules | [backend/MODULES.md](backend/MODULES.md) | 27 NestJS modules (search is a service inside Products) |
+| Identity key management | [backend/IDENTITY_KEY_MANAGEMENT_RUNBOOK.md](backend/IDENTITY_KEY_MANAGEMENT_RUNBOOK.md) | Ed25519 access-token key runbook: generation, storage, rotation, retention, recovery |
 | API | [api/API_OVERVIEW.md](api/API_OVERVIEW.md) | `/api/v1` surface |
 | Screens | [ui-ux/SCREEN_INVENTORY.md](ui-ux/SCREEN_INVENTORY.md) | Screen inventory |
 | Flows | [ui-ux/USER_FLOWS.md](ui-ux/USER_FLOWS.md) | 12 user flows |
@@ -48,6 +49,7 @@ The three mechanisms that define the product (TZ §21, §22):
 | Decisions | [decisions/ADR-001-TECHNOLOGY-STACK.md](decisions/ADR-001-TECHNOLOGY-STACK.md) | ADR-001 … ADR-005 |
 | Audit | [DOCUMENTATION_AUDIT.md](DOCUMENTATION_AUDIT.md) | Coverage and open issues |
 | Architecture review | [architecture-review/REVIEW_REPORT.md](architecture-review/REVIEW_REPORT.md) | 2026-12-04 review: findings, decisions, remediation, open questions |
+| Identity operational readiness | [architecture-review/IDENTITY_OPERATIONAL_READINESS_REVIEW.md](architecture-review/IDENTITY_OPERATIONAL_READINESS_REVIEW.md) | Identity readiness: keys, refresh tokens, rate limiting, PostgreSQL, test evidence |
 
 ## Source of truth
 

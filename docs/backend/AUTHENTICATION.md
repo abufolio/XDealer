@@ -1,5 +1,7 @@
 # Authentication
 
+See also: `docs/backend/IDENTITY_KEY_MANAGEMENT_RUNBOOK.md` (access-token key management) and `docs/architecture-review/IDENTITY_OPERATIONAL_READINESS_REVIEW.md` (identity operational readiness).
+
 ## 1. Registration flow (phone OTP) `[FROM_TZ §9.1]`
 
 ```mermaid
@@ -44,6 +46,16 @@ Guest can browse; favorites and personal statistics require registration `[FROM_
 
 Access token claims: `sub`, `sid`, `iat`, `exp`, `iss`. **No company list** — company context is resolved per request.
 
+### 3.1 Implemented authentication boundary (Production Security Integration)
+
+- `AuthModule` registers the real global NestJS `AuthGuard` (`apps/api/src/auth/auth.guard.ts`). Only routes explicitly marked `@Public()` (the health probes) bypass it; all other routes fail closed by default.
+- The guard accepts only a single `Authorization: Bearer <token>` header. Missing, malformed, duplicate/comma-joined, oversized or non-Bearer credentials return 401 `AUTH_INVALID_TOKEN`. It never authenticates from `X-User-Id`, `X-Company-Id`, role headers, body fields, query parameters or arbitrary headers.
+- Cryptographic verification is isolated behind `ACCESS_TOKEN_VERIFIER` (`apps/api/src/auth/access-token-verifier.ts`). The production verifier is `Ed25519AccessTokenVerifier`: Ed25519 (JOSE algorithm `Ed25519`), `typ: application/vnd.xdealer.access-token+jwt`, 900 s TTL, 900 s maximum lifetime, 60 s clock skew, exact configured `iss`/`aud`/`client_id`, required claims `iss, exp, aud, sub, client_id, iat, jti, sid` plus optional `auth_time`, and a trusted local keyring selected by `kid`. Missing or invalid production configuration fails closed. Tests may still override the verifier through `AuthModule.register({ accessTokenVerifier })`.
+- After verification, the guard validates the returned claims structurally (`sub`/`sid` canonical UUIDs, integer `iat`/`exp`, non-empty `iss`, `exp > now`, `iat <= now` and `exp > iat`) using the injected trusted clock. Malformed claims and accessor-backed values are rejected.
+- The guard then loads the persisted `UserSession` by `(sid, sub)` and requires `revoked_at IS NULL`, an unexpired session (`expires_at > now`), an active user and no soft delete. Revoked/expired sessions and blocked/deleted users receive 401 even when the token is still cryptographically valid.
+- Only after all checks pass is a frozen principal `{ userId, sessionId }` attached under the non-enumerable `AUTH_CONTEXT_KEY` symbol. `CurrentAuth` re-validates and returns a frozen copy; missing/malformed contexts also return 401. The guard never logs tokens or verifier errors, and all authentication failures use the same 401 envelope.
+- Token issuance, OTP flows, refresh rotation and cookie transport (`[PROPOSED]` for web) remain unimplemented. Session revocation/logout is implemented with the existing schema (see §8). The guard and session operations are tested with controlled test doubles, not PostgreSQL-verified.
+
 ## 4. Refresh rotation
 
 ```
@@ -58,9 +70,10 @@ Reuse detection is mandatory.
 
 ## 5. Logout
 
-- Revoke the current refresh token and its family.
-- Access token expires shortly; optional session revocation on logout-all.
-- Clear cookies.
+- `POST /auth/logout` revokes the current `user_sessions` row and every active refresh token linked to that session.
+- `POST /auth/logout-all` revokes every active session and refresh token owned by the authenticated user.
+- Access tokens for a revoked session are rejected immediately by `AuthGuard` (`revoked_at` check), not only at token expiry.
+- Cookie clearing awaits cookie transport approval.
 
 ## 6. Telegram authentication `[FROM_TASK_BRIEF]`
 
@@ -118,8 +131,14 @@ Rules:
 - Each login creates a `user_sessions` row with `auth_method`, user agent, hashed IP, `expires_at`.
 - `user_sessions.telegram_init` was removed: it was ambiguous and implied a stored payload (AR-06).
 - A request is rejected when its session is revoked or expired, even if the access token is still valid.
-- Users can list and revoke sessions (`GET /auth/sessions`, `DELETE /auth/sessions/:id`).
-- Revoke-all on: logout-all, password change, Telegram unlink, user block, role removal.
+- Implemented revocation routes (all require the global `AuthGuard`; `AuthController` is `@AuthenticatedOnly()`):
+  - `POST /auth/logout` revokes the session identified by the trusted principal (`userId`, `sessionId`) only and returns 204.
+  - `POST /auth/logout-all` revokes every active session owned by the authenticated user and returns 204.
+  - `DELETE /auth/sessions/:id` revokes one session only when it belongs to the authenticated user; repeated revocation of an owned session returns 204 idempotently, while an unknown or foreign session returns 404. `GET /auth/sessions` is not implemented yet.
+- Each revocation runs in a caller-owned READ COMMITTED transaction (`SessionService` -> `SessionRepository.transaction`): it marks active `user_sessions.revoked_at` and active `refresh_tokens.revoked_at` for the same user/session predicate. The repository never reads or writes token values or hashes, so revocation is independent of M1. Ownership predicates always include `userId`; a user cannot revoke another user's sessions.
+- Revocation is immediately effective: the next request using that session is rejected by `AuthGuard` with 401. The first revocation timestamp is preserved on repeated calls.
+- Refresh-token rotation/reuse detection, logout-all triggers on password change/Telegram unlink/user block/role removal, cleanup/retention jobs, and session-listing are not implemented. Session revocation writes no audit event because approved authentication/session audit names and payloads are still open. Transaction behavior is covered with controlled doubles, not PostgreSQL concurrency/locking verification.
+- Planned revoke-all triggers remain: logout-all, password change, Telegram unlink, user block, role removal.
 - Blocked/deleted users cannot refresh.
 
 ## 9. Failure responses
@@ -141,3 +160,27 @@ Rules:
 - Cookie flags (httpOnly, Secure, SameSite).
 - Telegram signature and freshness tests.
 - Cross-company code flow (dealer owner switching companies).
+
+## PostgreSQL refresh-token integration suite
+
+Run with a disposable PostgreSQL 16 database only:
+
+```bash
+export DATABASE_URL="postgresql://xdealer_test:<password>@127.0.0.1:<port>/xdealer_test?schema=public"
+cd apps/api
+npm run test:pg
+```
+
+The suite uses `vitest.integration.config.ts` and is excluded from the default
+`pnpm test` run. It provisions the existing Prisma schema with `prisma db push`
+against the disposable database. No production database, migration, or schema
+change is involved.
+
+Guarantees verified by this suite: sequential rotation and successor linkage,
+reuse detection with whole-session revocation, atomic CAS preventing duplicate
+consumption, rollback of a failed rotation, expired/revoked/absolute-expiry
+rejection, database-enforced cross-user ownership, multi-session independence,
+and refresh-versus-logout / refresh-versus-logout-all final states.
+
+Remaining operational risks: deadlock freedom is not proven by a finite test
+run; connection-pool exhaustion and cleanup-job locking remain follow-up work.
