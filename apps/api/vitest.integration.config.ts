@@ -7,6 +7,7 @@ export default defineConfig({
       'src/products/products.pg.test.ts',
       'src/admin/authorization-catalog.provisioning.pg.test.ts',
       'src/admin/platform-operator.bootstrap.pg.test.ts',
+      'src/auth/otp.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,

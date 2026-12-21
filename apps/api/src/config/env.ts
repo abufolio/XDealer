@@ -72,6 +72,12 @@ export interface TrustedProxyConfig {
   readonly cidrs: readonly string[];
 }
 
+export interface OtpConfig {
+  readonly secret: string | undefined;
+  readonly keyVersion: number;
+  readonly secrets: Readonly<Record<number, string>>;
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
@@ -83,6 +89,7 @@ export interface AppConfig {
   readonly database: DatabaseConfig;
   readonly accessToken: AccessTokenConfig;
   readonly trustedProxies: TrustedProxyConfig;
+  readonly otp: OtpConfig;
   readonly logLevel: LogLevel;
 }
 
@@ -660,6 +667,65 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let otpSecret: string | undefined;
+  const rawOtpSecret = readOptional(source, 'OTP_SECRET', add);
+  if (rawOtpSecret !== undefined) {
+    if (rawOtpSecret.trim().length < 32) {
+      add({ key: 'OTP_SECRET', reason: 'must be at least 32 characters' });
+    } else {
+      otpSecret = rawOtpSecret;
+    }
+  }
+
+  let otpKeyVersion = 1;
+  const rawOtpKeyVersion = readOptional(source, 'OTP_KEY_VERSION', add);
+  if (rawOtpKeyVersion !== undefined) {
+    const parsed = Number(rawOtpKeyVersion);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      add({ key: 'OTP_KEY_VERSION', reason: 'must be a positive integer' });
+    } else {
+      otpKeyVersion = parsed;
+    }
+  }
+
+  const otpSecrets: Record<number, string> = {};
+  const rawOtpSecrets = readOptional(source, 'OTP_SECRETS', add);
+  if (rawOtpSecrets !== undefined) {
+    let parsedSecrets: unknown;
+    try {
+      parsedSecrets = JSON.parse(rawOtpSecrets);
+    } catch {
+      add({ key: 'OTP_SECRETS', reason: 'must be valid JSON' });
+      parsedSecrets = undefined;
+    }
+    if (parsedSecrets !== undefined) {
+      if (typeof parsedSecrets !== 'object' || parsedSecrets === null || Array.isArray(parsedSecrets)) {
+        add({ key: 'OTP_SECRETS', reason: 'must be a JSON object mapping key versions to secrets' });
+      } else {
+        for (const [key, value] of Object.entries(parsedSecrets as Record<string, unknown>)) {
+          const version = Number(key);
+          if (!Number.isInteger(version) || version < 1) {
+            add({ key: 'OTP_SECRETS', reason: 'keys must be positive integers' });
+            continue;
+          }
+          if (typeof value !== 'string' || value.trim().length < 32) {
+            add({ key: 'OTP_SECRETS', reason: 'every secret must be at least 32 characters' });
+            continue;
+          }
+          otpSecrets[version] = value;
+        }
+      }
+    }
+  }
+  if (otpSecret !== undefined) {
+    const existing = otpSecrets[otpKeyVersion];
+    if (existing !== undefined && existing !== otpSecret) {
+      add({ key: 'OTP_SECRET', reason: 'must match OTP_SECRETS for the current key version' });
+    } else {
+      otpSecrets[otpKeyVersion] = otpSecret;
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
   }
@@ -682,6 +748,7 @@ export function validateConfig(source: EnvSource): AppConfig {
       keyringFile: accessTokenKeyringFile,
     },
     trustedProxies: { cidrs: trustedProxyCidrs },
+    otp: { secret: otpSecret, keyVersion: otpKeyVersion, secrets: otpSecrets },
     logLevel,
   };
 }

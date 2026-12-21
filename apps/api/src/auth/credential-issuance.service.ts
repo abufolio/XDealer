@@ -94,6 +94,7 @@ export class CredentialIssuanceService {
 
   async issueForVerifiedIdentity(
     input: VerifiedIdentityInput,
+    tx?: Prisma.TransactionClient,
   ): Promise<IssuedCredentials> {
     if (!this.keyring.configured) {
       throw new CredentialIssuanceError('ACCESS_TOKEN_SIGNING_NOT_CONFIGURED');
@@ -101,7 +102,8 @@ export class CredentialIssuanceService {
     const parsed = this.parseVerifiedIdentity(input);
     const now = this.currentTime();
 
-    return this.repository.transaction(async (tx) => {
+    const run = async (transaction: Prisma.TransactionClient): Promise<IssuedCredentials> => {
+      const tx = transaction;
       const activeUser = await this.repository.findActiveUser(tx, parsed.userId);
       if (activeUser === null) {
         throw new CredentialIssuanceError('USER_NOT_ELIGIBLE');
@@ -177,7 +179,11 @@ export class CredentialIssuanceService {
       });
 
       return this.credentials(signed, refresh.token, refreshExpiresAt);
-    });
+    };
+    if (tx !== undefined) {
+      return run(tx);
+    }
+    return this.repository.transaction(run);
   }
 
   async rotateRefreshToken(presentedToken: unknown): Promise<IssuedCredentials> {

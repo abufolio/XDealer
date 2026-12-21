@@ -5,6 +5,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AUTHORIZATION_PROVIDER } from '../common/authorization.js';
 import { CLOCK, systemClock, type Clock } from '../common/clock.js';
 import { CompaniesModule } from '../companies/companies.module.js';
+import { AuditModule } from '../audit/audit.module.js';
 import { getConfig } from '../config/env.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import {
@@ -21,6 +22,11 @@ import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRepository } from './auth.repository.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
+import type { OtpDeliveryProvider } from './otp-delivery.js';
+import { DisabledOtpDeliveryProvider } from './otp-delivery.js';
+import { OtpCleanupService } from './otp-cleanup.service.js';
+import { OtpRepository } from './otp.repository.js';
+import { OtpAuthService } from './otp.service.js';
 import { Ed25519AccessTokenVerifier } from './ed25519-access-token-verifier.js';
 import { PermissionsGuard } from './permissions.guard.js';
 import { PersistedAuthorizationProvider } from './persisted-authorization.provider.js';
@@ -60,7 +66,7 @@ export class AuthModule {
     return {
       global: true,
       module: AuthModule,
-      imports: [PrismaModule, CompaniesModule],
+      imports: [PrismaModule, CompaniesModule, AuditModule],
       controllers: [AuthController],
       providers: [
         { provide: CLOCK, useValue: clock },
@@ -93,6 +99,10 @@ export class AuthModule {
         AuthRepository,
         RefreshTokenRepository,
         SessionRepository,
+        OtpRepository,
+        OtpAuthService,
+        OtpCleanupService,
+        { provide: 'OTP_DELIVERY_PROVIDER', useClass: DisabledOtpDeliveryProvider },
         SessionService,
         AccessTokenSigner,
         CredentialIssuanceService,
@@ -109,6 +119,8 @@ export class AuthModule {
         AuthGuard,
         PermissionsGuard,
         CredentialIssuanceService,
+        OtpAuthService,
+        OtpCleanupService,
       ],
     };
   }

@@ -10,6 +10,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
   UnauthorizedException,
 } from '@nestjs/common';
 
@@ -17,7 +18,11 @@ import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { AuthenticatedOnly } from '../common/permissions.decorator.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
+import { OtpAuthService } from './otp.service.js';
 import { Public } from './public.decorator.js';
+import { OtpRequestDto } from './dto/otp-request.dto.js';
+import { OtpVerifyDto } from './dto/otp-verify.dto.js';
+import { CompleteRegistrationDto } from './dto/complete-registration.dto.js';
 import { SessionService } from './session.service.js';
 
 function invalidToken(): never {
@@ -59,7 +64,77 @@ export class AuthController {
     @Optional()
     @Inject(CredentialIssuanceService)
     private readonly credentials?: CredentialIssuanceService,
+    @Optional()
+    @Inject(OtpAuthService)
+    private readonly otp?: OtpAuthService,
   ) {}
+
+  /** Request an OTP for phone authentication. */
+  @Public()
+  @Post('otp/request')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async requestOtp(
+    @Body() body: OtpRequestDto,
+    @Req() request: { ip?: string; headers?: Record<string, unknown> },
+  ): Promise<{ data: { expiresIn: number } }> {
+    if (this.otp === undefined) {
+      invalidToken();
+    }
+    const userAgent = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
+    const result = await this.otp.requestOtp({
+      phone: body.phone,
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    return { data: result };
+  }
+
+  /** Verify an OTP and receive a short-lived verification grant. */
+  @Public()
+  @Post('otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async verifyOtp(
+    @Body() body: OtpVerifyDto,
+    @Req() request: { ip?: string; headers?: Record<string, unknown> },
+  ): Promise<{ data: { grant: string; expiresIn: number } }> {
+    if (this.otp === undefined) {
+      invalidToken();
+    }
+    const userAgent = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
+    const result = await this.otp.verifyOtp({
+      phone: body.phone,
+      code: body.code,
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    return { data: result };
+  }
+
+  /** Complete registration or login using a verification grant. */
+  @Public()
+  @Post('complete')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async complete(
+    @Body() body: CompleteRegistrationDto,
+    @Req() request: { ip?: string; headers?: Record<string, unknown> },
+  ): Promise<{
+    data: { accessToken: string; refreshToken: string; tokenType: 'Bearer'; expiresIn: number };
+  }> {
+    if (this.otp === undefined) {
+      invalidToken();
+    }
+    const userAgent = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
+    const result = await this.otp.complete({
+      grant: body.grant,
+      ...(body.fullName === undefined ? {} : { fullName: body.fullName }),
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    return { data: result };
+  }
 
   /**
    * Rotate a refresh token. This contract is for non-browser clients and a
