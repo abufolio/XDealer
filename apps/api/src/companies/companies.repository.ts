@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import type { Company, Prisma } from '../generated/prisma/client.js';
+import { Prisma as PrismaNamespace } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface CompanyPageParams {
@@ -35,8 +36,18 @@ function accessWhere(userId: string): Prisma.CompanyWhereInput {
 export class CompaniesRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  create(data: Prisma.CompanyUncheckedCreateInput): Promise<Company> {
-    return this.prisma.company.create({ data });
+  private client(tx?: Prisma.TransactionClient): PrismaService | Prisma.TransactionClient {
+    return tx ?? this.prisma;
+  }
+
+  transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction((tx) => operation(tx), {
+      isolationLevel: PrismaNamespace.TransactionIsolationLevel.ReadCommitted,
+    });
+  }
+
+  create(data: Prisma.CompanyUncheckedCreateInput, tx?: Prisma.TransactionClient): Promise<Company> {
+    return this.client(tx).company.create({ data });
   }
 
   findByIdForUser(userId: string, id: string): Promise<Company | null> {

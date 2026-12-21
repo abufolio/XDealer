@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -13,6 +14,10 @@ import { CompanyType } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company } from '../generated/prisma/client.js';
 import { CompaniesRepository } from './companies.repository.js';
+import {
+  COMPANY_OWNER_MEMBERSHIP_PROVISIONER,
+  type CompanyOwnerMembershipProvisioner,
+} from '../company-members/company-owner-membership-provisioner.js';
 import {
   DEFAULT_COMPANY_LIMIT,
   DEFAULT_COMPANY_PAGE,
@@ -55,7 +60,18 @@ async function persist<T>(operation: () => Promise<T>): Promise<T> {
 
 @Injectable()
 export class CompaniesService {
-  constructor(@Inject(CompaniesRepository) private readonly repository: CompaniesRepository) {}
+  constructor(
+    @Inject(CompaniesRepository) private readonly repository: CompaniesRepository,
+    @Optional()
+    @Inject(COMPANY_OWNER_MEMBERSHIP_PROVISIONER)
+    private ownerMembershipProvisioner?: CompanyOwnerMembershipProvisioner,
+  ) {}
+
+  setOwnerMembershipProvisioner(
+    provisioner: CompanyOwnerMembershipProvisioner,
+  ): void {
+    this.ownerMembershipProvisioner = provisioner;
+  }
 
   async createCompany(userId: string, input: CreateCompanyDto): Promise<Company> {
     this.requireDealerStir(input.type, input.stir);
@@ -74,9 +90,19 @@ export class CompaniesService {
       primaryUserId: userId,
     };
 
-    // CompanyMember rows are owned by CompanyMembersModule. No membership is
-    // written here; ownership comes from primary_user_id.
-    return persist(() => this.repository.create(data));
+    return persist(() =>
+      this.repository.transaction(async (tx) => {
+        const company = await this.repository.create(data, tx);
+        if (this.ownerMembershipProvisioner !== undefined) {
+          await this.ownerMembershipProvisioner.provisionOwnerMembership(
+            tx,
+            company.id,
+            userId,
+          );
+        }
+        return company;
+      }),
+    );
   }
 
   async getCompany(userId: string, id: string): Promise<Company> {

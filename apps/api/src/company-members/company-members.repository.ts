@@ -28,14 +28,33 @@ export interface CompanyMemberPage {
 export class CompanyMembersRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  create(data: Prisma.CompanyMemberUncheckedCreateInput): Promise<CompanyMember> {
-    return this.prisma.companyMember.create({ data });
+  private client(tx?: Prisma.TransactionClient): PrismaService | Prisma.TransactionClient {
+    return tx ?? this.prisma;
   }
 
-  findMembership(companyId: string, userId: string): Promise<CompanyMember | null> {
-    return this.prisma.companyMember.findFirst({
+  create(
+    data: Prisma.CompanyMemberUncheckedCreateInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyMember> {
+    return this.client(tx).companyMember.create({ data });
+  }
+
+  findMembership(
+    companyId: string,
+    userId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CompanyMember | null> {
+    return this.client(tx).companyMember.findFirst({
       where: { companyId, userId },
     });
+  }
+
+  findRoleById(id: string, tx?: Prisma.TransactionClient): Promise<Role | null> {
+    return this.client(tx).role.findFirst({ where: { id } });
+  }
+
+  findRoleByCode(code: string, tx?: Prisma.TransactionClient): Promise<Role | null> {
+    return this.client(tx).role.findFirst({ where: { code } });
   }
 
   async findPageForCompany(
@@ -53,10 +72,6 @@ export class CompanyMembersRepository {
       this.prisma.companyMember.count({ where }),
     ]);
     return { items, total };
-  }
-
-  findRoleById(id: string): Promise<Role | null> {
-    return this.prisma.role.findFirst({ where: { id } });
   }
 
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {

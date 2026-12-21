@@ -66,7 +66,7 @@ export class OtpAuthService {
     const config = this.getConfig();
     const secret = config.otp.secrets[config.otp.keyVersion];
     if (typeof secret !== 'string' || secret.trim() === '') {
-      throw new Error('OTP secret is not configured.');
+      throw new HttpException({ code: 'OTP_NOT_CONFIGURED' }, HttpStatus.SERVICE_UNAVAILABLE);
     }
     return { secret, keyVersion: config.otp.keyVersion };
   }

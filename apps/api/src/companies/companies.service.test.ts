@@ -15,6 +15,7 @@ type MockRepository = {
   findByIdForUser: ReturnType<typeof vi.fn>;
   findPageForUser: ReturnType<typeof vi.fn>;
   updateForUser: ReturnType<typeof vi.fn>;
+  transaction: ReturnType<typeof vi.fn>;
 };
 
 function makeRepository(): MockRepository {
@@ -23,6 +24,7 @@ function makeRepository(): MockRepository {
     findByIdForUser: vi.fn(),
     findPageForUser: vi.fn(),
     updateForUser: vi.fn(),
+    transaction: vi.fn(async (operation: (tx: unknown) => Promise<unknown>) => operation(undefined)),
   };
 }
 

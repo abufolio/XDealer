@@ -12,6 +12,7 @@ import {
 
 import { MemberStatus, RoleScope } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
+import type { OnModuleInit } from '@nestjs/common';
 import type { CompanyMember } from '../generated/prisma/client.js';
 
 import { AdminMembershipGrantCleanup } from '../admin/admin.membership-grant-cleanup.js';
@@ -23,6 +24,10 @@ import {
 import { canonicalUuid } from '../common/uuid.js';
 import { CompaniesService } from '../companies/companies.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
+import {
+  COMPANY_OWNER_MEMBERSHIP_PROVISIONER,
+  type CompanyOwnerMembershipProvisioner,
+} from './company-owner-membership-provisioner.js';
 import {
   DEFAULT_MEMBER_LIMIT,
   DEFAULT_MEMBER_PAGE,
@@ -70,7 +75,7 @@ function requireUuid(value: unknown): string {
 }
 
 @Injectable()
-export class CompanyMembersService {
+export class CompanyMembersService implements CompanyOwnerMembershipProvisioner, OnModuleInit {
   constructor(
     @Inject(CompanyMembersRepository)
     private readonly repository: CompanyMembersRepository,
@@ -81,6 +86,62 @@ export class CompanyMembersService {
     @Inject(AUTHORIZATION_PROVIDER)
     private readonly authorization?: AuthorizationProvider,
   ) {}
+
+  onModuleInit(): void {
+    this.companies.setOwnerMembershipProvisioner(this);
+  }
+
+  async provisionOwnerMembership(
+    tx: any,
+    companyId: string,
+    userId: string,
+  ): Promise<void> {
+    const canonicalCompanyId = requireUuid(companyId);
+    const canonicalUserId = requireUuid(userId);
+
+    const role = await this.repository.findRoleByCode('dealer_owner', tx);
+    if (role === null || role.scope !== RoleScope.company) {
+      throw new UnprocessableEntityException();
+    }
+
+    const existing = await this.repository.findMembership(
+      canonicalCompanyId,
+      canonicalUserId,
+      tx,
+    );
+    if (existing !== null) {
+      if (existing.status !== MemberStatus.active) {
+        throw new ConflictException();
+      }
+      return;
+    }
+
+    try {
+      await this.repository.create(
+        {
+          id: randomUUID(),
+          companyId: canonicalCompanyId,
+          userId: canonicalUserId,
+          roleId: role.id,
+          status: MemberStatus.active,
+          invitedBy: null,
+        },
+        tx,
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const raced = await this.repository.findMembership(
+          canonicalCompanyId,
+          canonicalUserId,
+          tx,
+        );
+        if (raced !== null && raced.status === MemberStatus.active) {
+          return;
+        }
+      }
+      throw error;
+    }
+  }
 
   /**
    * Membership mutation (Task 02.48-B2, H-1).

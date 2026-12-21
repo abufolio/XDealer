@@ -726,6 +726,21 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  const otpConfigured = rawOtpSecret !== undefined || rawOtpSecrets !== undefined;
+  const currentOtpSecret = otpSecrets[otpKeyVersion];
+  if (currentOtpSecret === undefined) {
+    const missingKey =
+      rawOtpSecrets !== undefined && rawOtpSecret === undefined ? 'OTP_SECRETS' : 'OTP_SECRET';
+    if (isProduction || otpConfigured) {
+      add({
+        key: missingKey,
+        reason: isProduction
+          ? 'is required in production'
+          : 'current key version must resolve to a configured secret',
+      });
+    }
+  }
+
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
   }

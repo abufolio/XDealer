@@ -32,6 +32,7 @@ const PHONE = '+998901234567';
 describe('OTP authentication PostgreSQL integration', () => {
   let prisma: PrismaClient;
   let service: OtpAuthService;
+  let repository: OtpRepository;
   let delivery: FakeOtpDeliveryProvider;
 
   beforeAll(async () => {
@@ -47,7 +48,7 @@ describe('OTP authentication PostgreSQL integration', () => {
       OTP_KEY_VERSION: '1',
     } as Record<string, string>);
     prisma = makeClient();
-    const repository = new OtpRepository(prisma as never);
+    repository = new OtpRepository(prisma as never);
     delivery = new FakeOtpDeliveryProvider();
     const audit = { record: vi.fn().mockResolvedValue({}) } as unknown as AuditService;
     const { generateKeyPairSync } = await import('node:crypto');
@@ -182,5 +183,138 @@ describe('OTP authentication PostgreSQL integration', () => {
     const completed = await service.complete({ grant: verified.grant, fullName: 'Test User', ip: '127.0.0.1' });
     expect(completed.accessToken).toBeTruthy();
     await expect(service.complete({ grant: verified.grant, fullName: 'Test User', ip: '127.0.0.1' })).rejects.toBeTruthy();
+  });
+
+  it('serializes concurrent OTP requests and enforces cooldown', async () => {
+    const concurrentRequestPhone = '+998901234573';
+    const results = await Promise.allSettled([
+      service.requestOtp({ phone: concurrentRequestPhone, ip: '127.0.0.1' }),
+      service.requestOtp({ phone: concurrentRequestPhone, ip: '127.0.0.1' }),
+    ]);
+    const successes = results.filter((result) => result.status === 'fulfilled');
+    const failures = results.filter((result) => result.status === 'rejected');
+    expect(successes).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    expect((failures[0] as PromiseRejectedResult).reason?.status).toBe(429);
+  });
+
+  it('verifies an OTP created with an old configured key after the current key changes', async () => {
+    const oldKeyPhone = '+998901234574';
+    const oldSecret = 'test-secret-abcdefghijklmnopqrstuvwxyz1234';
+    const newSecret = 'new-secret-abcdefghijklmnopqrstuvwxyz1234';
+    await service.requestOtp({ phone: oldKeyPhone, ip: '127.0.0.1' });
+    const code = delivery.sent[delivery.sent.length - 1]!.code;
+
+    loadConfig({
+      ...process.env,
+      NODE_ENV: 'development',
+      PORT: '4000',
+      API_BASE_URL: 'http://localhost:4000',
+      WEB_BASE_URL: 'http://localhost:3000',
+      CORS_ORIGINS: 'http://localhost:3000',
+      DATABASE_URL,
+      OTP_SECRET: newSecret,
+      OTP_KEY_VERSION: '2',
+      OTP_SECRETS: JSON.stringify({ 1: oldSecret, 2: newSecret }),
+    } as Record<string, string>);
+
+    try {
+      const verified = await service.verifyOtp({ phone: oldKeyPhone, code, ip: '127.0.0.1' });
+      expect(verified.grant).toBeTruthy();
+    } finally {
+      loadConfig({
+        ...process.env,
+        NODE_ENV: 'development',
+        PORT: '4000',
+        API_BASE_URL: 'http://localhost:4000',
+        WEB_BASE_URL: 'http://localhost:3000',
+        CORS_ORIGINS: 'http://localhost:3000',
+        DATABASE_URL,
+        OTP_SECRET: oldSecret,
+        OTP_KEY_VERSION: '1',
+      } as Record<string, string>);
+    }
+  });
+
+  it('respects the cleanup retention boundary', async () => {
+    const cleanupPhone = '+998901234575';
+    const now = new Date();
+    await prisma.otpCode.createMany({
+      data: [
+        {
+          id: globalThis.crypto.randomUUID(),
+          phone: cleanupPhone,
+          purpose: 'login',
+          codeHash: 'a'.repeat(64),
+          keyVersion: 1,
+          expiresAt: new Date(now.getTime() - 1000),
+          maxAttempts: 5,
+          createdAt: new Date(now.getTime() - 1000),
+        },
+        {
+          id: globalThis.crypto.randomUUID(),
+          phone: cleanupPhone,
+          purpose: 'login',
+          codeHash: 'b'.repeat(64),
+          keyVersion: 1,
+          expiresAt: new Date(now.getTime() + 60_000),
+          maxAttempts: 5,
+          createdAt: now,
+        },
+      ],
+    });
+    const cleanup = new (await import('./otp-cleanup.service.js')).OtpCleanupService(
+      repository,
+      systemClock,
+    );
+    const report = await cleanup.cleanup({ retentionDays: 0, batchSize: 100, maxBatches: 10 });
+    expect(report.deletedOtpCodes).toBeGreaterThanOrEqual(1);
+    const remaining = await prisma.otpCode.count({ where: { phone: cleanupPhone } });
+    expect(remaining).toBe(1);
+  });
+
+  it('respects cleanup batch size and maximum batch count', async () => {
+    const batchPhone = '+998901234576';
+    const rows = Array.from({ length: 25 }, (_, index) => ({
+      id: globalThis.crypto.randomUUID(),
+      phone: batchPhone,
+      purpose: 'login' as const,
+      codeHash: 'c'.repeat(64),
+      keyVersion: 1,
+      expiresAt: new Date(Date.now() - 60_000 - index),
+      maxAttempts: 5,
+    }));
+    await prisma.otpCode.createMany({ data: rows });
+    const cleanup = new (await import('./otp-cleanup.service.js')).OtpCleanupService(
+      repository,
+      systemClock,
+    );
+    const report = await cleanup.cleanup({ retentionDays: 0, batchSize: 5, maxBatches: 2 });
+    expect(report.deletedOtpCodes).toBe(10);
+    expect(report.batches).toBe(2);
+    const remaining = await prisma.otpCode.count({ where: { phone: batchPhone } });
+    expect(remaining).toBe(15);
+  });
+
+  it('makes repeated cleanup safe', async () => {
+    const repeatedPhone = '+998901234577';
+    const rows = Array.from({ length: 3 }, (_, index) => ({
+      id: globalThis.crypto.randomUUID(),
+      phone: repeatedPhone,
+      purpose: 'login' as const,
+      codeHash: 'd'.repeat(64),
+      keyVersion: 1,
+      expiresAt: new Date(Date.now() - 60_000 - index),
+      maxAttempts: 5,
+    }));
+    await prisma.otpCode.createMany({ data: rows });
+    const cleanup = new (await import('./otp-cleanup.service.js')).OtpCleanupService(
+      repository,
+      systemClock,
+    );
+    const first = await cleanup.cleanup({ retentionDays: 0, batchSize: 10, maxBatches: 10 });
+    const second = await cleanup.cleanup({ retentionDays: 0, batchSize: 10, maxBatches: 10 });
+    expect(first.deletedOtpCodes).toBe(3);
+    expect(second.deletedOtpCodes).toBe(0);
   });
 });

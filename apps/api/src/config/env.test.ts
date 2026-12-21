@@ -297,6 +297,7 @@ describe('production validation', () => {
       CORS_ORIGINS: 'https://xdealer.uz',
       DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
       TRUSTED_PROXY_CIDRS: '10.0.0.2',
+      OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
     };
   }
 
@@ -439,5 +440,94 @@ describe('access-token issuer configuration', () => {
       }),
     );
     expect(issueKeys(error)).toContain('ACCESS_TOKEN_ISSUER');
+  });
+});
+
+describe('OTP configuration', () => {
+  it('allows development without an OTP secret', () => {
+    const config = validateConfig(validEnv());
+
+    expect(config.otp.secrets).toEqual({});
+  });
+
+  it('validates a current OTP secret in development', () => {
+    const config = validateConfig(
+      withEnv({ OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234', OTP_KEY_VERSION: '1' }),
+    );
+
+    expect(config.otp.keyVersion).toBe(1);
+    expect(config.otp.secrets[1]).toBe('test-secret-abcdefghijklmnopqrstuvwxyz1234');
+  });
+
+  it('rejects a missing current key version in development when OTP is configured', () => {
+    const error = expectIssues(
+      withEnv({ OTP_SECRETS: JSON.stringify({ 2: 'historical-secret-abcdefghijklmnopqrstuvwxyz1234' }) }),
+    );
+
+    expect(issueKeys(error)).toContain('OTP_SECRETS');
+  });
+
+  it('rejects mismatched OTP_SECRET and OTP_SECRETS values', () => {
+    const error = expectIssues(
+      withEnv({
+        OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
+        OTP_KEY_VERSION: '1',
+        OTP_SECRETS: JSON.stringify({ 1: 'different-secret-abcdefghijklmnopqrstuvwxyz1234' }),
+      }),
+    );
+
+    expect(issueKeys(error)).toContain('OTP_SECRET');
+  });
+
+  it('rejects malformed OTP_SECRETS JSON', () => {
+    const error = expectIssues(withEnv({ OTP_SECRETS: '{not json' }));
+
+    expect(issueKeys(error)).toContain('OTP_SECRETS');
+  });
+
+  it('accepts a valid historical key configuration', () => {
+    const config = validateConfig(
+      withEnv({
+        OTP_KEY_VERSION: '2',
+        OTP_SECRETS: JSON.stringify({
+          1: 'old-secret-abcdefghijklmnopqrstuvwxyz12345',
+          2: 'new-secret-abcdefghijklmnopqrstuvwxyz12345',
+        }),
+      }),
+    );
+
+    expect(config.otp.keyVersion).toBe(2);
+    expect(config.otp.secrets[1]).toBeDefined();
+    expect(config.otp.secrets[2]).toBeDefined();
+  });
+
+  it('requires an OTP secret in production', () => {
+    const error = expectIssues({
+      NODE_ENV: 'production',
+      PORT: '4000',
+      API_BASE_URL: 'https://api.xdealer.uz',
+      WEB_BASE_URL: 'https://xdealer.uz',
+      CORS_ORIGINS: 'https://xdealer.uz',
+      DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
+      TRUSTED_PROXY_CIDRS: '10.0.0.2',
+    });
+
+    expect(issueKeys(error)).toContain('OTP_SECRET');
+  });
+
+  it('accepts a production environment with a valid OTP secret', () => {
+    const config = validateConfig({
+      NODE_ENV: 'production',
+      PORT: '4000',
+      API_BASE_URL: 'https://api.xdealer.uz',
+      WEB_BASE_URL: 'https://xdealer.uz',
+      CORS_ORIGINS: 'https://xdealer.uz',
+      DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
+      TRUSTED_PROXY_CIDRS: '10.0.0.2',
+      OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
+    });
+
+    expect(config.isProduction).toBe(true);
+    expect(config.otp.secrets[1]).toBeDefined();
   });
 });

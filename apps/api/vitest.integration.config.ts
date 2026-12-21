@@ -8,6 +8,8 @@ export default defineConfig({
       'src/admin/authorization-catalog.provisioning.pg.test.ts',
       'src/admin/platform-operator.bootstrap.pg.test.ts',
       'src/auth/otp.pg.test.ts',
+      'src/dealer-offers/dealer-offers.pg.test.ts',
+      'src/companies/companies.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,

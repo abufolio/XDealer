@@ -27,7 +27,20 @@ export class OtpCleanupService {
     const batchSize = options.batchSize ?? 1000;
     const retentionDays = options.retentionDays ?? 7;
     const maxBatches = options.maxBatches ?? 10;
-    if (batchSize < 1 || maxBatches < 1 || retentionDays < 0) {
+    if (
+      !Number.isFinite(batchSize) ||
+      !Number.isInteger(batchSize) ||
+      batchSize < 1 ||
+      batchSize > 10000 ||
+      !Number.isFinite(retentionDays) ||
+      !Number.isInteger(retentionDays) ||
+      retentionDays < 0 ||
+      retentionDays > 365 ||
+      !Number.isFinite(maxBatches) ||
+      !Number.isInteger(maxBatches) ||
+      maxBatches < 1 ||
+      maxBatches > 100
+    ) {
       throw new Error('Invalid cleanup options.');
     }
     const now = this.clock();
