@@ -1,0 +1,95 @@
+name: xdealer-production
+
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: docker/production/Dockerfile.api
+    image: xdealer-api:production
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    user: "1000:1000"
+    environment:
+      NODE_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "4000"
+      API_BASE_URL: "${API_BASE_URL:?API_BASE_URL is required}"
+      WEB_BASE_URL: "${WEB_BASE_URL:?WEB_BASE_URL is required}"
+      CORS_ORIGINS: "${CORS_ORIGINS:?CORS_ORIGINS is required}"
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL is required}"
+      DATABASE_POOL_SIZE: "${DATABASE_POOL_SIZE:-10}"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:?TRUSTED_PROXY_CIDRS must be measured from the production topology}"
+    networks:
+      - proxy-net
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:4000/api/v1/health').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 30s
+
+  nginx:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - "${TLS_CERTIFICATE_PATH:?TLS_CERTIFICATE_PATH is required}:/etc/nginx/ssl/tls.crt:ro"
+      - "${TLS_KEY_PATH:?TLS_KEY_PATH is required}:/etc/nginx/ssl/tls.key:ro"
+    networks:
+      - edge-net
+      - proxy-net
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --no-check-certificate
+        - -qO-
+        - https://127.0.0.1/api/v1/health
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 30s
+
+networks:
+  edge-net:
+    name: xdealer-production-edge-net
+    driver: bridge
+    internal: false
+  proxy-net:
+    name: xdealer-production-proxy-net
+    driver: bridge
+    internal: true

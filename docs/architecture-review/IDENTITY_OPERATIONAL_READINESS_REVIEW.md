@@ -118,14 +118,21 @@ See `docs/backend/IDENTITY_KEY_MANAGEMENT_RUNBOOK.md` for the full procedure. Su
 | `/telegram/session` | 20 per minute | IP |
 | `/admin/*` | 300 per minute | user |
 
+Note: the 5 per minute per phone limit applies only where a phone number is available before authentication (login and registration). It does not apply to `/auth/refresh`, which accepts an opaque refresh token rather than a phone number (see §5.3 and §5.4).
+
 ### 5.3 Which limits apply to authentication routes
 
 - All `/auth/*` routes share the `/auth/*` limits: 5 per minute per phone and 20 per minute per IP.
-- This includes login, registration, and refresh. There is no separate approved limit for any single auth route.
+- Login and registration have a phone number available before authentication, so both limits can apply.
+- `/auth/refresh` is different: it accepts an opaque refresh token in the request body (see `docs/backend/AUTHENTICATION.md` §4), not a phone number. The caller has no access token yet, and no phone number is available to key on. Therefore the 5 per minute per phone limit cannot be applied to `/auth/refresh` by phone key; it is not applicable to this route in its current form.
+- The 20 per minute per IP limit for `/auth/*` is the only approved limit that can cover `/auth/refresh` by key (IP), subject to trusted-proxy readiness (ODR-R06).
+- There is no separate approved limit for any single auth route.
+- Route-matcher behavior (whether an implemented limiter matches `/auth/refresh` under the `/auth/*` pattern) is unverified: no limiter is implemented yet, and no matcher has been tested against the actual routes.
 
 ### 5.4 Does `/auth/refresh` have an explicitly approved limit?
 
-- No. `/auth/refresh` is covered only by the general `/auth/*` limits (5 per minute per phone, 20 per minute per IP).
+- No distinct approved limit exists for `/auth/refresh`. Only the 20 per minute per IP limit can apply (see §5.3). The 5 per minute per phone limit does not apply, because `/auth/refresh` accepts an opaque refresh token, not a phone number.
+- The IP-based coverage depends on trusted-proxy readiness (ODR-R06), which is NO-GO. Until ODR-R06 is satisfied, the client IP cannot be trusted.
 - There is no distinct approved limit for refresh. Adding one would require owner approval.
 - Note: the refresh endpoint is especially sensitive to duplicate limits. Any future limit must avoid duplicating the `/auth/*` IP limit.
 
@@ -172,7 +179,7 @@ These keys are derived from resolved identity, not from the client IP. They do n
 
 ### 6.1 Connection-pool sizing
 
-- The pg integration tests use three independent Prisma clients, each with `Pool max: 4`, for up to 12 connections.
+- The pg integration tests use three independent Prisma clients, each configured with `Pool max: 4`. That is a configured capacity of up to 12 connections (3 clients x 4). This is a configured maximum, not a measurement of connections actually opened; the suite does not report observed connection usage.
 - Production pool size must account for API instances, background jobs, and the cleanup job.
 - No approved formula exists. Size from measured concurrency and database capacity, then document the chosen value.
 - Keep headroom for cleanup jobs and monitoring queries.
@@ -218,7 +225,7 @@ Source: `apps/api/src/auth/refresh-token.pg.test.ts`.
 ### 7.1 Test setup facts
 
 - Three independent Prisma clients: `prisma`, `prismaA`, `prismaB`.
-- Each client uses a connection pool with maximum 4 connections. Total up to 12 connections.
+- Each client is configured with a connection pool maximum of 4 connections. Configured capacity is up to 12 connections in total (3 clients x 4). This is a configured maximum; the suite does not measure or claim that 12 connections were actually opened.
 - Transaction isolation level: READ COMMITTED, as configured by Prisma transactions.
 - Synchronization uses `Promise.allSettled` barriers for competing operations.
 - Repetition counts:

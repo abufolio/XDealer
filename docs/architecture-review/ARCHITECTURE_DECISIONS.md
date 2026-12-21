@@ -199,7 +199,7 @@ comparison = within one product only; display per piece / per kg / per L
 - Round the positive normalized result half-up to six decimal places, consistent with the money-rounding policy in
   `DATABASE_RULES` §1. All arithmetic remains exact decimal arithmetic.
 - For count, comparison units are pieces; for mass, convert grams to kilograms; for volume, convert milliliters to
-  liters. `pack_quantity` is already the total base quantity in the box and is not multiplied by product quantity.
+  liters. `pack_quantity` is the count of packages in the box; total content = `product.base_quantity * pack_quantity`.
 - Reject dimension/selling-unit combinations that cannot be converted without changing dimension. This is a proposed
   normalization contract pending owner approval; it does not define `min_order_unit` semantics or integer multiples.
 

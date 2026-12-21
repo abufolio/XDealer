@@ -44,39 +44,32 @@ caller's company. Company context is resolved from membership, never from the bo
 - Query: `page`, `limit`, `status`, `freshness`, `productId`.
 ### `POST /dealer/offers`
 
-The proposed normalization contract (D-03 remains Proposed) interprets `packQuantity` as the total product base
-quantity in one box, never as a multiplier of `baseQuantity`. For `sellingUnit: "piece"`, one item quantity comes
-from the canonical product's `baseQuantity`. The API rejects dimension/selling-unit combinations that cannot be
-converted. `normalizedPrice` is a decimal string rounded to six places in the product comparison unit. Minimum-order
-quantity is independent; this contract does not settle `minOrderUnit` semantics.
+The delegated MVP baseline (MVP_DOMAIN_BASELINE.md) interprets `packQuantity` as the count of canonical retail
+product packages inside one box. Total content = `product.base_quantity * packQuantity`. For `sellingUnit: "piece"`,
+one item quantity comes from the canonical product's `baseQuantity`. The API rejects dimension/selling-unit
+combinations that cannot be converted. `normalizedPrice` is a decimal string rounded to six places in the product
+comparison unit. Minimum-order quantity is a positive integer in `sellingUnit` and is independent of normalized price.
 - Permission: `offer:create`.
 - Request:
 ```json
 {
   "productId": "uuid",
-  "branchId": null,
   "price": "240000.00",
-  "currency": "UZS",
   "sellingUnit": "box",
-  "packQuantity": "18000.000",
-  "minOrderQty": "3.000",
-  "minOrderUnit": "box",
-  "deliveryTerms": "Yetkazib berish 1 kunda",
+  "packQuantity": "12",
+  "minOrderQty": "3",
   "availabilityStatus": "in_stock",
-  "priceValidUntil": "2026-12-31",
-  "regionIds": ["uuid"]
+  "priceValidUntil": "2026-12-31"
 }
 ```
 - Response 201: offer.
-- Errors: `OFFER_DUPLICATE`, `OFFER_PRICE_INVALID`, `OFFER_PACK_QUANTITY_REQUIRED`,
-  `OFFER_REGION_NOT_SERVED`, `PLAN_LIMIT_REACHED`, `VALIDATION_FAILED`.
+- Errors: `OFFER_DUPLICATE`, `OFFER_PRICE_INVALID`, `OFFER_PACK_QUANTITY_REQUIRED`, `VALIDATION_FAILED`.
 - Rules:
-  - `branchId: null` creates a company-wide offer; one active company-wide offer per product is allowed.
-  - A non-null `branchId` must be a branch of the caller's company; one active offer per branch per product.
-  - `packQuantity` is required exactly when `sellingUnit` is `box` (product base units per box) and is rejected for
+  - Creates a company-wide offer; one active company-wide offer per company and product.
+  - `packQuantity` is required exactly when `sellingUnit` is `box` (count of packages per box) and is rejected for
     any other unit.
-  - `regionIds` must be a subset of the dealer's service regions.
-  - `currency` must be `UZS` in the MVP.
+  - Currency is assigned by the server as UZS; the client must not send currency.
+  - No `branchId`, `deliveryTerms`, `regionIds`, or `minOrderUnit` in the MVP.
 - The product must exist in the canonical catalog (otherwise use `productRequests`).
 ### `GET /dealer/offers/:id`
 - Permission: `offer:read`; own dealer only.

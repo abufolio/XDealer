@@ -25,8 +25,8 @@ Proposed and this is not an implemented/runtime-verified behavior.
       "packagingType": "PET",
       "imageUrl": "https://...",
       "dealerCount": 3,
-      "lowestPrice": {
-        "amount": "13333.33",
+      "lowestNormalizedPrice": {
+        "amount": "13333.333333",
         "currency": "UZS",
         "basis": "per_liter"
       },
@@ -43,9 +43,10 @@ Proposed and this is not an implemented/runtime-verified behavior.
 - Response adds: `description`, `barcodes`, `translations`, `promotionAvailable`.
 - Errors: `RESOURCE_NOT_FOUND`.
 
-### `GET /products/:id/offers`
-- Purpose: all offers for the product (verified dealers only).
-- Query: `regionId`, `districtId`, `sort`.
+### `GET /companies/:companyId/products/:productId/offers`
+- Purpose: all offers for the product for the authenticated store company's region (verified dealers only).
+- Query: `sort`.
+- Company context resolved from canonical `companyId` route and active store membership.
 - Response: one group, because all offers belong to one product and therefore one dimension
   `[ARCHITECTURE_DECISION]`:
 ```json
@@ -59,11 +60,9 @@ Proposed and this is not an implemented/runtime-verified behavior.
         "id": "uuid",
         "dealer": { "id": "uuid", "name": "Dealer A", "verified": true },
         "branch": { "id": "uuid", "name": "Chust filiali" },
-        "price": { "amount": "240000.00", "currency": "UZS", "sellingUnit": "box", "packQuantity": "18000.000" },
+        "price": { "amount": "240000.00", "currency": "UZS", "sellingUnit": "box", "packQuantity": "12" },
         "normalizedPrice": { "amount": "13333.333333", "currency": "UZS", "basis": "per_liter" },
-        "minOrderQty": "3.000",
-        "minOrderUnit": "box",
-        "regions": ["Namangan"],
+        "minOrderQty": "3",
         "availability": "in_stock",
         "freshness": "fresh",
         "lastPriceUpdatedAt": "2026-12-01T09:00:00Z",
@@ -89,9 +88,10 @@ Proposed and this is not an implemented/runtime-verified behavior.
 
 ## 2. Search
 
-### `GET /search`
-- Query: `q` (required), `page`, `limit`, `regionId`, `districtId`, `brandId`, `categoryId`,
-  `minPrice`, `maxPrice`, `minOrder`, `hasDelivery`, `verifiedOnly`, `hasPromotion`, `sort`.
+### `GET /companies/:companyId/search`
+- Query: `q` (required), `page`, `limit`, `brandId`, `categoryId`,
+  `minPrice`, `maxPrice`, `minOrder`, `hasPromotion`, `sort`.
+- Company context resolved from canonical `companyId` route and active store membership; region derived server-side.
 - Response: product results with lowest comparable price (+ `basis`) and dealer count.
 - Behavior: normalization, alias/synonym expansion, typo tolerance, Uzbek/Cyrillic/Latin matching, deterministic
   ranking; records a `searches` row.
@@ -158,20 +158,18 @@ Proposed and this is not an implemented/runtime-verified behavior.
 
 ## 8. Contact events
 
-### `POST /contact-events`
-- Auth: optional (guest allowed with hashed fingerprint).
+### `POST /companies/:companyId/contact-events`
+- Auth: authenticated store user with active store membership.
 - Request:
 ```json
 {
-  "dealerId": "uuid",
   "offerId": "uuid",
-  "productId": "uuid",
   "channel": "phone"
 }
 ```
-- Response 201: `{ "data": { "id": "uuid", "recorded": true } }`.
-- Rules: repeat detection; no sale confirmation; rate-limited.
-- Errors: `VALIDATION_FAILED`, `RATE_LIMITED`.
+- Response 201: `{ "data": { "id": "uuid", "recorded": true, "destination": "..." } }`.
+- Rules: offer eligibility validated for store company region; channel must have a contact detail; no sale confirmation; rate-limited.
+- Errors: `VALIDATION_FAILED`, `RESOURCE_NOT_FOUND`, `RATE_LIMITED`.
 
 ## 9. Permissions summary
 
@@ -183,4 +181,5 @@ Proposed and this is not an implemented/runtime-verified behavior.
 | `/offers` | public |
 | `/promotions` | public |
 | `/regions`, `/districts` | public |
-| `/contact-events` | store/guest (`contact:create`) |
+| `/companies/:companyId/search` | authenticated store (`search:read`) |
+| `/companies/:companyId/contact-events` | authenticated store (`contact:create`) |

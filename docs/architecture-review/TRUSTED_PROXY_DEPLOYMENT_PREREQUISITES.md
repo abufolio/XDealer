@@ -1,13 +1,13 @@
 # Trusted Proxy & Deployment Prerequisites
 
-- **Status:** Documentation only. No implementation.
+- **Status:** Documentation only. No implementation. Owner deployment decision recorded 2026-12-21 (ODR-D01, Variant B).
 - **Subject:** `trust proxy` configuration in XDealer Namangan single-instance MVP pilot.
 - **Sources:** Tasks 02.34, 02.35 and 02.36 audits; `OWNER_DECISION_REGISTER.md` (`ODR-R01`…`ODR-R07`); `docs/infrastructure/DEPLOYMENT.md`, `DOCKER.md`, `ENVIRONMENT_VARIABLES.md`; `apps/api/src/` source.
 - **This document does not:** select a deployment variant, set any IP, CIDR or hop count, create Nginx or Docker configuration, or enable `trust proxy`.
 
 ## A. Executive verdict
 
-- Deployment architecture: **NO DECISION**.
+- Deployment architecture: **DECIDED — Variant B (Docker Compose with Nginx and API)** (ODR-D01, 2026-12-21).
 - `trust proxy`: **NOT READY FOR IMPLEMENTATION**.
 - Rate limiter: **not implemented**. Approved limits exist as policy only (`ODR-R04`).
 - `ODR-R06` requirements are **not met** (see §F for the exact per-item status; item 2 is a prohibition, not an implementation control).
@@ -90,7 +90,7 @@ Trust boundary rule (technical inference): the `trust proxy` decision must be ma
 
 ## D. Deployment options
 
-No option is selected. The choice is an Owner/Operations decision.
+Variant B is selected by Owner decision ODR-D01 (2026-12-21). Options A and C are not selected. The choice is no longer open; remaining work is Operations verification.
 
 ### Option A — Host Nginx + Docker API
 
@@ -178,9 +178,9 @@ Current app state (Task 02.36): affected Express values are `req.ip`, `req.ips`,
 
 ### Owner inputs
 
-- Select and approve the deployment variant (A, B or C). This document does not select one.
-- Confirm or reject the assumption: the Docker host and host administrators are inside the trust boundary (Tasks 02.35 Paths D/E).
-- Confirm or reject: proxy-network membership is limited to Nginx + API only.
+- Select and approve the deployment variant (A, B or C). **Resolved: Variant B (ODR-D01, 2026-12-21).**
+- Confirm or reject the assumption: the Docker host and host administrators are inside the trust boundary (Tasks 02.35 Paths D/E). **Accepted by ODR-D01 (2026-12-21).**
+- Confirm or reject: proxy-network membership is limited to Nginx + API only. **Accepted by ODR-D01 (2026-12-21).**
 - Any further business or security decision, recorded as a separate question if needed. No new Owner decision is created by this document.
 
 ### Operations inputs

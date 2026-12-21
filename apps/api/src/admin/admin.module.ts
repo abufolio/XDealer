@@ -5,6 +5,8 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { AdminMembershipGrantCleanup } from './admin.membership-grant-cleanup.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
+import { AuthorizationCatalogProvisioningService } from './authorization-catalog.provisioning.js';
+import { PlatformOperatorBootstrapService } from './platform-operator.bootstrap.js';
 
 /**
  * AdminModule owns platform grant writes (`user_roles`, `user_permissions`).
@@ -20,7 +22,13 @@ import { AdminService } from './admin.service.js';
  */
 @Module({
   imports: [PrismaModule, AuditModule],
-  providers: [AdminRepository, AdminService, AdminMembershipGrantCleanup],
-  exports: [AdminMembershipGrantCleanup],
+  providers: [
+    AdminRepository,
+    AdminService,
+    AdminMembershipGrantCleanup,
+    AuthorizationCatalogProvisioningService,
+    PlatformOperatorBootstrapService,
+  ],
+  exports: [AdminMembershipGrantCleanup, AuthorizationCatalogProvisioningService, PlatformOperatorBootstrapService],
 })
 export class AdminModule {}

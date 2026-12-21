@@ -19,6 +19,11 @@ import { REQUEST_ID_HEADER } from './common/request-id.js';
 import { RequestLoggingInterceptor } from './common/request-logging.interceptor.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { AppConfig } from './config/env.js';
+import {
+  createTrustProxyFunction,
+  normalizeClientIps,
+  normalizeIp,
+} from './common/trusted-proxy.js';
 import type { AppLogger } from './logging/logger.js';
 
 export const API_PREFIX = 'api/v1';
@@ -53,14 +58,38 @@ export function configureApplication(
     }),
   );
 
+  // Trusted proxy: fail closed by default. Trust is decided from the socket peer
+  // only; blanket `trust proxy = true` is never used.
+  app.getHttpAdapter().getInstance().set('trust proxy', createTrustProxyFunction(config.trustedProxies.cidrs));
+
   app.use(requestIdMiddleware);
+
+  // Normalize IPv4-mapped IPv6 addresses in the resolved client identity.
+  app.use((request: object, _response: object, next: () => void) => {
+    const req = request as { ip?: string; ips?: string[] };
+    const rawIp = req.ip;
+    const rawIps = Array.isArray(req.ips) ? req.ips : [];
+    Object.defineProperty(req, 'ip', {
+      value: normalizeIp(rawIp),
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    Object.defineProperty(req, 'ips', {
+      value: normalizeClientIps(rawIps),
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    next();
+  });
 
   app.enableCors({
     origin: [...config.corsOrigins],
     credentials: false,
     methods: [...ALLOWED_METHODS],
     allowedHeaders: [...ALLOWED_HEADERS],
-    exposedHeaders: [REQUEST_ID_HEADER],
+    exposedHeaders: [REQUEST_ID_HEADER, 'Retry-After'],
     maxAge: 600,
     optionsSuccessStatus: 204,
   });
@@ -69,6 +98,27 @@ export function configureApplication(
   app.useGlobalInterceptors(new RequestLoggingInterceptor(logger));
   app.useGlobalFilters(new AllExceptionsFilter(app.getHttpAdapter(), logger));
   app.enableShutdownHooks();
+
+  // Test-only probe for proxy validation. Disabled unless explicitly enabled.
+  if (process.env.XDEALER_PROXY_PROBE === '1') {
+    const probe = (request: object, response: { json: (body: unknown) => void }) => {
+      const req = request as {
+        socket?: { remoteAddress?: string; remoteFamily?: string };
+        ip?: string;
+        ips?: string[];
+        headers?: Record<string, unknown>;
+      };
+      response.json({
+        socketRemoteAddress: req.socket?.remoteAddress ?? null,
+        socketRemoteFamily: req.socket?.remoteFamily ?? null,
+        reqIp: req.ip ?? null,
+        reqIps: req.ips ?? null,
+        xForwardedFor: req.headers?.['x-forwarded-for'] ?? null,
+      });
+    };
+    app.getHttpAdapter().getInstance().get('/proxy-probe', probe);
+    app.getHttpAdapter().getInstance().get('/api/v1/proxy-probe', probe);
+  }
 }
 
 export async function createApplication(

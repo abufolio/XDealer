@@ -150,22 +150,24 @@ Two-level tree: main → subcategory `[FROM_TZ §4.3]`.
 `brands(id, slug UNIQUE, canonical_name, is_active, merged_into_id NULL)` + translations. `merged_into_id` supports
 merging duplicate brands `[FROM_TZ §6.3]`.
 
-### `products` (canonical)
+### `products` (MVP canonical baseline)
 | Column | Type | Notes |
 |---|---|---|
 | id | uuid PK | |
-| category_id | uuid FK | |
-| brand_id | uuid FK | |
-| canonical_name | varchar(200) | Display name. |
+| name_uz | varchar(200) | Required display name. |
+| name_ru | varchar(200) NULL | Optional display name. |
+| brand | varchar(120) NULL | Text field; no separate brands table in MVP. |
+| category | varchar(120) NULL | Text field; no separate categories table in MVP. |
 | dimension | enum | `count`, `mass`, `volume`. |
 | base_unit | enum | `piece`, `gram`, `milliliter`. |
 | base_quantity | numeric(12,3) | Base units per item: 1500.000 ml, 500.000 g, 1.000 piece. |
+| barcode | varchar(64) NULL | Optional single barcode; no separate barcode table in MVP. |
 | packaging_type | varchar(50) NULL | PET, glass, sachet (descriptive). |
 | description | text NULL | |
-| status | enum | `active`, `archived`, `hidden`. |
-| merged_into_id | uuid NULL | After a merge. |
-| created_by | uuid NULL | Dealer/moderator. |
+| status | enum | `active`, `archived`. |
 | created_at / updated_at | | |
+
+Broader catalog tables are deferred beyond the MVP baseline unless an approved decision requires them.
 
 `unit`, `volume_value`, `volume_unit` and `units_per_box` were removed (AR-04): they overlapped, mixed mass and
 volume in one field, and could not express the content of a multipack.
@@ -193,29 +195,23 @@ Dealer requests a new product; moderator decides `[FROM_TZ §5.3]`. `company_id`
 |---|---|---|
 | id | uuid PK | |
 | company_id | uuid FK | companies(type ∈ dealer, distributor) — offer owner |
-| branch_id | uuid NULL | Branch-specific price `[FROM_TZ §14.4]`; null = company-wide |
 | product_id | uuid FK | Canonical product. |
-| price | decimal(14,2) | Never FLOAT. |
-| currency | char(3) | `UZS`. |
-| selling_unit | enum | piece, gram, kilogram, milliliter, liter, box |
-| pack_quantity | numeric(12,3) NULL | Base units per box; required iff `selling_unit='box'` |
-| min_order_qty | numeric(12,3) | Minimum-order unit semantics remain unresolved. |
-| min_order_unit | enum | Same vocabulary as `selling_unit`. |
-| delivery_terms | text NULL | |
-| availability_status | enum | `in_stock`, `out_of_stock`, `on_order`. |
-| promotion_state | enum | `none`, `active` (derived). |
-| price_valid_until | date NULL | |
-| freshness | enum | `fresh`, `update_recommended`, `stale`, `excluded`. |
-| last_price_updated_at | timestamptz | |
+| price | decimal(14,2) | Never FLOAT. Price is per selling_unit. |
+| currency | char(3) | `UZS` (server-assigned). |
+| selling_unit | enum | `piece`, `box` (MVP). |
+| pack_quantity | numeric(12,3) NULL | Count of canonical retail product packages inside one box (positive integer); NULL when selling_unit is piece; required when selling_unit is box. |
+| min_order_qty | numeric(12,3) | Positive integer in selling_unit. No min_order_unit. |
+| availability_status | enum | `in_stock`, `out_of_stock`. |
+| price_valid_until | date NULL | Inclusive calendar date in Asia/Tashkent. |
+| last_confirmed_at | timestamptz | Drives freshness (derived, not persisted). |
 | status | enum | `active`, `archived`. |
 | created_by / updated_by | uuid | |
 | created_at / updated_at | | |
 
-**Uniqueness** (AR-01) — two partial unique indexes specified, not implemented:
+**Uniqueness** (MVP baseline) — one partial unique index specified, not implemented:
 
 ```sql
-UNIQUE (company_id, product_id) WHERE branch_id IS NULL     AND status <> 'archived'  -- one company-wide offer
-UNIQUE (branch_id,  product_id) WHERE branch_id IS NOT NULL AND status <> 'archived'  -- one offer per branch
+UNIQUE (company_id, product_id) WHERE status = 'active'  -- one active company-wide offer per company/product
 ```
 
 Plus composite FK `(branch_id, company_id) → company_branches(id, company_id)`.

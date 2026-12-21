@@ -58,8 +58,10 @@ Access token claims: `sub`, `sid`, `iat`, `exp`, `iss`. **No company list** — 
 
 ## 4. Refresh rotation
 
+`POST /auth/refresh` accepts an opaque refresh token (32 random bytes, base64url, 43 characters) in the request body. It does **not** accept a phone number and does not key on phone identity. The caller has no access token yet, so authentication context comes from the token itself.
+
 ```
-POST /auth/refresh (cookie)
+POST /auth/refresh (body: { refreshToken })
   find refresh_token by hash
   if revoked → revoke whole family, 401 (reuse detected)
   issue new access + new refresh
@@ -67,6 +69,8 @@ POST /auth/refresh (cookie)
 ```
 
 Reuse detection is mandatory.
+
+Rate-limit note: because no phone number is available for `/auth/refresh`, the 5 per minute per phone limit does not apply to this route. Only the 20 per minute per IP limit for `/auth/*` can cover it, and that depends on trusted-proxy readiness (ODR-R06, NO-GO). See `docs/architecture-review/IDENTITY_OPERATIONAL_READINESS_REVIEW.md` §5.3 and §5.4.
 
 ## 5. Logout
 

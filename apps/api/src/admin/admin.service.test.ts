@@ -32,6 +32,7 @@ type MockRepository = {
   transaction: ReturnType<typeof vi.fn>;
   findRoleById: ReturnType<typeof vi.fn>;
   findPermissionById: ReturnType<typeof vi.fn>;
+  findUserById: ReturnType<typeof vi.fn>;
   findUserPermissionById: ReturnType<typeof vi.fn>;
   lockMembership: ReturnType<typeof vi.fn>;
   lockActivePlatformRole: ReturnType<typeof vi.fn>;
@@ -51,6 +52,7 @@ function makeRepository(): MockRepository {
     transaction: vi.fn(),
     findRoleById: vi.fn(),
     findPermissionById: vi.fn(),
+    findUserById: vi.fn().mockResolvedValue({ id: USER_ID, status: 'active', deletedAt: null }),
     findUserPermissionById: vi.fn(),
     lockMembership: vi.fn(),
     lockActivePlatformRole: vi.fn(),
@@ -204,6 +206,22 @@ describe('AdminService', () => {
       ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
       expect(repository.createUserRole).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive target user before mutation', async () => {
+      repository.findUserById.mockResolvedValue({
+        id: USER_ID,
+        status: 'inactive',
+        deletedAt: null,
+      });
+
+      await expect(
+        service.grantPlatformRole(ACTOR_ID, { userId: USER_ID, roleId: ROLE_ID }),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+      expect(repository.findRoleById).not.toHaveBeenCalled();
+      expect(repository.createUserRole).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
     });
 
     it('returns an existing active assignment without a write or audit', async () => {

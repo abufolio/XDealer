@@ -133,6 +133,47 @@ enum AuditActorType {
 }
 
 // ============================================================================
+// MVP BUSINESS ENUMS (authorized: Product, DealerOffer, ContactEvent)
+// ============================================================================
+
+enum ProductDimension {
+  count
+  mass
+  volume
+}
+
+enum ProductBaseUnit {
+  piece
+  gram
+  milliliter
+}
+
+enum ProductStatus {
+  active
+  archived
+}
+
+enum SellingUnit {
+  piece
+  box
+}
+
+enum AvailabilityStatus {
+  in_stock
+  out_of_stock
+}
+
+enum OfferStatus {
+  active
+  archived
+}
+
+enum ContactChannel {
+  phone
+  telegram
+}
+
+// ============================================================================
 // IDENTITY
 // ============================================================================
 
@@ -169,6 +210,9 @@ model User {
   memberships            CompanyMember[]
   ownedCompanies         Company[]        @relation("CompanyOwner")
   verifiedCompanies      Company[]        @relation("CompanyVerifier")
+  createdDealerOffers    DealerOffer[]    @relation("DealerOfferCreatedBy")
+  updatedDealerOffers    DealerOffer[]    @relation("DealerOfferUpdatedBy")
+  contactEvents          ContactEvent[]   @relation("ContactEventStoreUser")
   userRoles              UserRole[]       @relation("UserRoleAssignee")
   grantedUserRoles       UserRole[]       @relation("UserRoleGrantor")
   revokedUserRoles       UserRole[]       @relation("UserRoleRevoker")
@@ -338,6 +382,8 @@ model Company {
   branches        CompanyBranch[]
   store           Store?
   dealer          Dealer?
+  dealerOffers    DealerOffer[]
+  contactEvents   ContactEvent[]   @relation("ContactEventStoreCompany")
   userPermissions UserPermission[]
   auditLogs       AuditLog[]
 
@@ -554,6 +600,80 @@ model AuditLog {
 }
 
 // ============================================================================
+// MVP BUSINESS MODELS (authorized: Product, DealerOffer, ContactEvent)
+// ============================================================================
+
+/// products — canonical platform-managed catalog (MVP baseline).
+model Product {
+  id            String           @id @db.Uuid
+  nameUz        String           @map("name_uz") @db.VarChar(200)
+  nameRu        String?          @map("name_ru") @db.VarChar(200)
+  brand         String?          @db.VarChar(120)
+  category      String?          @db.VarChar(120)
+  dimension     ProductDimension
+  baseUnit      ProductBaseUnit  @map("base_unit")
+  baseQuantity  Decimal          @map("base_quantity") @db.Decimal(12, 3)
+  barcode       String?          @db.VarChar(64)
+  packagingType String?          @map("packaging_type") @db.VarChar(50)
+  description   String?          @db.Text
+  status        ProductStatus
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  dealerOffers DealerOffer[]
+
+  @@map("products")
+}
+
+/// dealer_offers — company-wide offers only (MVP baseline).
+model DealerOffer {
+  id                 String             @id @db.Uuid
+  companyId          String             @map("company_id") @db.Uuid
+  productId          String             @map("product_id") @db.Uuid
+  price              Decimal            @db.Decimal(14, 2)
+  currency           String             @db.Char(3)
+  sellingUnit        SellingUnit        @map("selling_unit")
+  packQuantity       Int?               @map("pack_quantity")
+  minOrderQty        Int                @map("min_order_qty")
+  availabilityStatus AvailabilityStatus @map("availability_status")
+  priceValidUntil    DateTime?          @map("price_valid_until") @db.Date
+  lastConfirmedAt    DateTime           @map("last_confirmed_at") @db.Timestamptz
+  status             OfferStatus
+  createdBy          String?            @map("created_by") @db.Uuid
+  updatedBy          String?            @map("updated_by") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  company       Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdByUser User?          @relation("DealerOfferCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  updatedByUser User?          @relation("DealerOfferUpdatedBy", fields: [updatedBy], references: [id], onDelete: Restrict)
+  contactEvents ContactEvent[]
+
+  @@unique([companyId, productId], map: "dealer_offers_company_product_active_unique", where: raw("status = 'active'"))
+  @@index([companyId], map: "dealer_offers_company_id_idx")
+  @@index([productId], map: "dealer_offers_product_id_idx")
+  @@map("dealer_offers")
+}
+
+/// contact_events — minimal contact intent (MVP baseline).
+model ContactEvent {
+  id             String         @id @db.Uuid
+  storeUserId    String         @map("store_user_id") @db.Uuid
+  storeCompanyId String         @map("store_company_id") @db.Uuid
+  offerId        String         @map("offer_id") @db.Uuid
+  channel        ContactChannel
+  occurredAt     DateTime       @map("occurred_at") @db.Timestamptz
+
+  storeUser    User        @relation("ContactEventStoreUser", fields: [storeUserId], references: [id], onDelete: Restrict)
+  storeCompany Company     @relation("ContactEventStoreCompany", fields: [storeCompanyId], references: [id], onDelete: Restrict)
+  offer        DealerOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+
+  @@index([storeCompanyId, occurredAt(sort: Desc)], map: "contact_events_store_company_occurred_at_idx")
+  @@map("contact_events")
+}
+
+// ============================================================================
 // POSTGRESQL OBJECTS NOT EXPRESSIBLE IN PRISMA SCHEMA — CUSTOM SQL ONLY
 // ============================================================================
 // No migration or SQL file is created by Task 02.45. These objects must be
@@ -574,6 +694,26 @@ model AuditLog {
 //   audit_logs_actor_type_check:
 //     CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL)
 //         OR (actor_type = 'system' AND actor_user_id IS NULL))
+//
+// MVP business model CHECK constraints (custom SQL; not expressible in Prisma):
+//   products_base_quantity_positive:
+//     CHECK (base_quantity > 0)
+//   products_dimension_base_unit_check:
+//     CHECK ((dimension = 'count' AND base_unit = 'piece')
+//         OR (dimension = 'mass' AND base_unit = 'gram')
+//         OR (dimension = 'volume' AND base_unit = 'milliliter'))
+//   products_count_base_quantity_check:
+//     CHECK (dimension <> 'count' OR base_quantity = 1)
+//   dealer_offers_price_positive:
+//     CHECK (price > 0)
+//   dealer_offers_min_order_qty_positive:
+//     CHECK (min_order_qty > 0)
+//   dealer_offers_currency_uzs:
+//     CHECK (currency = 'UZS')
+//   dealer_offers_pack_quantity_box_check:
+//     CHECK ((selling_unit = 'box') = (pack_quantity IS NOT NULL))
+//   dealer_offers_pack_quantity_positive:
+//     CHECK (pack_quantity IS NULL OR pack_quantity > 0)
 //
 // Privileges / database roles (R-04; database role design is open):
 //   audit write role: INSERT only on audit_logs (no UPDATE or DELETE)

@@ -11,6 +11,9 @@ export const PROVISIONAL_ADMIN_AUDIT_ACTIONS = {
   platformRoleRevoked: 'admin.platform_role.revoked',
   permissionGranted: 'admin.user_permission.granted',
   permissionRevoked: 'admin.user_permission.revoked',
+  roleCreated: 'admin.role.created',
+  permissionCreated: 'admin.permission.created',
+  rolePermissionMapped: 'admin.role_permission.mapped',
 } as const;
 
 export interface UserRoleAuditSnapshot {

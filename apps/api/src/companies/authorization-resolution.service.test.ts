@@ -270,6 +270,30 @@ describe('AuthorizationResolutionService', () => {
     ).resolves.toBeNull();
   });
 
+  it('does not let a platform role satisfy a company-scoped permission check', async () => {
+    harness.prisma.companyMember.findFirst.mockResolvedValue({
+      id: 'member-1',
+      companyId: COMPANY_A,
+      userId: ACTOR,
+      status: 'active',
+      role: roleSelection('company', []),
+    });
+    harness.prisma.userPermission.findMany.mockResolvedValue([]);
+    harness.prisma.userRole.findMany.mockResolvedValue([
+      {
+        userId: ACTOR,
+        revokedAt: null,
+        role: roleSelection('platform', ['catalog:create', 'catalog:update']),
+      },
+    ]);
+
+    const result = await harness.service.resolvePermissionCodes(ACTOR, COMPANY_A, NOW);
+
+    expect(result).not.toContain('catalog:create');
+    expect(result).not.toContain('catalog:update');
+    expect(harness.prisma.userRole.findMany).not.toHaveBeenCalled();
+  });
+
   it('propagates persistence errors so the provider can fail closed', async () => {
     harness.prisma.user.findFirst.mockRejectedValue(new Error('database down'));
     await expect(harness.service.resolvePermissionCodes(ACTOR, null, NOW)).rejects.toThrow(

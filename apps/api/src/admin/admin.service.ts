@@ -209,6 +209,15 @@ export class AdminService {
 
     return this.runWithNamedIndexRetry(['user_roles_active_unique'], () =>
       this.repository.transaction(async (tx) => {
+        const targetUser = await this.repository.findUserById(tx, userId);
+        if (
+          targetUser === null ||
+          targetUser.status !== 'active' ||
+          targetUser.deletedAt !== null
+        ) {
+          throw new UnprocessableEntityException();
+        }
+
         const role = await this.repository.findRoleById(tx, roleId);
         if (role === null || role.scope !== 'platform') {
           throw new UnprocessableEntityException();

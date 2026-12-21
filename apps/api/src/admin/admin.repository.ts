@@ -123,6 +123,93 @@ export class AdminRepository {
     return tx.permission.findFirst({ where: { id } });
   }
 
+  findUserById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<{ id: string; status: string; deletedAt: Date | null } | null> {
+    return tx.user.findFirst({
+      where: { id },
+      select: { id: true, status: true, deletedAt: true },
+    });
+  }
+
+  async hasActivePlatformRoleManageAuthority(
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const rows = await tx.userRole.findMany({
+      where: {
+        revokedAt: null,
+        role: {
+          scope: 'platform',
+          rolePermissions: {
+            some: { permission: { code: 'role:manage' } },
+          },
+        },
+      },
+      select: { id: true },
+      take: 1,
+    });
+    return rows.length > 0;
+  }
+
+  findUserRole(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    roleId: string,
+  ): Promise<{ id: string } | null> {
+    return tx.userRole.findFirst({
+      where: { userId, roleId, revokedAt: null },
+      select: { id: true },
+    });
+  }
+
+  async lockBootstrapAuthority(tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(741852963)`;
+  }
+
+  findRoleByCode(tx: Prisma.TransactionClient, code: string): Promise<Role | null> {
+    return tx.role.findFirst({ where: { code } });
+  }
+
+  findPermissionByCode(
+    tx: Prisma.TransactionClient,
+    code: string,
+  ): Promise<Permission | null> {
+    return tx.permission.findFirst({ where: { code } });
+  }
+
+  createRole(
+    tx: Prisma.TransactionClient,
+    data: Prisma.RoleUncheckedCreateInput,
+  ): Promise<Role> {
+    return tx.role.create({ data });
+  }
+
+  createPermission(
+    tx: Prisma.TransactionClient,
+    data: Prisma.PermissionUncheckedCreateInput,
+  ): Promise<Permission> {
+    return tx.permission.create({ data });
+  }
+
+  findRolePermission(
+    tx: Prisma.TransactionClient,
+    roleId: string,
+    permissionId: string,
+  ): Promise<{ roleId: string; permissionId: string } | null> {
+    return tx.rolePermission.findFirst({
+      where: { roleId, permissionId },
+      select: { roleId: true, permissionId: true },
+    });
+  }
+
+  createRolePermission(
+    tx: Prisma.TransactionClient,
+    data: Prisma.RolePermissionUncheckedCreateInput,
+  ): Promise<{ roleId: string; permissionId: string }> {
+    return tx.rolePermission.create({ data });
+  }
+
   findUserPermissionById(
     tx: Prisma.TransactionClient,
     id: string,

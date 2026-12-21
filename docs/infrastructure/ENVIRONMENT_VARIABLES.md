@@ -96,14 +96,19 @@ OTP and API rate limiting remain required. The initial deployment must select an
 limiting is only suitable for development or a single process; production multi-instance limiting requires a
 shared/distributed mechanism. No alternative infrastructure is selected here.
 
-### Trusted proxy — not configured
+### Trusted proxy — implemented (fail-closed)
 
-Status: **Not configured**. Owner decision `ODR-R06` (approved 2026-12-13) requires the application to trust only the
-exact trusted Nginx proxy IP/CIDR and prohibits a blanket `trust proxy = true`. No runtime setting implements this
-today: `apps/api/src/config/env.ts` declares no key for it, `.env.example` lists none, and no code sets trust proxy.
-Do not assume a variable exists or works. Whether a dedicated variable should expose this configuration, and its name
-if so, is unresolved. The exact CIDR, Docker network address and hop count are also unresolved, and no sample value
-is given. See [DEPLOYMENT.md](./DEPLOYMENT.md) §4.
+Status: **Implemented.** Key `TRUSTED_PROXY_CIDRS` (aliases `TRUST_PROXY`, `TRUSTED_PROXIES`) is validated at startup.
+Owner decision `ODR-R06` (approved 2026-12-13) and deployment decision ODR-D01 (2026-12-21) require the application to
+trust only the exact trusted Nginx proxy IP/CIDR and prohibit a blanket `trust proxy = true`. The runtime uses an
+explicit allowlist of IP/CIDR entries; trust is decided from the actual socket peer only. The list is required in
+production and optional (fail-closed default: no trust) otherwise. IPv4-mapped IPv6 addresses are normalized before
+use. Blanket `trust proxy = true` is never used.
+
+The exact CIDR, Docker network address and hop count remain unresolved production inputs (ODR-R06). Local validation
+measurements must not be copied into production configuration.
+
+The production Compose file requires `TRUSTED_PROXY_CIDRS` at startup. It has no default and no placeholder value, so an unset value stops the API before it listens.
 
 ### Auth — reserved
 

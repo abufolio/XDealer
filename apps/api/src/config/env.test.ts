@@ -296,6 +296,7 @@ describe('production validation', () => {
       WEB_BASE_URL: 'https://xdealer.uz',
       CORS_ORIGINS: 'https://xdealer.uz',
       DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
+      TRUSTED_PROXY_CIDRS: '10.0.0.2',
     };
   }
 

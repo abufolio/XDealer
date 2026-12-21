@@ -63,7 +63,7 @@ base units:
 | Case | selling_unit | pack_quantity | Meaning |
 |---|---|---|---|
 | Single bottle | `piece` | NULL | Price per 1.5 L bottle |
-| Box of 12 bottles | `box` | 18000 | Price per 12 × 1.5 L; already expressed as total product base units |
+| Box of 12 bottles | `box` | 12 | Count of canonical retail product packages inside one box; total content = 12 × 1500 ml |
 | Sugar by kg | `kilogram` | NULL | Price per kg |
 | Loose sugar by gram | `gram` | NULL | Price per gram |
 
@@ -76,7 +76,7 @@ Constraints:
 - Valid combinations are dimension-bound: count products may use `piece` or `box`; mass products may use `piece`,
   `gram`, `kilogram`, or `box`; volume products may use `piece`, `milliliter`, `liter`, or `box`. Reject all other
   dimension/selling-unit combinations. `piece` for mass/volume products means one sellable product item, whose
-  quantity is `products.base_quantity`. `box` uses `pack_quantity` directly; do not multiply it by `base_quantity`.
+  quantity is `products.base_quantity`. `box` uses `product.base_quantity * pack_quantity`; `pack_quantity` is the count of packages, not grams or milliliters.
 - No integer-multiple rule is imposed on `pack_quantity` by this contract.
 
 ### 2.4 Normalized price
@@ -85,7 +85,7 @@ The denominator is the sold quantity expressed in the product's base unit, then 
 comparison unit. Let `q_base` be:
 
 ```
-q_base = offer.pack_quantity                         when selling_unit = box
+q_base = product.base_quantity * offer.pack_quantity   when selling_unit = box
        = product.base_quantity                       when selling_unit = piece
        = 1                                           when selling_unit = gram or milliliter
        = 1000                                        when selling_unit = kilogram or liter
@@ -100,7 +100,7 @@ normalized_price = ROUND_HALF_UP(price / quantity_in_comparison_units, 6)
 ```
 
 All operations use exact decimal arithmetic; floating-point arithmetic is prohibited. `offer_minor_quantity` is not a
-field and must not appear in this formula. `pack_quantity` already expresses the whole box in base units.
+field and must not appear in this formula. `pack_quantity` is the count of packages; total content = `product.base_quantity * pack_quantity`.
 
 Display unit per dimension:
 
@@ -124,9 +124,9 @@ Display unit per dimension:
 
 Worked examples:
 
-- A: 12 × 1.5 L box at 240 000 UZS: `pack_quantity=18000 ml`; comparison quantity=18 L; **13 333.333333 UZS/L**.
+- A: 12 × 1.5 L box at 240 000 UZS: `pack_quantity=12`; total content = 12 × 1500 ml = 18 L; comparison quantity=18 L; **13 333.333333 UZS/L**.
 - B: one 1.5 L bottle at 21 000 UZS: `base_quantity=1500 ml`; comparison quantity=1.5 L; **14 000.000000 UZS/L**.
-- C: 20 × 0.5 kg box at 180 000 UZS: `pack_quantity=10000 g`; comparison quantity=10 kg; **18 000.000000 UZS/kg**.
+- C: 20 × 0.5 kg box at 180 000 UZS: `pack_quantity=20`; total content = 20 × 500 g = 10 kg; comparison quantity=10 kg; **18 000.000000 UZS/kg**.
 - D: one 500 g sugar pack at 8 000 UZS, sold as `piece`: comparison quantity=0.5 kg; **16 000.000000 UZS/kg**.
 
 ### 2.6 Precision
@@ -147,7 +147,7 @@ Two independent fields. They were previously one enum and could disagree (see
 [REVIEW_REPORT AR-11](../architecture-review/REVIEW_REPORT.md)).
 
 - `dealer_offers.status ∈ {active, archived}` — **lifecycle**: published or withdrawn. Terminal for `archived`.
-- `dealer_offers.freshness ∈ {fresh, update_recommended, stale, excluded}` — **derived price health**.
+- `dealer_offers.freshness` is **derived price health**, computed from `last_confirmed_at`; it is not a persisted column in the MVP baseline. Status is the only persisted lifecycle field (`active`/`archived`).
 
 Thresholds are stored in `system_settings` and admin-editable `[FROM_TZ §5.4]`.
 
@@ -316,8 +316,8 @@ Never hard-delete a row referenced by `offer_price_history` or `audit_logs`.
 | `products.base_unit` | `piece`, `gram`, `milliliter` |
 | `products.status` | `active`, `archived`, `hidden` |
 | `dealer_offers.selling_unit` | `piece`, `gram`, `kilogram`, `milliliter`, `liter`, `box` |
-| `dealer_offers.availability_status` | `in_stock`, `out_of_stock`, `on_order` |
-| `dealer_offers.freshness` | `fresh`, `update_recommended`, `stale`, `excluded` |
+| `dealer_offers.availability_status` | `in_stock`, `out_of_stock` (MVP; `on_order` requires an approved decision) |
+| `dealer_offers.freshness` | Derived from `last_confirmed_at`; not a persisted column in the MVP baseline |
 | `dealer_offers.status` | `active`, `archived` |
 | `offer_price_history.source` | `manual`, `import`, `promotion` |
 | `offer_price_history.reason` | `price_change`, `import`, `merge`, `expiry` |

@@ -41,24 +41,23 @@ Rule: the system **never** auto-merges on an uncertain match. Merges are moderat
 
 ## 2. Unit normalization and comparison
 
-The authoritative model is [DATABASE_RULES §2](../database/DATABASE_RULES.md). Implementation contract:
+The authoritative model is [DATABASE_RULES §2](../database/DATABASE_RULES.md) and
+[MVP_DOMAIN_BASELINE.md §2](../architecture-review/MVP_DOMAIN_BASELINE.md). Implementation contract:
+
+`pack_quantity` is the **integer count of canonical retail product packages inside one box**. It is not the total base
+quantity in grams or milliliters.
 
 ```text
-factor_to_base(unit):
-  piece 1 | gram 1 | kilogram 1000 | milliliter 1 | liter 1000 | box: N/A (packaging)
-
-quantity_in_base_units(offer, product):
-  if offer.selling_unit == box:
-    require offer.pack_quantity > 0
-    return offer.pack_quantity
+total_base_quantity(offer, product):
   if offer.selling_unit == piece: return product.base_quantity
-  if offer.selling_unit in {gram, milliliter}: return 1
-  if offer.selling_unit in {kilogram, liter}: return 1000
+  if offer.selling_unit == box:
+    require offer.pack_quantity > 0 (positive integer count of packages)
+    return product.base_quantity * offer.pack_quantity
 
 quantity_in_comparison_units(offer, product):
-  q = quantity_in_base_units(offer, product)
-  count -> q pieces
-  mass  -> q grams / 1000 kilograms
+  q = total_base_quantity(offer, product)
+  count  -> q pieces
+  mass   -> q grams / 1000 kilograms
   volume -> q milliliters / 1000 liters
 
 normalized_price(offer, product):
@@ -68,21 +67,28 @@ comparison_unit(dimension):
   count -> piece | mass -> kilogram | volume -> liter
 ```
 
-`ROUND_HALF_UP` is the explicit rounding mode and matches the general numeric rounding policy in
-[DATABASE_RULES §1](../database/DATABASE_RULES.md).
+`ROUND_HALF_UP` is the explicit rounding mode. Use exact decimal arithmetic; never use floating point.
 
 Rules:
 
 - Comparison happens **only within one product**. A product has one dimension, so mass and volume offers can never
   meet in one comparison list.
-- `box` is packaging, not a unit: it requires `pack_quantity` (total product base units per box); do not multiply it
-  by `product.base_quantity`.
+- `box` is packaging, not a unit: it requires `pack_quantity` (count of packages per box); total content is
+  `product.base_quantity * pack_quantity`. Do not treat `pack_quantity` as grams or milliliters.
 - Reject selling units incompatible with the product dimension. For mass/volume products, `piece` means one product
-  item and uses `product.base_quantity`. Use exact decimal arithmetic, never floating point. `min_order_qty` and
-  `min_order_unit` remain separate from price normalization; minimum-order unit semantics remain unresolved.
+  item and uses `product.base_quantity`.
+- For count products, enforce `base_quantity = 1` and `base_unit = piece`.
 - A box offer without a valid `pack_quantity` is rejected at write time, never stored uncomparable.
+- MOQ is a positive integer in `selling_unit`. It is not used in normalized price.
 - Ranking and price filters use `normalized_price`, not the raw `price`.
 - No floating point anywhere on this path.
+
+Worked examples:
+
+- Example 1 (volume): Coca-Cola 1.5 L bottle, `base_quantity = 1500 ml`; box `pack_quantity = 12`; total content =
+  12 × 1500 ml = 18000 ml = 18 L; box price 240000 UZS; normalized price = 240000 / 18 = 13333.333333 UZS/L.
+- Example 2 (mass): chocolate bar 100 g, `base_quantity = 100 g`; box `pack_quantity = 24`; total content =
+  24 × 100 g = 2400 g = 2.4 kg; box price 100000 UZS; normalized price = 100000 / 2.4 = 41666.666667 UZS/kg.
 
 ## 3. Lowest price and dealer count on product card
 
@@ -91,7 +97,7 @@ offers = publicly_visible offers of this product, region filter optional
 lowest = min(normalized_price(offer))              # same product => same dimension
 basis  = comparison_unit(product.dimension)        # piece | kilogram | liter
 dealer_count = count(distinct offer.company_id)     # company-wide vs branch offers collapse
-last_updated = max(offer.last_price_updated_at)
+last_updated = max(offer.last_confirmed_at)
 ```
 
 - A dealer counts once even if it publishes a company-wide offer and branch offers for the same product. Only the
@@ -113,13 +119,12 @@ resolved   = lowest normalized branch candidate            if branch is not empt
   itself eligible, and it is attributed to the company, never to the branch the store filtered by.
 - Two branches covering one region: lowest normalized price wins, then latest `last_price_updated_at`, then offer
   `id` — Q-15 `[PROPOSED]`.
-- The API returns `lowestPrice` together with `basis`; a price without a basis is meaningless. It exposes the scope
-  (`company` / `branch`) and `branchId` of the resolved offer so the client attributes it correctly.
+- The API returns `lowestNormalizedPrice` together with `basis`; a price without a basis is meaningless.
 
 ## 4. Freshness computation
 
 ```text
-age_days = floor((now() - last_price_updated_at) / 1 day)
+age_days = floor((now() - last_confirmed_at) / 1 day)
 state = fresh            if age_days <= fresh_days(3)
         update_recommended if age_days <= update_days(7)
         stale            if age_days <= stale_days(14)
@@ -157,10 +162,12 @@ score = w1 * freshness_score
 
 ## 7. Contact event logic
 
-- Record every press (call/Telegram) with user/guest hash, dealer, offer, product, channel, timestamp.
-- `is_repeat` = any earlier press by the same actor for the same dealer within a window (e.g. 24h `[ASSUMPTION]`).
-- Artificial activity filter: burst detection per actor/offer for analytics; raw events remain.
+- Record every press (call/Telegram) with authenticated store user, store company, offer, channel, timestamp.
+- Every contact event refers to a real offer.
+- No guest hash, IP hash, raw IP, User-Agent, dealer_id, dealer_company_id, product_id or is_repeat is stored.
+- Do not record a contact event when the chosen channel is unavailable.
 - Press ≠ sale: analytics must not report a contact as a completed sale.
+- Retention policy for ContactEvent is an unresolved dependency, separate from audit-log retention.
 
 ## 8. Excel import pipeline
 

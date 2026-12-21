@@ -177,7 +177,9 @@ describe('AdminModule ownership boundary', () => {
     expect(serviceSource).not.toMatch(/\bAdminService\b|admin\.service\.js/);
     expect(moduleSource).toContain("from '../admin/admin.module.js'");
     expect(serviceSource).not.toMatch(/\buserPermission\b|\buser_permissions\b/);
-    expect(adminModuleSource).toContain('exports: [AdminMembershipGrantCleanup]');
+    expect(adminModuleSource).toContain(
+      'exports: [AdminMembershipGrantCleanup, AuthorizationCatalogProvisioningService, PlatformOperatorBootstrapService]',
+    );
     expect(adminModuleSource).not.toContain('exports: [AdminService]');
   });
 

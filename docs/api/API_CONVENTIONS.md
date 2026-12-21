@@ -84,7 +84,7 @@ GET /products?page=2&limit=20
 - Money: `{ "amount": "240000.00", "currency": "UZS" }` — always a string, never a JSON number.
 - Unit prices: `{ "amount": "13333.333333", "currency": "UZS", "basis": "per_liter" }`; `basis` is always present
   and is one of `per_piece`, `per_kilogram`, `per_liter`.
-- Quantities: decimal strings (`"18000.000"`), 3 decimals for stored quantities, 6 for derived unit prices.
+- Quantities: decimal strings (e.g. `"12.000"` for a package count), 3 decimals for stored quantities, 6 for derived unit prices.
 - Dates: ISO-8601 UTC (`2026-12-03T10:15:30Z`); date-only fields are `YYYY-MM-DD`.
 - IDs: UUID strings.
 - Enums: serialized exactly as documented in [DATABASE_RULES §9](../database/DATABASE_RULES.md); no aliases.

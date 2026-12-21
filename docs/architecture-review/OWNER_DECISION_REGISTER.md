@@ -5,6 +5,14 @@
 - **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-18 (`ODR-A02`).
 - **Database Freeze:** **NO-GO**.
 
+## Delegated MVP working baseline (cross-reference)
+
+A delegated MVP working baseline exists in
+`docs/architecture-review/MVP_DOMAIN_BASELINE.md`. It is **not** a set of formally owner-approved ODR decisions and does
+not change the status of any entry in this register. Unresolved entries (including ODR-B01, ODR-B03, Q-16 and others)
+remain unresolved here; the baseline records the delegated working choices used for documentation and implementation
+planning. Do not read the baseline as formal owner approval.
+
 ## 1. Ijro xulosasi
 
 Quyidagi owner bo‘limida **54 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
@@ -948,6 +956,36 @@ Bu bob rate limiter implementatsiyasi emas: kod, Nginx, Docker, env, dependency 
 - **Not:** `AUTH_TOO_MANY_ATTEMPTS` faqat OTP urinishlar chegarasi uchun; HTTP so‘rov tezligi limiti uchun ishlatilmaydi.
 - **Owner approval question:** yopilgan.
 
+#### ODR-D01 — Deployment Variant B (Docker Compose with Nginx and API)
+
+- **Category:** Infrastructure / Deployment / Security.
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-21.
+- **Decision authority:** Project Owner.
+- **Source:** Project Owner’s explicit approval, 2026-12-21.
+- **Source references:** `docs/architecture-review/TRUSTED_PROXY_DEPLOYMENT_PREREQUISITES.md` (ODR-R06);
+  `docs/infrastructure/DEPLOYMENT.md`; `docs/infrastructure/DOCKER.md`; `docs/infrastructure/ENVIRONMENT_VARIABLES.md`.
+
+- **Owner decision:** Deployment Variant B is selected: Docker Compose with Nginx and API containers.
+
+Approved trust-boundary assumptions:
+1. Docker host and Docker administrators are inside the trusted boundary.
+2. The dedicated API proxy network is restricted to exactly two services: Nginx and API.
+3. Other application containers must not join the API proxy network.
+4. API must not publish its port to the host or external networks.
+5. Public traffic enters through Nginx.
+6. Nginx must safely overwrite client-supplied `X-Forwarded-For`.
+7. Blanket Express `trust proxy = true` remains prohibited.
+8. The exact trusted proxy IP/CIDR and proxy hop count must be determined from actual measurements, never guessed.
+
+- **Scope:** deployment topology and trust boundary for the MVP pilot. This decision does not by itself establish production
+  ODR-R06 readiness.
+- **Consequences:** Variant A and Variant C are not selected for this deployment. API exposure must be verified by Operations.
+  The exact trusted proxy CIDR, Docker network subnet, Nginx-to-API socket peer, proxy hop count, firewall evidence and TLS
+  termination details remain unresolved inputs.
+- **Not:** this decision does not approve any particular IP, CIDR, subnet or proxy hop count. It does not change Database Freeze
+  or Initial Migrations status. It does not implement rate limiting.
+- **Owner approval question:** yopilgan — javob yuqoridagi “Owner decision” bandi.
+
 ### Identity & Tenancy qarorlari — Q-Identity-01…Q-Identity-09 (approved 2026-12-14; Q-Identity-05 shartli)
 
 Project Owner Identity & Tenancy qarorlarini 2026-12-14 sanasida tasdiqladi. **Decision authority:** Project Owner.
@@ -1239,8 +1277,9 @@ These are not owner approvals. Responsible roles make and record technical dispo
 
 ### TD-01 — role/permission catalog and `role_permissions` writer ownership
 
-- **Status:** Unresolved; narrowed 2026-12-19. **Sources:** `docs/backend/MODULES.md` §§3, 24;
-  `docs/database/DATABASE_RULES.md` §§7, 13; `docs/architecture-review/OWNER_DECISION_REGISTER.md` `Q-Identity-06`;
+- **Status:** Resolved by delegated technical decision on 2026-12-21 (not explicit owner approval). **Sources:**
+  `docs/backend/MODULES.md` §§3, 24; `docs/database/DATABASE_RULES.md` §§7, 13;
+  `docs/architecture-review/OWNER_DECISION_REGISTER.md` `Q-Identity-06`;
   `docs/architecture-review/IMPLEMENTATION_READINESS_GATE.md` §§6, 16.
 - **Responsible role:** Modular-monolith Architect.
 - **Technical question:** assign the module that owns writes to the `roles` catalog, the `permissions` catalog and the
@@ -1248,11 +1287,19 @@ These are not owner approvals. Responsible roles make and record technical dispo
 - **Resolved part (not TD-01):** `Q-Identity-06` (approved 2026-12-14) assigns `user_roles` and `user_permissions`
   grant writes to `AdminModule`. `CompanyMembersModule` owns company membership and company roles; `CompaniesModule`
   is read-only. TD-01 does not reopen these assignments.
-- **Current evidence:** MODULES §24 gives `AdminModule` the platform grant tables; it does not name a writer for the
-  role catalog, permission catalog or `role_permissions` matrix. Do not infer from module names.
-- **Recommendation:** name one writer for the catalogs and `role_permissions` matrix in the module boundary review;
-  keep reads through the authorization service. Do not invent an owner now.
-- **Dependencies:** membership lifecycle and authorization resolution policy; `Q-Identity-06`.
+- **Delegated resolution:** `AdminModule` is the sole writer for `roles`, `permissions` and `role_permissions`, in
+  addition to the already assigned `user_roles` and `user_permissions`. Reads remain through
+  `AuthorizationResolutionService` and `PersistedAuthorizationProvider`. Catalog mutations run in a caller-owned
+  transaction through `AuditService.record`. No second authorization system is created. This resolution is a
+  technical disposition by the Modular-monolith Architect; it is not an explicit owner approval of TD-01.
+- **Implementation:** `AuthorizationCatalogProvisioningService` provides idempotent, transactional, audited
+  provisioning of the platform-scoped `catalog_moderator` role and the `catalog:create`, `catalog:update` and
+  `catalog:archive` permissions. It requires `role:manage`, does not assign any role to any user, and supports
+  dry-run reporting. Execution is explicit through `npm run provision:catalog -- --actor-user-id=<uuid> [--dry-run]`.
+- **Remaining operational blocker:** no user currently holds `role:manage`; therefore catalog administration is not
+  operational until an explicitly authorized platform user receives that permission through the protected process.
+- **Dependencies:** membership lifecycle and authorization resolution policy; `Q-Identity-06`; protected Super Admin
+  bootstrap remains unchanged.
 - **Required evidence/gate:** MODULES ownership entry for catalogs and `role_permissions`, seed/update responsibility,
   and tests before a catalog-write endpoint. Does not alone block whole DB schema freeze.
 

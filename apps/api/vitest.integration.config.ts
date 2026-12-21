@@ -2,8 +2,14 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['src/auth/refresh-token.pg.test.ts'],
+    include: [
+      'src/auth/refresh-token.pg.test.ts',
+      'src/products/products.pg.test.ts',
+      'src/admin/authorization-catalog.provisioning.pg.test.ts',
+      'src/admin/platform-operator.bootstrap.pg.test.ts',
+    ],
     testTimeout: 60000,
     hookTimeout: 60000,
+    fileParallelism: false,
   },
 });

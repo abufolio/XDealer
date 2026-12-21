@@ -17,6 +17,8 @@
 
 import { isIP } from 'node:net';
 
+import ipaddr from 'ipaddr.js';
+
 export type NodeEnv = 'development' | 'test' | 'production';
 
 export type LogLevel = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
@@ -65,6 +67,11 @@ export interface AccessTokenConfig {
   readonly keyringFile: string | undefined;
 }
 
+export interface TrustedProxyConfig {
+  /** Trusted proxy IP/CIDR entries (normalized raw strings). Empty means fail-closed (no trust). */
+  readonly cidrs: readonly string[];
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
@@ -75,6 +82,7 @@ export interface AppConfig {
   readonly corsOrigins: readonly string[];
   readonly database: DatabaseConfig;
   readonly accessToken: AccessTokenConfig;
+  readonly trustedProxies: TrustedProxyConfig;
   readonly logLevel: LogLevel;
 }
 
@@ -222,6 +230,82 @@ export function parseCorsOrigins(
     return fail('must contain at least one origin');
   }
   return ok(origins);
+}
+
+/** Parse and validate a comma-separated trusted-proxy IP/CIDR list.
+ *
+ * - Rejects empty, malformed, wildcard, boolean and named-range entries.
+ * - Each entry must be a valid IP address or CIDR using a maintained parser.
+ * - A prefix of 0 (whole address space) is rejected.
+ * - Exact IP entries are accepted and normalized.
+ */
+export function parseTrustedProxyCidrs(
+  raw: string,
+): ParseResult<readonly string[]> {
+  const entries = raw.split(',').map((entry) => entry.trim());
+  if (entries.some((entry) => entry === '')) {
+    return fail('must be a comma separated list without empty entries');
+  }
+
+  const cidrs: string[] = [];
+  for (const entry of entries) {
+    const lower = entry.toLowerCase();
+    if (
+      lower === '*' ||
+      lower === 'true' ||
+      lower === 'all' ||
+      lower === 'loopback' ||
+      lower === 'linklocal' ||
+      lower === 'uniquelocal' ||
+      entry.includes('*')
+    ) {
+      return fail('must not contain a wildcard, boolean or named range');
+    }
+
+    if (entry.includes('/')) {
+      let parsed: [ipaddr.IPv4 | ipaddr.IPv6, number];
+      try {
+        parsed = ipaddr.parseCIDR(entry);
+      } catch {
+        return fail('must be a valid IP address or CIDR');
+      }
+      const [addr, prefix] = parsed;
+      const max = addr.kind() === 'ipv6' ? 128 : 32;
+      if (!Number.isInteger(prefix) || prefix <= 0 || prefix > max) {
+        return fail('must use a prefix length between 1 and the address width');
+      }
+      const addrText = addr.toString();
+      if (addrText === '0.0.0.0' || addrText === '::') {
+        return fail('must not use an unspecified address');
+      }
+      const normalized = `${addrText}/${prefix}`;
+      if (!cidrs.includes(normalized)) {
+        cidrs.push(normalized);
+      }
+    } else {
+      if (!ipaddr.isValid(entry)) {
+        return fail('must be a valid IP address or CIDR');
+      }
+      let addr: ipaddr.IPv4 | ipaddr.IPv6;
+      try {
+        addr = ipaddr.process(entry);
+      } catch {
+        return fail('must be a valid IP address or CIDR');
+      }
+      const addrText = addr.toString();
+      if (addrText === '0.0.0.0' || addrText === '::') {
+        return fail('must not use an unspecified address');
+      }
+      if (!cidrs.includes(addrText)) {
+        cidrs.push(addrText);
+      }
+    }
+  }
+
+  if (cidrs.length === 0) {
+    return fail('must contain at least one entry');
+  }
+  return ok(cidrs);
 }
 
 /** A PostgreSQL connection URL. The database and its password are not opened here. */
@@ -437,6 +521,45 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  const trustedProxyAliasKeys = ['TRUSTED_PROXY_CIDRS', 'TRUST_PROXY', 'TRUSTED_PROXIES'] as const;
+  const presentTrustedProxy = trustedProxyAliasKeys
+    .map((key) => ({ key, value: source[key] }))
+    .filter((entry) => entry.value !== undefined);
+
+  let trustedProxyCidrs: readonly string[] = [];
+  if (presentTrustedProxy.length > 0) {
+    const distinctValues = new Set(presentTrustedProxy.map((entry) => entry.value));
+    if (distinctValues.size > 1) {
+      add({
+        key: 'TRUSTED_PROXY_CIDRS',
+        reason: 'conflicting values across trusted-proxy aliases',
+      });
+    } else {
+      const rawValue = presentTrustedProxy[0]?.value;
+      if (rawValue !== undefined) {
+        const trimmed = rawValue.trim();
+        if (trimmed === '') {
+          add({ key: presentTrustedProxy[0]!.key, reason: 'must not be empty when set' });
+        } else {
+          const parsed = parseTrustedProxyCidrs(trimmed);
+          if (parsed.ok) {
+            trustedProxyCidrs = parsed.value;
+          } else {
+            add({ key: presentTrustedProxy[0]!.key, reason: parsed.reason });
+          }
+        }
+      }
+    }
+  }
+
+  if (isProduction && trustedProxyCidrs.length === 0 && presentTrustedProxy.length === 0) {
+    add({
+      key: 'TRUSTED_PROXY_CIDRS',
+      reason: 'is required in production',
+    });
+  }
+
+
   const accessTokenKeys = [
     'ACCESS_TOKEN_ISSUER',
     'ACCESS_TOKEN_AUDIENCE',
@@ -558,6 +681,7 @@ export function validateConfig(source: EnvSource): AppConfig {
       signingKeyFile: accessTokenSigningKeyFile,
       keyringFile: accessTokenKeyringFile,
     },
+    trustedProxies: { cidrs: trustedProxyCidrs },
     logLevel,
   };
 }

@@ -206,22 +206,25 @@ Two levels (main → subcategory), enforced in the service `[FROM_TZ §4.3]`.
 ### brand_translations
 `id uuid PK · brand_id uuid · locale varchar(8) · name varchar(120)` UNIQUE `(brand_id, locale)`.
 
-### products
+### products (MVP canonical baseline)
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
-| category_id | uuid | no | FK categories |
-| brand_id | uuid | no | FK brands |
-| canonical_name | varchar(200) | no | Display name |
+| name_uz | varchar(200) | no | Required display name |
+| name_ru | varchar(200) | yes | Optional display name |
+| brand | varchar(120) | yes | Text field (no separate brands table in MVP) |
+| category | varchar(120) | yes | Text field (no separate categories table in MVP) |
 | dimension | enum | no | count, mass, volume |
 | base_unit | enum | no | piece, gram, milliliter |
 | base_quantity | numeric(12,3) | no | Base units in one item (1500.000 ml, 500.000 g, 1.000 piece) |
+| barcode | varchar(64) | yes | Optional single barcode (no separate barcode table in MVP) |
 | packaging_type | varchar(50) | yes | PET, glass, sachet (descriptive only) |
 | description | text | yes | |
-| status | enum | no | active, archived, hidden |
-| merged_into_id | uuid | yes | Merge target |
-| created_by | uuid | yes | Dealer/moderator |
+| status | enum | no | active, archived |
 | created_at / updated_at | timestamptz | | |
+
+Broader catalog tables (brands, categories, product_barcodes, translations, images, match requests) are deferred
+beyond the MVP baseline unless an approved decision requires them.
 
 Removed (AR-04): `unit`, `volume_value`, `volume_unit`, `units_per_box`. They encoded overlapping and
 non-normalizable facts; `dimension` + `base_unit` + `base_quantity` replace them. Packaging content lives on the
@@ -267,30 +270,32 @@ uses `barcode`.
 
 ## Offers
 
-### dealer_offers
+### dealer_offers (MVP canonical baseline)
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
 | company_id | uuid | no | FK companies (dealer/distributor) — **owner** |
-| branch_id | uuid | yes | FK company_branches, null = company-wide |
 | product_id | uuid | no | FK products |
 | price | decimal(14,2) | no | Price of one `selling_unit` |
-| currency | char(3) | no | `UZS` in MVP (D-10, `[PROPOSED]`); CHECK rejects other values |
-| selling_unit | enum | no | piece, gram, kilogram, milliliter, liter, box |
-| pack_quantity | numeric(12,3) | yes | Product base units per `box`; NULL unless `selling_unit='box'` |
-| min_order_qty | numeric(12,3) | no | >0; minimum-order unit semantics unresolved |
-| min_order_unit | enum | no | Same vocabulary as `selling_unit` |
-| delivery_terms | text | yes | |
-| availability_status | enum | no | in_stock, out_of_stock, on_order |
-| promotion_state | enum | no | none, active (derived from promotions) |
-| price_valid_until | date | yes | |
-| freshness | enum | no | fresh, update_recommended, stale, excluded |
-| last_price_updated_at | timestamptz | no | Drives freshness |
-| status | enum | no | active, archived |
+| currency | char(3) | no | `UZS` (server-assigned) |
+| selling_unit | enum | no | `piece`, `box` (MVP) |
+| pack_quantity | numeric(12,3) | yes | Count of canonical retail product packages inside one box (positive integer); NULL when selling_unit is piece; required when selling_unit is box |
+| min_order_qty | numeric(12,3) | no | Positive integer in selling_unit |
+| availability_status | enum | no | `in_stock`, `out_of_stock` |
+| price_valid_until | date | yes | Inclusive calendar date in Asia/Tashkent |
+| last_confirmed_at | timestamptz | no | Drives freshness (derived, not persisted) |
+| status | enum | no | `active`, `archived` |
 | created_by / updated_by | uuid | yes | |
 | created_at / updated_at | timestamptz | | |
 
-Uniqueness (AR-01) — two partial unique indexes specified, not implemented:
+Uniqueness (MVP baseline) — one partial unique index specified, not implemented:
+
+```sql
+UNIQUE (company_id, product_id) WHERE status = 'active'
+```
+
+Broader fields (branch_id, delivery_terms, min_order_unit, freshness enum, on_order, promotion_state) are deferred
+beyond the MVP baseline unless an approved decision requires them.
 
 ```sql
 UNIQUE (company_id, product_id) WHERE branch_id IS NULL     AND status <> 'archived'
@@ -381,16 +386,14 @@ user (`recently_viewed.max`, settings).
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | id | uuid | no | PK |
-| store_user_id | uuid | yes | Authenticated actor |
-| guest_hash | varchar(64) | yes | Guest fallback |
-| dealer_company_id | uuid | no | FK companies — the dealer contacted |
-| offer_id | uuid | yes | FK dealer_offers |
-| product_id | uuid | yes | FK products |
+| store_user_id | uuid | no | FK users, ON DELETE RESTRICT (authenticated store user) |
+| store_company_id | uuid | no | FK companies, ON DELETE RESTRICT (store company context at contact time) |
+| offer_id | uuid | no | FK dealer_offers, ON DELETE RESTRICT (every event refers to a real offer) |
 | channel | enum | no | phone, telegram |
 | occurred_at | timestamptz | no | |
-| ip_hash | varchar(64) | yes | |
-| user_agent | varchar(255) | yes | |
-| is_repeat | boolean | no | Repeat press by the same actor within the window |
+
+Do not store: dealer_id, dealer_company_id, product_id, guest hash, IP hash, raw IP, User-Agent, is_repeat.
+Retention policy for ContactEvent is an unresolved dependency, separate from audit-log retention.
 
 ### searches
 `id uuid PK · user_id uuid null · guest_hash varchar(64) null · query varchar(200) · normalized_query varchar(200) · filters jsonb · results_count int · created_at timestamptz`

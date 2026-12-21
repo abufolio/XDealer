@@ -3,6 +3,40 @@
 Target: Ubuntu Server + Nginx reverse proxy + Docker `[FROM_TZ §2.1, §8.3]`. Production and staging are
 strictly separated `[FROM_TZ §14.6]`.
 
+## 0. Approved deployment decision (2026-12-21, ODR-D01)
+
+- **Selected variant:** Variant B — Docker Compose with Nginx and API containers.
+- **Trust-boundary assumptions (approved):**
+  1. Docker host and Docker administrators are inside the trusted boundary.
+  2. The dedicated API proxy network contains only Nginx and API.
+  3. Other application containers must not join the API proxy network.
+  4. API must not publish its port to the host or external networks.
+  5. Public traffic enters through Nginx.
+  6. Nginx must safely overwrite client-supplied `X-Forwarded-For`.
+  7. Blanket Express `trust proxy = true` remains prohibited.
+  8. Exact trusted proxy IP/CIDR and proxy hop count are determined from actual measurements, never guessed.
+- Production readiness (ODR-R06) remains NO-GO until production network and socket peer are measured, production CIDR derived,
+  API exposure and firewall verified, production Nginx deployed and inspected, and real topology tests pass. Local test CIDRs
+  must not be copied into production configuration.
+
+## 0.1 Production deployment foundation (implemented, not production-ready)
+
+- **Compose file:** `docker/production/docker-compose.yml`.
+- **API image:** `docker/production/Dockerfile.api`.
+- **Nginx config:** `docker/production/nginx/default.conf`.
+- **Nginx image:** `nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce` (stable 1.30.9, Alpine). Update only after checking the official Nginx release page and Docker Hub tag, then updating and validating the digest.
+- **Environment template:** `docker/production/.env.production.example`.
+- **Services:** `api` and `nginx` only.
+- **Networks:** `xdealer-production-edge-net` is public and contains only Nginx. `xdealer-production-proxy-net` is internal and contains exactly Nginx and API.
+- **Ports:** Nginx publishes `80` and `443` on the edge network. The API publishes no host port and is reachable only as `api:4000` on the internal proxy network.
+- **Security:** containers run with `no-new-privileges`; the API drops all capabilities and runs as UID/GID `1000`; Nginx drops all capabilities and adds only the capabilities needed to bind and manage its process. Read-only root filesystems are used with tmpfs for writable paths.
+- **Health:** API liveness is `GET /api/v1/health` and is independent of PostgreSQL. API readiness is `GET /health/ready` and reports PostgreSQL. Nginx depends on API liveness.
+- **TLS:** certificate and key paths are deployment inputs. The committed config contains placeholder paths and must not be used unchanged.
+- **Packaging:** the Docker build uses `pnpm deploy --filter @xdealer/api --prod --frozen-lockfile /deploy`. It creates a self-contained production directory with production dependencies and the built `@xdealer/shared` package. `pnpm prune --prod` is not used because it is not a reliable monorepo deployment boundary.
+- **Trusted proxy:** `TRUSTED_PROXY_CIDRS` remains a required, unresolved production input until the real Nginx socket peer is measured. The validation CIDR `172.18.0.3` is not used.
+- **ODR-R06 remains NO-GO.**
+- A future production database must use a separately designed data network. That network is not implemented now.
+
 ## 1. Environments
 
 | Environment | Domain example | Purpose |

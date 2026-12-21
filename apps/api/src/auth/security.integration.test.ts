@@ -505,6 +505,11 @@ const fakeAdminRepository = {
       ? { id, code: 'super_admin', name: 'Super Admin', scope: 'platform' }
       : null,
   ),
+  findUserById: vi.fn(async (_tx: unknown, id: string) => ({
+    id,
+    status: 'active',
+    deletedAt: null,
+  })),
   lockActivePlatformRole: vi.fn(async () => null),
   createUserRole: vi.fn(async (_tx: unknown, data: Record<string, unknown>) => {
     state.createdRoles.push(data);
