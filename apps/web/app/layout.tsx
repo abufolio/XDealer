@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { LocaleProvider } from '../src/providers/LocaleProvider';
+import { SessionProvider } from '../src/providers/SessionProvider';
+import '../src/styles/ui.css';
+import '../src/styles/app.css';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -48,7 +52,11 @@ export default function RootLayout({
 }: Readonly<{ children: ReactNode }>) {
   return (
     <html lang="uz-Latn">
-      <body>{children}</body>
+      <body>
+        <LocaleProvider>
+          <SessionProvider>{children}</SessionProvider>
+        </LocaleProvider>
+      </body>
     </html>
   );
 }

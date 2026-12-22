@@ -1,3 +1,4 @@
+import type { CompanyType } from '../generated/prisma/enums.js';
 import type { Prisma } from '../generated/prisma/client.js';
 
 export const COMPANY_OWNER_MEMBERSHIP_PROVISIONER = Symbol(
@@ -9,5 +10,6 @@ export interface CompanyOwnerMembershipProvisioner {
     tx: Prisma.TransactionClient,
     companyId: string,
     userId: string,
+    companyType: CompanyType,
   ): Promise<void>;
 }

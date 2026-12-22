@@ -98,7 +98,7 @@ Legend: L=loading, E=empty, R=error, M=mobile behavior.
 
 ### S-15 Contact history — `/account/contacts`
 - Purpose: dealers contacted `[FROM_TZ §4.8]`.
-- API: `GET /contact-events/mine`.
+- API: not implemented (planned contact history endpoint).
 - States: L/E/R.
 
 ### S-16 Notification settings — `/account/settings`

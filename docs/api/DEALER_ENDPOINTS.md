@@ -148,7 +148,7 @@ comparison unit. Minimum-order quantity is a positive integer in `sellingUnit` a
 - Query: `from`, `to`, `granularity`.
 - Response: views, contacts, conversion, top products, region interest.
 ### `GET /dealer/analytics/contacts`
-- Contact events (paged) with repeat flags.
+- Not implemented. Planned: contact events (paged) with repeat flags.
 
 ## 9. Staff
 
@@ -193,8 +193,9 @@ comparison unit. Minimum-order quantity is a positive integer in `sellingUnit` a
 ## 12. Contacts (received)
 
 ### `GET /dealer/contact-events`
-- Permission: `analytics:dealer`; own only.
-- Query: `from`, `to`, `channel`, `productId`.
+- Not implemented.
+- Planned permission: `analytics:dealer`; own only.
+- Planned query: `from`, `to`, `channel`, `productId`.
 
 ## 13. Permission map
 

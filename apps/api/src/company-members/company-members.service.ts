@@ -10,7 +10,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 
-import { MemberStatus, RoleScope } from '../generated/prisma/enums.js';
+import { CompanyType, MemberStatus, RoleScope } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { OnModuleInit } from '@nestjs/common';
 import type { CompanyMember } from '../generated/prisma/client.js';
@@ -66,6 +66,19 @@ async function persist<T>(operation: () => Promise<T>): Promise<T> {
  */
 const STAFF_MANAGE_PERMISSION = 'dealer:staff_manage';
 
+/**
+ * Documented owner role code per company type
+ * (DATABASE_DESIGN.md seed roles, USER_ROLES_AND_PERMISSIONS.md §1).
+ *
+ * `distributor` has no documented company owner role code. It fails closed
+ * instead of inventing one.
+ */
+const OWNER_ROLE_CODE_BY_COMPANY_TYPE: Readonly<Record<CompanyType, string | null>> = {
+  dealer: 'dealer_owner',
+  store: 'store',
+  distributor: null,
+};
+
 function requireUuid(value: unknown): string {
   const canonical = canonicalUuid(value);
   if (canonical === null) {
@@ -95,11 +108,16 @@ export class CompanyMembersService implements CompanyOwnerMembershipProvisioner,
     tx: any,
     companyId: string,
     userId: string,
+    companyType: CompanyType,
   ): Promise<void> {
     const canonicalCompanyId = requireUuid(companyId);
     const canonicalUserId = requireUuid(userId);
+    const ownerRoleCode = OWNER_ROLE_CODE_BY_COMPANY_TYPE[companyType];
+    if (ownerRoleCode === null || ownerRoleCode === undefined) {
+      throw new UnprocessableEntityException();
+    }
 
-    const role = await this.repository.findRoleByCode('dealer_owner', tx);
+    const role = await this.repository.findRoleByCode(ownerRoleCode, tx);
     if (role === null || role.scope !== RoleScope.company) {
       throw new UnprocessableEntityException();
     }

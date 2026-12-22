@@ -617,7 +617,7 @@ button:disabled {
 .site-header .btn-primary {
   background: var(--copper-600);
   border-color: var(--copper-600);
-  color: var(--white)af3;
+  color: var(--white);
 }
 
 .site-header .btn-primary:hover {
@@ -1806,7 +1806,7 @@ button:disabled {
 .compare-tab.is-active {
   background: var(--copper-600);
   border-color: var(--copper-600);
-  color: var(--white)af3;
+  color: var(--white);
 }
 
 .comparison-section .sample-badge {
@@ -2093,7 +2093,7 @@ button:disabled {
 .comparison-section .btn-primary {
   background: var(--copper-600);
   border-color: var(--copper-600);
-  color: var(--white)af3;
+  color: var(--white);
 }
 
 .comparison-section .btn-primary:hover {

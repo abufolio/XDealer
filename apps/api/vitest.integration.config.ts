@@ -10,6 +10,8 @@ export default defineConfig({
       'src/auth/otp.pg.test.ts',
       'src/dealer-offers/dealer-offers.pg.test.ts',
       'src/companies/companies.pg.test.ts',
+      'src/store-search/store-search.pg.test.ts',
+      'src/contact-events/contact-events.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,

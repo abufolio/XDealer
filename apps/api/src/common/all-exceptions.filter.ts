@@ -25,6 +25,7 @@ import {
 } from './api-error.js';
 import type { ApiErrorDetail } from './api-error.js';
 import { PassthroughHttpException } from './passthrough.exception.js';
+import { RateLimitedException } from './rate-limit.exception.js';
 import {
   getRequestId,
   getRequestLatencyMs,
@@ -166,6 +167,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.#logger.error('Request failed', fields, toError(exception));
     } else {
       this.#logger.warn('Request rejected', fields);
+    }
+
+    if (exception instanceof RateLimitedException) {
+      const target = response as { setHeader?: (name: string, value: string) => unknown };
+      if (typeof target.setHeader === 'function') {
+        target.setHeader('Retry-After', String(exception.retryAfterSeconds));
+      }
     }
 
     this.#adapter.reply(response, envelope, status);

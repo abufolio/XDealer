@@ -1,4 +1,4 @@
-import type { Locale } from '../features/landing/types';
+import type { Locale } from '../lib/locale/types';
 import { ru } from './ru';
 import { type Dictionary, uz } from './uz-Latn';
 

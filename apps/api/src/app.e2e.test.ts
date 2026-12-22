@@ -37,6 +37,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
 import { configureApplication } from './app.factory.js';
+import { RateLimitedException } from './common/rate-limit.exception.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import { loadConfig, validateConfig } from './config/env.js';
 import { createAppLogger } from './logging/logger.js';
@@ -106,7 +107,7 @@ class ProbeController {
 
   @Get('rate-limited')
   rateLimited(): never {
-    throw new HttpException('Too many requests.', 429);
+    throw new RateLimitedException(7);
   }
 
   @Get('dependency-unavailable')
@@ -475,6 +476,7 @@ describe('error contract: 403, 429 and 503', () => {
       'timestamp',
     ]);
     expect(body.error['code']).toBe('RATE_LIMITED');
+    expect(response.headers.get('retry-after')).toBe('7');
     expect(typeof body.error['message']).toBe('string');
     expect(body.error['requestId']).toBe(response.headers.get('x-request-id'));
     expect(typeof body.error['timestamp']).toBe('string');

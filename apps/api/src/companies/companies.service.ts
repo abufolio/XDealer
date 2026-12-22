@@ -98,6 +98,7 @@ export class CompaniesService {
             tx,
             company.id,
             userId,
+            company.type,
           );
         }
         return company;

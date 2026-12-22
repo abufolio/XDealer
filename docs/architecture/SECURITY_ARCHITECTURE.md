@@ -198,9 +198,14 @@ another solution are evaluated then, with evidence. No counter store is selected
 
 Exact CIDR, Docker network address and hop count are not set yet. They are found from the real topology, not chosen here.
 
-**Implementation status (2026-12-13).** No limiter exists: no edge rule and no application guard. The `429` envelope
-and the `RATE_LIMITED` code exist, but `Retry-After` is not sent yet. Window and algorithm (fixed, sliding or token
-bucket), IPv6 prefix, HMAC rotation, alert channel and the Telegram webhook limit policy remain open.
+**Implementation status (contact initiation only).** `POST /companies/:companyId/offers/:offerId/contact`
+enforces 30 requests per rolling 60 seconds per authenticated user in process memory (single instance; state resets on
+restart). It sends `Retry-After` in seconds on `429`. It does not read client IP or `X-Forwarded-For`, and blanket
+`trust proxy = true` remains forbidden. Application per-IP enforcement for contact initiation is blocked by unresolved
+ODR-R06 (trusted proxy CIDR, hop count and real chain not verified). General per-IP protection belongs to the Nginx
+edge (ODR-R05); no Nginx rule for contact initiation is configured or verified, and the same limit is not applied
+twice. Other limits remain unimplemented. Distributed limiting (ODR-R02), IPv6 prefix, HMAC rotation, alert channel
+and Telegram webhook policy remain open.
 
 ## 9. Audit logging
 

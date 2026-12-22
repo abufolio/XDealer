@@ -1,4 +1,4 @@
-export type Locale = 'uz' | 'ru';
+export type { Locale } from '../../lib/locale/types';
 
 export interface LocalizedText {
   uz: string;

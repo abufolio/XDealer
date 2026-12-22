@@ -100,14 +100,15 @@ Unit rule: comparison happens within one product and uses the base-unit normaliz
 
 ```mermaid
 flowchart LR
-    U["Store user presses Call/Telegram"] --> A["POST /contact-events"]
-    A --> V{"Auth? guest hash"}
-    V --> DB["contact_events<br/>user/store, dealer, offer, product, channel, timestamp"]
-    A --> N["Analytics counters (async)"]
-    N --> K["Dealer dashboard/statistics"]
+    U["Store user presses Call/Telegram"] --> A["POST /companies/:companyId/offers/:offerId/contact"]
+    A --> V{"Active store member + contact:create"}
+    V --> C["Transaction: lock and revalidate store, offer eligibility, channel"]
+    C --> DB["contact_events<br/>store user, store company, offer, channel, occurred_at"]
+    C --> R["Selected phone/Telegram destination after commit"]
 ```
 
-The platform records the press; it does not confirm a real sale.
+The platform records the press; it does not confirm a real sale. Dealer-side contact reads and analytics are not
+implemented.
 
 ## 6. Price update and freshness
 

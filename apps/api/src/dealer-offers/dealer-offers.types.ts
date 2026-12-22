@@ -1,6 +1,11 @@
 import type { Company, DealerOffer, Product } from '../generated/prisma/client.js';
+import {
+  freshnessFor,
+  isExpiredInTashkent,
+  type OfferFreshness,
+} from '../common/pricing/normalized-price.js';
 
-export type OfferFreshness = 'fresh' | 'update_recommended' | 'stale' | 'excluded';
+export type { OfferFreshness };
 
 export interface OfferView {
   readonly id: string;
@@ -48,14 +53,34 @@ export function toIsoDateTime(value: Date): string {
   return value.toISOString();
 }
 
+export interface PublicEligibilityDealer {
+  readonly id?: string;
+  readonly companyId?: string | null;
+}
+
 export function isOfferPubliclyEligible(
-  offer: DealerOffer,
-  product: Product,
-  company: Company,
-  storeRegionId: string | null,
+  offer: DealerOffer | null | undefined,
+  product: Product | null | undefined,
+  company: Company | null | undefined,
+  storeRegionId: string | null | undefined,
   now: Date,
-  dealer?: { readonly id: string } | null,
+  dealer?: PublicEligibilityDealer | null,
 ): boolean {
+  if (offer === null || offer === undefined) {
+    return false;
+  }
+  if (product === null || product === undefined) {
+    return false;
+  }
+  if (company === null || company === undefined) {
+    return false;
+  }
+  if (typeof storeRegionId !== 'string' || storeRegionId.length === 0) {
+    return false;
+  }
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
+    return false;
+  }
   if (offer.status !== 'active') {
     return false;
   }
@@ -65,28 +90,43 @@ export function isOfferPubliclyEligible(
   if (company.type !== 'dealer') {
     return false;
   }
+
   const dealerProfile =
-    dealer === undefined ? (company as { dealer?: { id: string } | null }).dealer : dealer;
+    dealer === undefined
+      ? (company as { dealer?: PublicEligibilityDealer | null }).dealer
+      : dealer;
   if (dealerProfile === null || dealerProfile === undefined) {
     return false;
   }
+  if (typeof company.id !== 'string' || dealerProfile.companyId !== company.id) {
+    return false;
+  }
+
   if (company.status !== 'verified' || company.deletedAt !== null) {
+    return false;
+  }
+  if (typeof company.regionId !== 'string' || company.regionId.length === 0) {
     return false;
   }
   if (company.regionId !== storeRegionId) {
     return false;
   }
-  if (offer.priceValidUntil !== null) {
-    const today = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Tashkent',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(now);
-    if (today > offer.priceValidUntil.toISOString().slice(0, 10)) {
-      return false;
-    }
+
+  if (
+    offer.priceValidUntil !== null &&
+    (!(offer.priceValidUntil instanceof Date) ||
+      !Number.isFinite(offer.priceValidUntil.getTime()))
+  ) {
+    return false;
   }
-  const days = Math.max(0, Math.floor((now.getTime() - offer.lastConfirmedAt.getTime()) / 86_400_000));
-  return days < 15;
+  if (
+    !(offer.lastConfirmedAt instanceof Date) ||
+    !Number.isFinite(offer.lastConfirmedAt.getTime())
+  ) {
+    return false;
+  }
+  if (isExpiredInTashkent(offer.priceValidUntil, now)) {
+    return false;
+  }
+  return freshnessFor(offer.lastConfirmedAt, now) !== 'excluded';
 }

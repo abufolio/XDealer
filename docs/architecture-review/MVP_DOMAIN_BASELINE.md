@@ -144,8 +144,8 @@ Routes:
 - `PATCH /companies/:companyId/offers/:offerId`
 - `POST /companies/:companyId/offers/:offerId/archive`
 - `POST /companies/:companyId/offers/:offerId/confirm`
-- `POST /companies/:companyId/contact-events`
-- `GET /companies/:companyId/contact-events`
+- `POST /companies/:companyId/offers/:offerId/contact`
+- `GET /companies/:companyId/contact-events` (not implemented; planned dealer-side read)
 
 Permissions:
 - `offer:create`, `offer:read`, `offer:update`, `offer:archive` (offer management)
@@ -184,23 +184,27 @@ Company-wide offer eligibility:
 - Dealer company `regionId` equals authenticated store company's `regionId`.
 - Out-of-stock offers remain eligible and visible with a label.
 
-Contact flow (`POST /companies/:companyId/contact-events`):
-1. Resolve store company from route and active membership.
-2. Load offer and its dealer company.
-3. Validate offer eligibility for store company's region.
-4. Load existing dealer contact fields.
-5. Verify requested channel has a corresponding contact detail.
-6. Record contact intent.
-7. Return safe phone or Telegram contact destination.
+Contact flow (`POST /companies/:companyId/offers/:offerId/contact`):
+1. Resolve store company from the route `companyId` and active membership.
+2. Revalidate the store company, active membership, and non-null region in the transaction.
+3. Lock and load the offer, product, dealer company, and dealer profile.
+4. Validate public offer eligibility for the store company's region.
+5. Verify the requested channel has a valid dealer contact destination.
+6. Insert the `ContactEvent`.
+7. Commit and return only the selected destination with the event id, offer id, channel, and timestamp.
 
 Request:
 ```
-{ "offerId": "uuid", "channel": "phone" }
+{ "channel": "phone" }
 ```
 
-Do not record a contact event when the chosen channel is unavailable. Contact does not mean a sale.
+Do not record a contact event when the chosen channel is unavailable. Contact does not mean a sale. The endpoint
+requires company-scoped `contact:create` and returns `403` for a missing/inactive membership or wrong company type,
+`404` for a missing or ineligible offer, `422` for a null store region or unavailable channel, and `429` with
+`Retry-After` when the per-user limit is exceeded.
 
-Dealer-side read (`GET /companies/:companyId/contact-events`) restricted to owning dealer company; use route `companyId` as authorization scope and query filter.
+Dealer-side read (`GET /companies/:companyId/contact-events`) is not implemented; it is planned for the owning dealer
+company with route `companyId` as the authorization scope and query filter.
 
 ## 8. Freshness, expiration and confirmation
 

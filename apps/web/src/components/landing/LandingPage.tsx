@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DEMO_PRODUCTS } from '../../features/landing/data';
-import type { CategoryId, Locale } from '../../features/landing/types';
-import { getDictionary } from '../../messages';
+import type { CategoryId } from '../../features/landing/types';
+import { useLocale } from '../../providers/LocaleProvider';
 import { BenefitsSection } from './BenefitsSection';
 import { CategoriesSection } from './CategoriesSection';
 import { LandingContext, type LandingContextValue } from './context';
@@ -18,12 +18,7 @@ import { PopularProductsSection } from './PopularProductsSection';
 import { PriceComparisonSection } from './PriceComparisonSection';
 import { PromotionsSection } from './PromotionsSection';
 
-const LOCALE_STORAGE_KEY = 'xdealer.landing.locale';
 const DEFAULT_COMPARE_PRODUCT_ID = 'coca-cola-15';
-
-function isLocale(value: string | null): value is Locale {
-  return value === 'uz' || value === 'ru';
-}
 
 function prefersReducedMotion(): boolean {
   return (
@@ -34,28 +29,11 @@ function prefersReducedMotion(): boolean {
 }
 
 export default function LandingPage() {
-  const [locale, setLocaleState] = useState<Locale>('uz');
+  const { locale, dict, setLocale } = useLocale();
   const [compareProductId, setCompareProductId] = useState(DEFAULT_COMPARE_PRODUCT_ID);
   const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
-
-  const dict = getDictionary(locale);
-
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (isLocale(stored)) {
-        setLocaleState(stored);
-      }
-    } catch {
-      // Storage can be unavailable in private mode; the default locale still works.
-    }
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.lang = locale === 'uz' ? 'uz-Latn' : 'ru';
-  }, [locale]);
 
   useEffect(() => {
     return () => {
@@ -63,15 +41,6 @@ export default function LandingPage() {
         window.clearTimeout(toastTimer.current);
       }
     };
-  }, []);
-
-  const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
-    try {
-      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage write failures.
-    }
   }, []);
 
   const notify = useCallback((message: string) => {

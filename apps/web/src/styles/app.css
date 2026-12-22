@@ -1,0 +1,562 @@
+/* Application shell for authentication, company selection, and workspaces.
+   Uses the existing Modern Trade Ledger tokens and primitives. */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--paper);
+}
+
+.app-container {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 4vw, 32px);
+}
+
+.app-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-light);
+}
+
+.app-header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  min-height: 64px;
+  padding-block: 10px;
+}
+
+.app-header .logo-link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.app-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-main {
+  flex: 1;
+  padding-block: clamp(24px, 5vw, 48px);
+}
+
+.app-narrow {
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+.app-card {
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--copper-500);
+  border-radius: var(--radius-sm);
+  background: var(--paper-light);
+  box-shadow: 6px 6px 0 rgb(var(--rgb-petrol-800) / 0.08);
+}
+
+.app-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.app-description {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.app-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.app-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.app-hint {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--muted-deep);
+}
+
+.otp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.otp-inputs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.otp-digit {
+  padding-inline: 4px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.company-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.company-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper-light);
+}
+
+.company-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.company-card-title {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.company-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.company-card-actions {
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.company-meta {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.workspace-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workspace-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.workspace-facts {
+  display: grid;
+  grid-template-columns: minmax(120px, 170px) 1fr;
+  gap: 8px 16px;
+  margin: 20px 0;
+  padding-block: 14px;
+  border-block: 1px solid var(--line);
+}
+
+.workspace-facts dt {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.workspace-facts dd {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* ---- Store search and offer comparison --------------------------------- */
+
+.search-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 18px;
+}
+
+.search-page-head .app-title {
+  overflow-wrap: anywhere;
+}
+
+.search-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.search-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.search-form-grid .search-field-wide {
+  grid-column: span 2;
+}
+
+.search-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.search-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.search-sort {
+  min-width: 220px;
+}
+
+.offers-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.search-results-section {
+  margin-top: 18px;
+}
+
+.product-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.product-results > li {
+  display: flex;
+  min-width: 0;
+}
+
+.product-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-top: 3px solid var(--petrol-700);
+  border-radius: var(--radius-sm);
+  background: var(--paper-light);
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.product-card:hover {
+  border-color: var(--petrol-700);
+  box-shadow: 4px 4px 0 rgb(var(--rgb-petrol-800) / 0.1);
+}
+
+.product-card:focus-visible {
+  outline: 3px solid var(--petrol-600);
+  outline-offset: 2px;
+}
+
+.product-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.product-card-title {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.product-card-subtitle {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.product-meta-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.product-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.product-price,
+.offer-price-value {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.product-price {
+  font-size: 15px;
+}
+
+.comparison-basis {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted-deep);
+}
+
+.search-card-action {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--copper-700);
+}
+
+.offer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.offer-list > li {
+  min-width: 0;
+}
+
+.offer-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--sage-600);
+  border-radius: var(--radius-sm);
+  background: var(--paper-light);
+}
+
+.offer-card.is-out-of-stock {
+  border-left-color: var(--amber-600);
+  background: var(--amber-50);
+}
+
+.offer-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.offer-dealer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.offer-dealer-logo {
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper);
+}
+
+.offer-dealer-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.offer-price-label {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.offer-price-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.offer-price-box {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--paper);
+}
+
+.offer-price-value {
+  margin-top: 4px;
+  font-size: 19px;
+  line-height: 1.3;
+}
+
+.offer-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 10px 16px;
+  margin: 14px 0 0;
+}
+
+.offer-facts dt {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.offer-facts dd {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.offer-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+@media (max-width: 860px) {
+  .search-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .otp-inputs {
+    gap: 6px;
+  }
+
+  .otp-digit {
+    font-size: 18px;
+  }
+
+  .workspace-facts {
+    grid-template-columns: 1fr;
+    gap: 2px 0;
+  }
+
+  .workspace-facts dd {
+    margin-bottom: 10px;
+  }
+
+  .search-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .search-form-grid .search-field-wide {
+    grid-column: auto;
+  }
+
+  .search-form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .product-results {
+    grid-template-columns: 1fr;
+  }
+
+  .offer-price-value {
+    font-size: 17px;
+  }
+
+  .search-sort {
+    min-width: 0;
+    width: 100%;
+  }
+}

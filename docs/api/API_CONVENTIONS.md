@@ -162,8 +162,17 @@ Still unresolved — not approved values:
 - Telegram webhook limit policy and extra global limits.
 - Exact trusted proxy CIDR and hop count.
 
-Implementation status: no limiter, guard or edge rule exists yet, so no limit is enforced. The `429` response does not
-carry `Retry-After` yet and CORS does not expose it.
+Implementation status (contact initiation only):
+
+- `POST /companies/:companyId/offers/:offerId/contact` enforces 30 requests per rolling 60 seconds per authenticated
+  user. The limiter is in process memory, is single-instance, and resets on process restart. The `429` response sends
+  `Retry-After` in seconds and CORS exposes it.
+- Client IP is not used for contact initiation. Per-IP application enforcement is blocked by unresolved trusted-proxy
+  readiness (ODR-R06); no trusted CIDR or hop count is configured. The limiter never reads `X-Forwarded-For`, and
+  blanket `trust proxy = true` remains forbidden.
+- General per-IP protection belongs to the Nginx edge (ODR-R05). No Nginx rule for contact initiation is configured or
+  verified, and the same limit is not applied independently at both layers.
+- Other operation limits remain unimplemented, and distributed limiting is not implemented (ODR-R02).
 
 ## 10. Caching headers
 

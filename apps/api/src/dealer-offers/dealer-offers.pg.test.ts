@@ -8,6 +8,12 @@ import { vi } from 'vitest';
 
 import { DealerOffersService } from './dealer-offers.service.js';
 import { DealerOffersRepository } from './dealer-offers.repository.js';
+import { AdminMembershipGrantCleanup } from '../admin/admin.membership-grant-cleanup.js';
+import { AdminRepository } from '../admin/admin.repository.js';
+import { CompaniesRepository } from '../companies/companies.repository.js';
+import { CompaniesService } from '../companies/companies.service.js';
+import { CompanyMembersRepository } from '../company-members/company-members.repository.js';
+import { CompanyMembersService } from '../company-members/company-members.service.js';
 import {
   CompanyStatus,
   CompanyType,
@@ -464,6 +470,125 @@ describe('dealer offers PostgreSQL integration', () => {
     releaseGate();
     await expect(mutationPromise).rejects.toBeTruthy();
     repository.lockCompany = originalLockCompany;
+  });
+
+  it('mutation obtains locks first and revocation waits until the mutation commits', async () => {
+    const created = await service.createOffer(COMPANY_ID, USER_ID, {
+      productId: PRODUCT_ID,
+      price: '10.00',
+      sellingUnit: SellingUnit.piece,
+      minOrderQty: 1,
+      availabilityStatus: AvailabilityStatus.in_stock,
+    } as any);
+
+    const companyMembersRepository = new CompanyMembersRepository(prisma as never);
+    const companiesService = new CompaniesService(new CompaniesRepository(prisma as never) as never);
+    const cleanup = new AdminMembershipGrantCleanup(
+      new AdminRepository(prisma as never),
+      audit as never,
+    );
+    const membersService = new CompanyMembersService(
+      companyMembersRepository as never,
+      companiesService as never,
+      cleanup as never,
+      { authorize: async () => ({ allowed: true }) } as never,
+    );
+
+    await prisma.companyMember.create({
+      data: {
+        id: '88888888-8888-4888-8888-888888888888',
+        companyId: COMPANY_ID,
+        userId: OTHER_USER_ID,
+        roleId: ROLE_ID,
+        status: MemberStatus.active,
+      },
+    });
+
+    const originalFindOfferById = repository.findOfferById.bind(repository);
+    let mutationLockedResolve!: () => void;
+    const mutationLocked = new Promise<void>((resolve) => {
+      mutationLockedResolve = resolve;
+    });
+    let releaseMutation!: () => void;
+    const mutationGate = new Promise<void>((resolve) => {
+      releaseMutation = resolve;
+    });
+    let mutationSettled = false;
+
+    repository.findOfferById = async (id, tx) => {
+      const offer = await originalFindOfferById(id, tx);
+      mutationLockedResolve();
+      await mutationGate;
+      return offer;
+    };
+
+    try {
+      const mutationPromise = service
+        .updateOffer(COMPANY_ID, created.data.id, OTHER_USER_ID, { price: '11.00' } as any)
+        .finally(() => {
+          mutationSettled = true;
+        });
+
+      await mutationLocked;
+
+      const revocationPromise = membersService.revokeMembership(
+        COMPANY_ID,
+        OTHER_USER_ID,
+        USER_ID,
+      );
+
+      let revocationSettled = false;
+      void revocationPromise.then(
+        () => {
+          revocationSettled = true;
+        },
+        () => {
+          revocationSettled = true;
+        },
+      );
+
+      // Condition barrier: wait until PostgreSQL reports the revocation UPDATE
+      // blocked on a row lock. No fixed sleep is used.
+      const deadline = Date.now() + 10_000;
+      let blocked = false;
+      while (Date.now() < deadline) {
+        const rows = await prisma.$queryRaw<{ count: number }[]>`
+          SELECT COUNT(*)::int AS "count"
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query ILIKE '%UPDATE%company_members%'
+        `;
+        if ((rows[0]?.count ?? 0) > 0) {
+          blocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      expect(mutationSettled).toBe(false);
+      expect(revocationSettled).toBe(false);
+
+      releaseMutation();
+
+      const updated = await mutationPromise;
+      expect(updated.data.price).toBe('11');
+      const revoked = await revocationPromise;
+      expect(revoked.status).toBe(MemberStatus.removed);
+
+      const offerRow = await prisma.dealerOffer.findUnique({
+        where: { id: created.data.id },
+      });
+      expect(offerRow?.price.toString()).toBe('11');
+      expect(offerRow?.status).toBe(OfferStatus.active);
+      const memberRow = await prisma.companyMember.findFirst({
+        where: { companyId: COMPANY_ID, userId: OTHER_USER_ID },
+      });
+      expect(memberRow?.status).toBe(MemberStatus.removed);
+    } finally {
+      releaseMutation();
+      repository.findOfferById = originalFindOfferById;
+    }
   });
 
   it('handles mass and count normalization', async () => {

@@ -13,16 +13,16 @@ import type { UpdateOfferDto } from './dto/update-offer.dto.js';
 import type { ListOffersQueryDto } from './dto/list-offers-query.dto.js';
 import type {
   OfferDetailEnvelope,
-  OfferFreshness,
   OfferListEnvelope,
   OfferView,
 } from './dealer-offers.types.js';
 import { toIsoDate, toIsoDateTime } from './dealer-offers.types.js';
+import {
+  calculateNormalizedPrice,
+  freshnessFor,
+} from '../common/pricing/normalized-price.js';
 
 const MAX_OFFER_PRICE = new Prisma.Decimal('999999999999.99');
-const FRESH_DAYS = 3;
-const UPDATE_RECOMMENDED_DAYS = 7;
-const STALE_DAYS = 14;
 
 function mapPersistenceError(error: unknown): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
@@ -111,58 +111,6 @@ function parseMinOrderQty(value: number): number {
   return value;
 }
 
-function freshness(lastConfirmedAt: Date, now: Date): OfferFreshness {
-  const days = Math.max(0, Math.floor((now.getTime() - lastConfirmedAt.getTime()) / 86_400_000));
-  if (days <= FRESH_DAYS) {
-    return 'fresh';
-  }
-  if (days <= UPDATE_RECOMMENDED_DAYS) {
-    return 'update_recommended';
-  }
-  if (days <= STALE_DAYS) {
-    return 'stale';
-  }
-  return 'excluded';
-}
-
-function isExpired(priceValidUntil: Date | null, now: Date): boolean {
-  if (priceValidUntil === null) {
-    return false;
-  }
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Tashkent',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  return today > priceValidUntil.toISOString().slice(0, 10);
-}
-
-function calculateNormalizedPrice(
-  price: Prisma.Decimal,
-  product: Product,
-  sellingUnit: string,
-  packQuantity: number | null,
-): { value: string; basis: string } {
-  const baseQuantity = new Prisma.Decimal(product.baseQuantity.toString());
-  const multiplier =
-    sellingUnit === 'box' ? new Prisma.Decimal(packQuantity ?? 1) : new Prisma.Decimal(1);
-  const totalContent = baseQuantity.mul(multiplier);
-
-  let comparisonQuantity = totalContent;
-  let basis = 'per_piece';
-  if (product.dimension === 'mass') {
-    comparisonQuantity = totalContent.div(1000);
-    basis = 'per_kg';
-  } else if (product.dimension === 'volume') {
-    comparisonQuantity = totalContent.div(1000);
-    basis = 'per_liter';
-  }
-
-  const normalized = price.div(comparisonQuantity).toDecimalPlaces(6, Prisma.Decimal.ROUND_HALF_UP);
-  return { value: normalized.toFixed(6), basis };
-}
-
 @Injectable()
 export class DealerOffersService {
   constructor(
@@ -212,7 +160,7 @@ export class DealerOffersService {
   private toView(offer: DealerOffer, product: Product): OfferView {
     const normalized = calculateNormalizedPrice(
       new Prisma.Decimal(offer.price.toString()),
-      product,
+      { dimension: String(product.dimension), baseQuantity: product.baseQuantity },
       String(offer.sellingUnit),
       offer.packQuantity,
     );
@@ -233,7 +181,7 @@ export class DealerOffersService {
       priceValidUntil: toIsoDate(offer.priceValidUntil),
       lastConfirmedAt: toIsoDateTime(offer.lastConfirmedAt),
       status: String(offer.status),
-      freshness: freshness(offer.lastConfirmedAt, this.now()),
+      freshness: freshnessFor(offer.lastConfirmedAt, this.now()),
       normalizedPrice: normalized.value,
       normalizedPriceBasis: normalized.basis,
       createdAt: toIsoDateTime(offer.createdAt),

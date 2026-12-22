@@ -88,9 +88,49 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
     expect(memberCount).toBe(0);
   });
 
-  it('does not create duplicate owner membership on repeated provisioning', async () => {
+  it('uses the documented store role for a store company owner', async () => {
+    await prisma.role.create({
+      data: { id: ROLE_ID, code: 'store', name: 'Store', scope: RoleScope.company },
+    });
+    const company = await companiesService.createCompany(USER_ID, {
+      type: CompanyType.store,
+      name: 'Store Co',
+    } as any);
+    const members = await prisma.companyMember.findMany({ where: { companyId: company.id } });
+    expect(members).toHaveLength(1);
+    expect(members[0]!.status).toBe(MemberStatus.active);
+    const role = await prisma.role.findUnique({ where: { id: members[0]!.roleId } });
+    expect(role?.code).toBe('store');
+  });
+
+  it('fails closed when only the dealer_owner role exists for a store company', async () => {
     await prisma.role.create({
       data: { id: ROLE_ID, code: 'dealer_owner', name: 'Dealer Owner', scope: RoleScope.company },
+    });
+    await expect(
+      companiesService.createCompany(USER_ID, {
+        type: CompanyType.store,
+        name: 'Store Co',
+      } as any),
+    ).rejects.toBeTruthy();
+    expect(await prisma.company.count()).toBe(0);
+    expect(await prisma.companyMember.count()).toBe(0);
+  });
+
+  it('fails closed for distributor companies with no documented owner role', async () => {
+    await expect(
+      companiesService.createCompany(USER_ID, {
+        type: CompanyType.distributor,
+        name: 'Distributor Co',
+      } as any),
+    ).rejects.toBeTruthy();
+    expect(await prisma.company.count()).toBe(0);
+    expect(await prisma.companyMember.count()).toBe(0);
+  });
+
+  it('does not create duplicate owner membership on repeated provisioning', async () => {
+    await prisma.role.create({
+      data: { id: ROLE_ID, code: 'store', name: 'Store', scope: RoleScope.company },
     });
     const company = await companiesService.createCompany(USER_ID, {
       type: CompanyType.store,
@@ -102,7 +142,12 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
       { revokeCompanyScopedGrants: vi.fn() } as never,
     );
     await prisma.$transaction(async (tx) => {
-      await provisioner.provisionOwnerMembership(tx as never, company.id, USER_ID);
+      await provisioner.provisionOwnerMembership(
+        tx as never,
+        company.id,
+        USER_ID,
+        CompanyType.store,
+      );
     });
     const count = await prisma.companyMember.count({ where: { companyId: company.id, userId: USER_ID } });
     expect(count).toBe(1);

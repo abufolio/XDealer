@@ -18,7 +18,7 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 | Telegram | `/telegram` | Public/internal | [AUTH_ENDPOINTS](AUTH_ENDPOINTS.md) |
 | Geography | `/regions`, `/districts` | Public | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
 | Favorites | `/favorites` | Store | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
-| Contacts | `/contact-events` | Store/guest | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
+| Contacts | `/companies/:companyId/offers/:offerId/contact` | Authenticated store (`contact:create`) | [PRODUCT_ENDPOINTS](PRODUCT_ENDPOINTS.md) |
 | Promotions | `/promotions`, `/dealer/promotions` | Public read / dealer write | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
 | Subscriptions | `/plans`, `/subscriptions` | Public read / dealer | [DEALER_ENDPOINTS](DEALER_ENDPOINTS.md) |
 | Complaints | `/complaints` | Store/dealer | [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md) |
@@ -41,7 +41,12 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 | GET | `/promotions` | Active promotions |
 | GET | `/regions` | Regions |
 | GET | `/districts?regionId=` | Districts |
-| POST | `/contact-events` | Record contact press |
+
+### 2.1 Authenticated store endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/companies/:companyId/offers/:offerId/contact` | Record contact intent for an eligible offer; requires active store membership and `contact:create` |
 
 ## 3. Dealer cabinet endpoints
 

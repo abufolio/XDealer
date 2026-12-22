@@ -158,18 +158,35 @@ Proposed and this is not an implemented/runtime-verified behavior.
 
 ## 8. Contact events
 
-### `POST /companies/:companyId/contact-events`
-- Auth: authenticated store user with active store membership.
+### `POST /companies/:companyId/offers/:offerId/contact`
+- Auth: authenticated user with an active `CompanyMember` in the route store company and company-scoped `contact:create` permission.
+- Route context: `companyId` and `offerId` must be UUIDs. The store company must have `type = store`, must not be deleted, and must have a non-null `regionId`.
 - Request:
 ```json
 {
-  "offerId": "uuid",
   "channel": "phone"
 }
 ```
-- Response 201: `{ "data": { "id": "uuid", "recorded": true, "destination": "..." } }`.
-- Rules: offer eligibility validated for store company region; channel must have a contact detail; no sale confirmation; rate-limited.
-- Errors: `VALIDATION_FAILED`, `RESOURCE_NOT_FOUND`, `RATE_LIMITED`.
+- Channels: `phone` and `telegram`. Unknown body fields are rejected.
+- Response 201:
+```json
+{
+  "data": {
+    "id": "uuid",
+    "offerId": "uuid",
+    "channel": "phone",
+    "destination": "+998901112233",
+    "occurredAt": "2026-12-21T10:00:00.000Z"
+  }
+}
+```
+- Rules:
+  - Offer eligibility is validated in the transaction with the store company's persisted region: active offer and product, verified non-deleted dealer in the same region with a dealer profile, not expired on the current Asia/Tashkent day, and freshness under 15 days. Out-of-stock offers remain eligible.
+  - The destination comes from `Dealer.phone` or `Dealer.telegramUsername`. Invalid or missing destination returns `422` and creates no `ContactEvent`. No fallback channel is used.
+  - `ContactEvent` stores only `store_user_id`, `store_company_id`, `offer_id`, `channel`, and `occurred_at`. It is append-only and stores no raw contact value. The selected destination is returned only after the transaction commits.
+  - Contact does not confirm a sale. ContactEvent retention policy Q-06 remains unresolved; no cleanup job exists.
+- Errors: `VALIDATION_FAILED` (400 body validation), `BAD_REQUEST` (400 malformed route UUID), `AUTH_FORBIDDEN` (403), `RESOURCE_NOT_FOUND` (404), `UNPROCESSABLE_ENTITY` (422), `RATE_LIMITED` (429 with `Retry-After`), `DEPENDENCY_UNAVAILABLE` (503).
+- Rate limit: 30 requests per rolling 60 seconds per authenticated user, enforced in process memory for a single API instance. Client IP is not used. General per-IP protection belongs to the Nginx edge (ODR-R05), but no edge rule for this route is configured or verified, and application per-IP enforcement remains blocked by unresolved trusted-proxy readiness (ODR-R06). Distributed limiting is not implemented (ODR-R02).
 
 ## 9. Permissions summary
 
@@ -182,4 +199,4 @@ Proposed and this is not an implemented/runtime-verified behavior.
 | `/promotions` | public |
 | `/regions`, `/districts` | public |
 | `/companies/:companyId/search` | authenticated store (`search:read`) |
-| `/companies/:companyId/contact-events` | authenticated store (`contact:create`) |
+| `/companies/:companyId/offers/:offerId/contact` | authenticated store (`contact:create`) |

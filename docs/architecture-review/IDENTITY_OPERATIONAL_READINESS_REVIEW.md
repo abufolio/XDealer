@@ -113,7 +113,7 @@ See `docs/backend/IDENTITY_KEY_MANAGEMENT_RUNBOOK.md` for the full procedure. Su
 | `/auth/*` | 5 per minute | phone |
 | `/auth/*` | 20 per minute | IP |
 | `/search` | 60 per minute | IP |
-| `/contact-events` | 30 per minute | IP or user |
+| `POST /companies/:companyId/offers/:offerId/contact` | 30 per minute | Authenticated user (current); anonymous/IP fallback is not applicable because the route requires authentication |
 | `/dealer/import/excel` | 5 per hour | company |
 | `/telegram/session` | 20 per minute | IP |
 | `/admin/*` | 300 per minute | user |
@@ -141,7 +141,7 @@ Note: the 5 per minute per phone limit applies only where a phone number is avai
 - `/auth/*` 20 per minute per IP.
 - `/search` 60 per minute per IP.
 - `/telegram/session` 20 per minute per IP.
-- `/contact-events` falls back to IP when the caller is not authenticated.
+- Contact initiation requires authentication, so it has no active anonymous IP fallback. Per-IP application enforcement would still depend on ODR-R06 and is not implemented.
 - Nginx edge general per-IP limits.
 
 These depend on a trustworthy client IP. Under ODR-R06, trusted-proxy readiness is NO-GO, so IP-based limits cannot be trusted when the API sits behind an unverified proxy.
@@ -149,7 +149,7 @@ These depend on a trustworthy client IP. Under ODR-R06, trusted-proxy readiness 
 ### 5.6 Which application-level limits apply after identity resolution
 
 - `/auth/*` 5 per minute per phone (after phone is known).
-- `/contact-events` 30 per minute per user (after authentication).
+- `POST /companies/:companyId/offers/:offerId/contact` 30 per minute per user (after authentication).
 - `/dealer/import/excel` 5 per hour per company (after company resolution).
 - `/admin/*` 300 per minute per user (after authentication).
 

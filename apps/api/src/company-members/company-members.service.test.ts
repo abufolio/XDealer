@@ -23,6 +23,7 @@ type MockRepository = {
   findMembership: ReturnType<typeof vi.fn>;
   findPageForCompany: ReturnType<typeof vi.fn>;
   findRoleById: ReturnType<typeof vi.fn>;
+  findRoleByCode: ReturnType<typeof vi.fn>;
   transaction: ReturnType<typeof vi.fn>;
   markMembershipRemoved: ReturnType<typeof vi.fn>;
 };
@@ -33,6 +34,7 @@ function makeRepository(): MockRepository {
     findMembership: vi.fn(),
     findPageForCompany: vi.fn(),
     findRoleById: vi.fn(),
+    findRoleByCode: vi.fn(),
     transaction: vi.fn(),
     markMembershipRemoved: vi.fn(),
   };
@@ -297,6 +299,59 @@ describe('CompanyMembersService', () => {
     await expect(
       service.revokeMembership('33333333-3333-4333-8333-333333333333', '22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('owner membership role selection', () => {
+    it.each([
+      ['dealer', 'dealer_owner'],
+      ['store', 'store'],
+    ] as const)('uses the documented role for %s companies', async (companyType, roleCode) => {
+      repository.findRoleByCode.mockResolvedValue({
+        id: '66666666-6666-4666-8666-666666666666',
+        scope: 'company',
+      });
+      repository.findMembership.mockResolvedValue(null);
+      repository.create.mockResolvedValue({ id: 'member-1' });
+
+      await service.provisionOwnerMembership(
+        tx as never,
+        '33333333-3333-4333-8333-333333333333',
+        '22222222-2222-4222-8222-222222222222',
+        companyType,
+      );
+
+      expect(repository.findRoleByCode).toHaveBeenCalledWith(roleCode, tx);
+      expect(repository.create).toHaveBeenCalledOnce();
+    });
+
+    it('fails closed for distributor companies with no documented owner role', async () => {
+      await expect(
+        service.provisionOwnerMembership(
+          tx as never,
+          '33333333-3333-4333-8333-333333333333',
+          '22222222-2222-4222-8222-222222222222',
+          'distributor' as never,
+        ),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(repository.findRoleByCode).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing or non-company role and does not create membership', async () => {
+      repository.findRoleByCode.mockResolvedValue({
+        id: '66666666-6666-4666-8666-666666666666',
+        scope: 'platform',
+      });
+      await expect(
+        service.provisionOwnerMembership(
+          tx as never,
+          '33333333-3333-4333-8333-333333333333',
+          '22222222-2222-4222-8222-222222222222',
+          'store' as never,
+        ),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('fail-closed membership mutation authorization (H-1)', () => {
