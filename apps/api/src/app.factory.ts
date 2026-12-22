@@ -124,8 +124,12 @@ export function configureApplication(
 export async function createApplication(
   config: AppConfig,
   logger: AppLogger,
+  options: { testMode?: boolean } = {},
 ): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule, { logger, bufferLogs: true });
+  const app = await NestFactory.create(AppModule.register({ testMode: options.testMode === true }), {
+    logger,
+    bufferLogs: true,
+  });
   app.useLogger(logger);
   configureApplication(app, config, logger);
   return app;

@@ -13,20 +13,31 @@ import { ProductsModule } from './products/products.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { StoreSearchModule } from './store-search/store-search.module.js';
 
-@Module({
-  imports: [
-    AppConfigModule,
-    PrismaModule,
-    AuthModule.register(),
-    HealthModule,
-    AuditModule,
-    AdminModule,
-    CompaniesModule,
-    CompanyMembersModule,
-    DealerOffersModule,
-    ProductsModule,
-    StoreSearchModule,
-    ContactEventsModule,
-  ],
-})
-export class AppModule {}
+import type { DynamicModule } from '@nestjs/common';
+
+export interface AppModuleOptions {
+  readonly testMode?: boolean;
+}
+
+@Module({})
+export class AppModule {
+  static register(options: AppModuleOptions = {}): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [
+        AppConfigModule,
+        PrismaModule,
+        AuthModule.register({ testMode: options.testMode === true }),
+        HealthModule,
+        AuditModule,
+        AdminModule,
+        CompaniesModule,
+        CompanyMembersModule,
+        DealerOffersModule,
+        ProductsModule,
+        StoreSearchModule,
+        ContactEventsModule,
+      ],
+    };
+  }
+}

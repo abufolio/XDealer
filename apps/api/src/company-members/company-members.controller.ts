@@ -19,8 +19,8 @@ import {
 import { CompanyMembersService } from './company-members.service.js';
 import type { CompanyMemberEnvelope } from './company-members.types.js';
 import type { CompanyMemberListEnvelope } from './company-members.types.js';
-import type { AddCompanyMemberDto } from './dto/add-company-member.dto.js';
-import type { ListCompanyMembersQueryDto } from './dto/list-company-members-query.dto.js';
+import { AddCompanyMemberDto } from './dto/add-company-member.dto.js';
+import { ListCompanyMembersQueryDto } from './dto/list-company-members-query.dto.js';
 
 @Controller('companies/:companyId/members')
 export class CompanyMembersController {

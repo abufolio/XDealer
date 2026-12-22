@@ -23,7 +23,8 @@ import { AuthGuard } from './auth.guard.js';
 import { AuthRepository } from './auth.repository.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import type { OtpDeliveryProvider } from './otp-delivery.js';
-import { DisabledOtpDeliveryProvider } from './otp-delivery.js';
+import { DisabledOtpDeliveryProvider, FakeOtpDeliveryProvider } from './otp-delivery.js';
+import { TestOtpController } from './test-otp.controller.js';
 import { OtpCleanupService } from './otp-cleanup.service.js';
 import { OtpRepository } from './otp.repository.js';
 import { OtpAuthService } from './otp.service.js';
@@ -44,6 +45,8 @@ export interface AuthModuleOptions {
   /** Optional test override. The default is the production verifier. */
   readonly accessTokenVerifier?: AccessTokenVerifier;
   readonly clock?: Clock;
+  /** Strictly test-only mode. Never enable in production. */
+  readonly testMode?: boolean;
 }
 
 /**
@@ -63,11 +66,14 @@ export interface AuthModuleOptions {
 export class AuthModule {
   static register(options: AuthModuleOptions = {}): DynamicModule {
     const clock = options.clock ?? systemClock;
+    const testMode = options.testMode === true;
+    const fakeOtp = testMode ? new FakeOtpDeliveryProvider() : undefined;
+    const otpProvider = testMode && fakeOtp !== undefined ? fakeOtp : new DisabledOtpDeliveryProvider();
     return {
       global: true,
       module: AuthModule,
       imports: [PrismaModule, CompaniesModule, AuditModule],
-      controllers: [AuthController],
+      controllers: testMode ? [AuthController, TestOtpController] : [AuthController],
       providers: [
         { provide: CLOCK, useValue: clock },
         {
@@ -102,7 +108,10 @@ export class AuthModule {
         OtpRepository,
         OtpAuthService,
         OtpCleanupService,
-        { provide: 'OTP_DELIVERY_PROVIDER', useClass: DisabledOtpDeliveryProvider },
+        { provide: 'OTP_DELIVERY_PROVIDER', useValue: otpProvider },
+        ...(testMode && fakeOtp !== undefined
+          ? [{ provide: FakeOtpDeliveryProvider, useValue: fakeOtp }]
+          : []),
         SessionService,
         AccessTokenSigner,
         CredentialIssuanceService,

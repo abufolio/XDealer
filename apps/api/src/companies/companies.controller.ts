@@ -18,9 +18,9 @@ import type {
   CompanyEnvelope,
   CompanyListEnvelope,
 } from './companies.types.js';
-import type { CreateCompanyDto } from './dto/create-company.dto.js';
-import type { ListCompaniesQueryDto } from './dto/list-companies-query.dto.js';
-import type { UpdateCompanyDto } from './dto/update-company.dto.js';
+import { CreateCompanyDto } from './dto/create-company.dto.js';
+import { ListCompaniesQueryDto } from './dto/list-companies-query.dto.js';
+import { UpdateCompanyDto } from './dto/update-company.dto.js';
 
 // No declarative permission contract exists for company CRUD/read routes yet.
 // They keep the existing authenticated-only + repository ownership checks.

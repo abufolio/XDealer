@@ -253,7 +253,7 @@ beforeAll(async () => {
     '$queryRaw',
   );
   queryRaw.mockRejectedValue(new Error('database unavailable'));
-  real = await startApp((await import('./app.module.js')).AppModule, config);
+  real = await startApp((await import('./app.module.js')).AppModule.register(), config);
   probe = await startApp(ProbeModule, probeConfig);
 });
 

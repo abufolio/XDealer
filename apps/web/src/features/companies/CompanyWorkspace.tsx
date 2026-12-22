@@ -259,6 +259,15 @@ export function CompanyWorkspace({
                       {dict.workspace.openSearch}
                     </Button>
                   )}
+                  {kind === 'dealer' && company.type === 'dealer' && (
+                    <Button
+                      onClick={() =>
+                        router.push(`/dealer/${encodeURIComponent(company.id)}/offers`)
+                      }
+                    >
+                      {dict.dealer.listTitle}
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     onClick={() => router.push('/select-company')}
