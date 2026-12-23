@@ -541,3 +541,90 @@ describe('OTP configuration', () => {
     expect(config.otp.secrets[1]).toBeDefined();
   });
 });
+
+describe('OTP delivery and rate-limit production configuration', () => {
+  function productionEnv(overrides: Record<string, string | undefined> = {}): Record<string, string> {
+    const env: Record<string, string> = {
+      NODE_ENV: 'production',
+      PORT: '4000',
+      API_BASE_URL: 'https://api.xdealer.uz',
+      WEB_BASE_URL: 'https://xdealer.uz',
+      CORS_ORIGINS: 'https://xdealer.uz',
+      DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
+      TRUSTED_PROXY_CIDRS: '10.0.0.2',
+      OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
+      OTP_RATE_LIMIT_HMAC_KEY: 'ychkX817TnZdQPEf1NNZpilvJB8hkYvFGfz9Hi6HksA',
+      OTP_RATE_LIMIT_HMAC_KEY_VERSION: '1',
+      OTP_DELIVERY_PROVIDER: 'devsms',
+      DEVSMS_API_TOKEN: 'test-token',
+      DEVSMS_SERVICE_NAME: 'XDealer',
+    };
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) {
+        delete env[key];
+      } else {
+        env[key] = value;
+      }
+    }
+    return env;
+  }
+
+  it('rejects a fake delivery provider in production', () => {
+    const error = expectIssues(productionEnv({ OTP_DELIVERY_PROVIDER: 'fake' }));
+    expect(issueKeys(error)).toContain('OTP_DELIVERY_PROVIDER');
+  });
+
+  it('rejects a disabled delivery provider in production', () => {
+    const error = expectIssues(productionEnv({ OTP_DELIVERY_PROVIDER: 'disabled' }));
+    expect(issueKeys(error)).toContain('OTP_DELIVERY_PROVIDER');
+  });
+
+  it('rejects a missing DevSMS token in production', () => {
+    const error = expectIssues(productionEnv({ DEVSMS_API_TOKEN: undefined }));
+    expect(issueKeys(error)).toContain('DEVSMS_API_TOKEN');
+  });
+
+  it('rejects a missing DevSMS service name in production', () => {
+    const error = expectIssues(productionEnv({ DEVSMS_SERVICE_NAME: undefined }));
+    expect(issueKeys(error)).toContain('DEVSMS_SERVICE_NAME');
+  });
+
+  it('rejects an invalid delivery provider value', () => {
+    const error = expectIssues(productionEnv({ OTP_DELIVERY_PROVIDER: 'sms' }));
+    expect(issueKeys(error)).toContain('OTP_DELIVERY_PROVIDER');
+  });
+
+  it('accepts a valid DevSMS production configuration', () => {
+    const config = validateConfig(productionEnv());
+    expect(config.isProduction).toBe(true);
+    expect(config.otpDelivery.provider).toBe('devsms');
+    expect(config.otpDelivery.devsms.apiToken).toBe('test-token');
+    expect(config.otpDelivery.devsms.serviceName).toBe('XDealer');
+  });
+
+  it('rejects memory rate limiting in production', () => {
+    const error = expectIssues(productionEnv({ OTP_RATE_LIMIT_BACKEND: 'memory' }));
+    expect(issueKeys(error)).toContain('OTP_RATE_LIMIT_BACKEND');
+  });
+
+  it('accepts auto rate limiting in production', () => {
+    const config = validateConfig(productionEnv({ OTP_RATE_LIMIT_BACKEND: 'auto' }));
+    expect(config.otpRateLimit.backend).toBe('auto');
+  });
+
+  it('accepts postgres rate limiting in production', () => {
+    const config = validateConfig(productionEnv({ OTP_RATE_LIMIT_BACKEND: 'postgres' }));
+    expect(config.otpRateLimit.backend).toBe('postgres');
+  });
+
+  it('rejects an invalid rate-limit backend value', () => {
+    const error = expectIssues(productionEnv({ OTP_RATE_LIMIT_BACKEND: 'redis' }));
+    expect(issueKeys(error)).toContain('OTP_RATE_LIMIT_BACKEND');
+  });
+
+  it('allows development to use memory without DevSMS settings', () => {
+    const config = validateConfig(validEnv());
+    expect(config.otpRateLimit.backend).toBe('auto');
+    expect(config.otpDelivery.provider).toBe('disabled');
+  });
+});

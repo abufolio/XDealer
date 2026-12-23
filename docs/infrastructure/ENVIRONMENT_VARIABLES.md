@@ -132,6 +132,33 @@ auth; it does not bind the current runtime.
 | `COOKIE_DOMAIN` | `.xdealer.uz` | yes |
 | `COOKIE_SECURE` | `true` | yes |
 
+### OTP delivery and rate limiting
+
+Status: **Implemented**. These keys control OTP delivery and the durable OTP rate limiter.
+
+| Key | Example | Required |
+|---|---|---|
+| `OTP_RATE_LIMIT_BACKEND` | `auto` | no; defaults to `auto` |
+| `OTP_RATE_LIMIT_HMAC_KEY` | `__32_byte_base64url__` | yes in production; yes when backend resolves to PostgreSQL |
+| `OTP_RATE_LIMIT_HMAC_KEY_VERSION` | `1` | yes in production; yes when backend resolves to PostgreSQL |
+| `OTP_DELIVERY_PROVIDER` | `devsms` | yes in production |
+| `DEVSMS_API_TOKEN` | `__token__` | yes when `OTP_DELIVERY_PROVIDER=devsms` |
+| `DEVSMS_SERVICE_NAME` | `XDealer` | yes when `OTP_DELIVERY_PROVIDER=devsms` |
+
+`OTP_RATE_LIMIT_BACKEND` accepts `auto`, `memory`, or `postgres`.
+- `auto` uses PostgreSQL in production and in-memory storage otherwise.
+- `memory` is for development and tests only. It is rejected when `NODE_ENV=production`.
+- `postgres` always uses PostgreSQL. It requires `OTP_RATE_LIMIT_HMAC_KEY` and `OTP_RATE_LIMIT_HMAC_KEY_VERSION`.
+- PostgreSQL is never replaced by memory when it is unavailable. Startup fails instead.
+
+`OTP_DELIVERY_PROVIDER` accepts `disabled`, `devsms`, or `fake`.
+- `disabled` is for development only. Production requires `devsms`.
+- `devsms` sends SMS through DevSMS and requires `DEVSMS_API_TOKEN` and `DEVSMS_SERVICE_NAME`.
+- `fake` is test-only. It records OTPs without sending SMS and is rejected in production.
+- Invalid values fail validation before the API starts.
+
+Never put real tokens, OTP secrets, or HMAC keys in documentation or source control.
+
 ### Storage — reserved
 
 Status: **Reserved**. Upload features are not built. No code reads these keys, so a missing storage key cannot

@@ -789,6 +789,12 @@ export function validateConfig(source: EnvSource): AppConfig {
       otpRateLimitBackend = rawOtpRateLimitBackend as OtpRateLimitBackend;
     }
   }
+  if (isProduction && otpRateLimitBackend === 'memory') {
+    add({
+      key: 'OTP_RATE_LIMIT_BACKEND',
+      reason: 'must be auto or postgres in production',
+    });
+  }
 
   let otpRateLimitHmacKey: string | undefined;
   const rawOtpRateLimitHmacKey = readOptional(source, 'OTP_RATE_LIMIT_HMAC_KEY', add);
