@@ -236,7 +236,11 @@ export function OfferComparisonCard({
   const dialogTitle = dict.contact.confirmTitle;
 
   return (
-    <article className={outOfStock ? 'offer-card is-out-of-stock' : 'offer-card'}>
+    <article
+      className={
+        outOfStock ? 'offer-comparison-card is-out-of-stock' : 'offer-comparison-card'
+      }
+    >
       <div className="offer-card-head">
         <div className="offer-dealer">
           {logoUrl !== null && (
@@ -244,7 +248,7 @@ export function OfferComparisonCard({
           )}
           <div>
             <p className="offer-price-label">{dict.storeSearch.dealerLabel}</p>
-            <h3 className="offer-dealer-name">{offer.dealer.name}</h3>
+            <h3 className="offer-comparison-dealer-name">{offer.dealer.name}</h3>
           </div>
         </div>
         <div className="company-badges">

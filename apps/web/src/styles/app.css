@@ -300,7 +300,7 @@
   min-width: 0;
 }
 
-.product-card {
+.search-product-card {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -315,12 +315,12 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.product-card:hover {
+.search-product-card:hover {
   border-color: var(--petrol-700);
   box-shadow: 4px 4px 0 rgb(var(--rgb-petrol-800) / 0.1);
 }
 
-.product-card:focus-visible {
+.search-product-card:focus-visible {
   outline: 3px solid var(--petrol-600);
   outline-offset: 2px;
 }
@@ -404,7 +404,7 @@
   min-width: 0;
 }
 
-.offer-card {
+.offer-comparison-card {
   min-width: 0;
   padding: 18px;
   border: 1px solid var(--line-strong);
@@ -413,7 +413,7 @@
   background: var(--paper-light);
 }
 
-.offer-card.is-out-of-stock {
+.offer-comparison-card.is-out-of-stock {
   border-left-color: var(--amber-600);
   background: var(--amber-50);
 }
@@ -443,7 +443,7 @@
   background: var(--paper);
 }
 
-.offer-dealer-name {
+.offer-comparison-dealer-name {
   font-family: var(--font-display);
   font-size: 20px;
   font-weight: 700;

@@ -12,3 +12,8 @@ apps/api/src/generated/prisma/
 .env
 .env.*
 !.env.example
+
+# E2E generated artifacts (screenshots, traces, reports)
+e2e-artifacts/
+playwright-report/
+test-results/

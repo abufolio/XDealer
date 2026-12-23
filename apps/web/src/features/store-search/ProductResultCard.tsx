@@ -46,7 +46,7 @@ export function ProductResultCard({ product, companyId, onOpen }: ProductResultC
   }
 
   return (
-    <a className="product-card" href={href} onClick={handleClick}>
+    <a className="search-product-card" href={href} onClick={handleClick}>
       <div className="product-card-head">
         <h2 className="product-card-title">{product.name}</h2>
         {product.nameRu !== null && product.nameRu !== product.name && (
