@@ -1,4 +1,15 @@
 export {
+  AUTHORIZATION_CATALOG,
+  AUTHORIZATION_PERMISSIONS,
+  AUTHORIZATION_ROLES,
+} from './contracts/authorization-catalog.js';
+export type {
+  AuthorizationPermissionCode,
+  AuthorizationPermissionDefinition,
+  AuthorizationRoleDefinition,
+  AuthorizationRoleScope,
+} from './contracts/authorization-catalog.js';
+export {
   CORE_DEPENDENCIES,
   OPTIONAL_DEPENDENCIES,
   isCoreDependency,

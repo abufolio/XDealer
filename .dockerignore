@@ -1,0 +1,31 @@
+# Keep secrets and local environment files out of all build contexts.
+.git
+.gitignore
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Key and certificate material must never enter an image layer.
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/secrets
+secrets
+
+# Local dependencies and build output are rebuilt inside Docker.
+node_modules
+**/node_modules
+**/dist
+**/.next
+out
+coverage
+*.tsbuildinfo
+
+# Test and documentation artifacts are not needed in production images.
+e2e-artifacts
+playwright-report
+test-results
+docs
+hisobot.md

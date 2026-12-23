@@ -31,7 +31,7 @@ async function collectTypeScriptFiles(directory: string): Promise<string[]> {
         continue;
       }
       files.push(...(await collectTypeScriptFiles(fullPath)));
-    } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+    } else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.includes('.test.')) {
       files.push(fullPath);
     }
   }

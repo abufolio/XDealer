@@ -189,7 +189,7 @@ export class OtpRepository {
     tx: Prisma.TransactionClient,
     cutoff: Date,
     batchSize: number,
-  ): Promise<{ otpCodes: number; verificationGrants: number }> {
+  ): Promise<{ otpCodes: number; verificationGrants: number; rateLimitAttempts: number }> {
     const otpCodes = await tx.$executeRaw`
       DELETE FROM otp_codes
       WHERE id IN (
@@ -198,6 +198,7 @@ export class OtpRepository {
            OR (consumed_at IS NOT NULL AND consumed_at < ${cutoff})
         ORDER BY created_at ASC
         LIMIT ${batchSize}
+        FOR UPDATE SKIP LOCKED
       )
     `;
     const verificationGrants = await tx.$executeRaw`
@@ -208,8 +209,23 @@ export class OtpRepository {
            OR (consumed_at IS NOT NULL AND consumed_at < ${cutoff})
         ORDER BY created_at ASC
         LIMIT ${batchSize}
+        FOR UPDATE SKIP LOCKED
       )
     `;
-    return { otpCodes: Number(otpCodes), verificationGrants: Number(verificationGrants) };
+    const rateLimitAttempts = await tx.$executeRaw`
+      DELETE FROM otp_rate_limit_attempts
+      WHERE id IN (
+        SELECT id FROM otp_rate_limit_attempts
+        WHERE attempted_at < clock_timestamp() - INTERVAL '5 minutes'
+        ORDER BY attempted_at ASC
+        LIMIT ${batchSize}
+        FOR UPDATE SKIP LOCKED
+      )
+    `;
+    return {
+      otpCodes: Number(otpCodes),
+      verificationGrants: Number(verificationGrants),
+      rateLimitAttempts: Number(rateLimitAttempts),
+    };
   }
 }

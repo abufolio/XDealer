@@ -69,12 +69,14 @@ describe('OTP authentication PostgreSQL integration', () => {
       keyring,
       systemClock,
     );
+    const rateLimiter = { checkAndRecord: vi.fn().mockResolvedValue({ accepted: true }) } as any;
     service = new OtpAuthService(
       repository,
       credentials,
       audit,
       systemClock,
       delivery,
+      rateLimiter,
     );
   });
 
@@ -85,7 +87,7 @@ describe('OTP authentication PostgreSQL integration', () => {
   beforeEach(async () => {
     delivery.sent.length = 0;
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "verification_grants", "otp_codes", "refresh_tokens", "user_sessions", "users" CASCADE',
+      'TRUNCATE TABLE "verification_grants", "otp_codes", "otp_rate_limit_attempts", "refresh_tokens", "user_sessions", "users" CASCADE',
     );
   });
 

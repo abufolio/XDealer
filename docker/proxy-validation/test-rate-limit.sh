@@ -27,27 +27,29 @@ echo "PASS: proxy peer and req.ip measured"
 reset_limiter
 s1="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh")"
 [ "${s1}" != "429" ] || fail "first spaced request throttled"
-sleep 3.2
+sleep 1.2
 s2="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh")"
 [ "${s2}" != "429" ] || fail "second spaced request throttled"
 echo "PASS: below-limit requests are not throttled (${s1}, ${s2})"
 
 # 3. Excess requests return 429 with the approved envelope and Retry-After.
 reset_limiter
-for _ in $(seq 1 22); do
+for _ in $(seq 1 32); do
   curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh" || true
 done
 headers="$(curl -s -D - -o /tmp/xdealer-rate-body -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh")"
 echo "${headers}" | grep -q '^HTTP/.* 429 ' || fail "excess request not 429"
 retry_after="$(printf '%s\n' "${headers}" | awk 'tolower($1)=="retry-after:" {gsub(/\r/,"",$2); print $2}')"
-[ "${retry_after}" = "3" ] || fail "Retry-After is not 3 seconds (got '${retry_after}')"
+[ "${retry_after}" = "1" ] || fail "Retry-After is not 1 second (got '${retry_after}')"
 grep -q '"code":"RATE_LIMITED"' /tmp/xdealer-rate-body || fail "429 body missing RATE_LIMITED"
 grep -q '"message":"Too many requests."' /tmp/xdealer-rate-body || fail "429 body missing message"
-echo "PASS: excess request returns 429, Retry-After=3, RATE_LIMITED envelope"
+echo "PASS: excess request returns 429, Retry-After=1, RATE_LIMITED envelope"
 
 # 4. Forged X-Forwarded-For cannot change the rate-limit key.
 reset_limiter
-curl -s -o /dev/null -H 'X-Forwarded-For: 1.2.3.4' -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh" || true
+for _ in $(seq 1 32); do
+  curl -s -o /dev/null -H 'X-Forwarded-For: 1.2.3.4' -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh" || true
+done
 second="$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 5.6.7.8' -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh")"
 [ "${second}" = "429" ] || fail "forged X-Forwarded-For bypassed the limiter (${second})"
 echo "PASS: forged X-Forwarded-For is ignored by the limiter"
@@ -55,7 +57,7 @@ echo "PASS: forged X-Forwarded-For is ignored by the limiter"
 # 5. Non-auth routes are not throttled by the auth limiter.
 # (Use a fresh limiter and exhaust auth first.)
 reset_limiter
-for _ in $(seq 1 22); do
+for _ in $(seq 1 32); do
   curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d '{}' "${BASE}/api/v1/auth/refresh" || true
 done
 health="$(curl -s -o /dev/null -w '%{http_code}' "${BASE}/api/v1/health")"

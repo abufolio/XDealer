@@ -1,8 +1,6 @@
 import 'reflect-metadata';
 
-import { NestFactory } from '@nestjs/core';
-
-import { AppModule } from '../app.module.js';
+import { createCliApplicationContext } from '../app.factory.js';
 import { loadConfig } from '../config/env.js';
 import { PlatformOperatorBootstrapService } from '../admin/platform-operator.bootstrap.js';
 
@@ -26,9 +24,7 @@ async function main(): Promise<void> {
     throw new Error('Missing required --user-id.');
   }
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
-  });
+  const app = await createCliApplicationContext();
   try {
     const service = app.get(PlatformOperatorBootstrapService);
     const report = await service.bootstrapFirstSuperAdmin(userId);

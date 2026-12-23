@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
 
+import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
+
 const CONTAINER = process.env.E2E_DB_CONTAINER ?? 'xdealer-pg-otp';
 const DB_USER = process.env.E2E_DB_USER ?? 'xdealer';
 const DB_NAME = 'xdealer_e2e';
@@ -8,25 +10,6 @@ const DISPOSABLE_MARKER = 'xdealer-e2e-disposable';
 const REGION_ID = '99999999-9999-4999-8999-999999999999';
 const API_BASE = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:4001/api/v1';
 const TEST_TOKEN = process.env.E2E_TEST_TOKEN ?? 'e2e-local-token';
-
-const ROLES = [
-  ['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'store_user', 'Store User'],
-  ['ffffffff-ffff-4fff-8fff-ffffffffffff', 'dealer_owner', 'Dealer Owner'],
-] as const;
-
-const PERMISSIONS = [
-  ['11111111-2222-4222-8222-222222222221', 'search:read'],
-  ['11111111-2222-4222-8222-222222222222', 'contact:create'],
-  ['11111111-2222-4222-8222-222222222223', 'offer:read'],
-  ['11111111-2222-4222-8222-222222222224', 'offer:create'],
-  ['11111111-2222-4222-8222-222222222225', 'offer:update'],
-  ['11111111-2222-4222-8222-222222222226', 'offer:archive'],
-] as const;
-
-const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
-  store_user: ['search:read', 'contact:create'],
-  dealer_owner: ['offer:read', 'offer:create', 'offer:update', 'offer:archive'],
-};
 
 const SEED_USERS = [
   ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '+998900000001', 'Store User'],
@@ -86,8 +69,9 @@ export function assertDisposableE2eDatabase(): void {
 let baselineReady = false;
 
 /**
- * Idempotently restore only the known E2E baseline rows (roles, permissions
- * and the two seed users checked by the API database guard). Never truncates.
+ * Idempotently restore only the shared canonical authorization catalog and the
+ * two seed users checked by the API database guard. Never truncates and never
+ * assigns roles to users.
  */
 export function ensureBaseline(): void {
   if (baselineReady) {
@@ -95,22 +79,22 @@ export function ensureBaseline(): void {
   }
   assertDisposableE2eDatabase();
   const statements: string[] = ['BEGIN;'];
-  for (const [id, code, name] of ROLES) {
+  for (const role of AUTHORIZATION_CATALOG.roles) {
     statements.push(
-      `INSERT INTO roles (id, code, name, scope) VALUES ('${id}', '${code}', '${name}', 'company') ON CONFLICT (code) DO NOTHING;`,
+      `INSERT INTO roles (id, code, name, scope) VALUES (${quote(randomUUID())}, ${quote(role.code)}, ${quote(role.name)}, ${quote(role.scope)}) ON CONFLICT (code) DO NOTHING;`,
     );
   }
-  for (const [id, code] of PERMISSIONS) {
+  for (const permission of AUTHORIZATION_CATALOG.permissions) {
     statements.push(
-      `INSERT INTO permissions (id, code) VALUES ('${id}', '${code}') ON CONFLICT (code) DO NOTHING;`,
+      `INSERT INTO permissions (id, code, description) VALUES (${quote(randomUUID())}, ${quote(permission.code)}, ${quote(permission.description)}) ON CONFLICT (code) DO NOTHING;`,
     );
   }
-  for (const [roleCode, permissionCodes] of Object.entries(ROLE_PERMISSIONS)) {
-    for (const permissionCode of permissionCodes) {
+  for (const role of AUTHORIZATION_CATALOG.roles) {
+    for (const permissionCode of role.permissions) {
       statements.push(
         `INSERT INTO role_permissions (role_id, permission_id)
          SELECT r.id, p.id FROM roles r, permissions p
-          WHERE r.code = '${roleCode}' AND p.code = '${permissionCode}'
+          WHERE r.code = ${quote(role.code)} AND p.code = ${quote(permissionCode)}
          ON CONFLICT DO NOTHING;`,
       );
     }
@@ -254,7 +238,7 @@ VALUES (${quote(storeId)}, ${quote(storeCompanyId)}, now(), now());
 INSERT INTO dealers (id, company_id, responsible_person, telegram_username, phone, created_at, updated_at)
 VALUES (${quote(dealerId)}, ${quote(dealerCompanyId)}, ${quote(`Dealer ${suffix}`)}, ${quote(`dealer_${suffix}`)}, ${quote(dealerPhone)}, now(), now());
 INSERT INTO company_members (id, company_id, user_id, role_id, status, created_at)
-VALUES (${quote(storeMemberId)}, ${quote(storeCompanyId)}, ${quote(storeUser.id)}, (SELECT id FROM roles WHERE code = 'store_user'), 'active', now());
+VALUES (${quote(storeMemberId)}, ${quote(storeCompanyId)}, ${quote(storeUser.id)}, (SELECT id FROM roles WHERE code = 'store'), 'active', now());
 INSERT INTO company_members (id, company_id, user_id, role_id, status, created_at)
 VALUES (${quote(dealerMemberId)}, ${quote(dealerCompanyId)}, ${quote(dealerUser.id)}, (SELECT id FROM roles WHERE code = 'dealer_owner'), 'active', now());
 INSERT INTO products (id, name_uz, name_ru, brand, category, dimension, base_unit, base_quantity, status, created_at, updated_at)

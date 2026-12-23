@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { AdminMembershipGrantCleanup } from './admin.membership-grant-cleanup.js';
+import { AdminController } from './admin.controller.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
 import { AuthorizationCatalogProvisioningService } from './authorization-catalog.provisioning.js';
@@ -22,6 +23,7 @@ import { PlatformOperatorBootstrapService } from './platform-operator.bootstrap.
  */
 @Module({
   imports: [PrismaModule, AuditModule],
+  controllers: [AdminController],
   providers: [
     AdminRepository,
     AdminService,

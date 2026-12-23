@@ -1,0 +1,50 @@
+# Production image for the XDealer Next.js web application.
+# The build stage installs the workspace, builds shared packages and the web
+# app, then copies Next.js standalone output into a small runtime image.
+FROM node:24.24.0-alpine AS build
+WORKDIR /app
+
+RUN corepack enable
+
+# Copy only manifests first so dependency installation is cacheable.
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc ./
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+COPY packages/config/package.json packages/config/
+
+RUN pnpm install --frozen-lockfile
+
+COPY apps/web ./apps/web
+COPY packages ./packages
+
+# Same-origin browser requests use the client default /api/v1. Next.js inlines
+# NEXT_PUBLIC_API_BASE_URL at build time.
+ENV NEXT_PUBLIC_API_BASE_URL=/api/v1
+ENV NEXT_TELEMETRY_DISABLED=1
+
+RUN pnpm --filter @xdealer/shared build
+RUN pnpm --filter @xdealer/web build
+
+FROM node:24.24.0-alpine AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+ENV TMPDIR=/tmp
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# Next.js standalone output includes only traced runtime dependencies and the
+# server entry point. Static assets are copied beside the standalone server.
+COPY --chown=node:node --from=build /app/apps/web/.next/standalone /app
+COPY --chown=node:node --from=build /app/apps/web/.next/static /app/apps/web/.next/static
+
+USER node
+WORKDIR /app/apps/web
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:3000/').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["node", "server.js"]

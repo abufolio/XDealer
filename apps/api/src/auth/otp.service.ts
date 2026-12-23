@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 
 import { CLOCK, type Clock } from '../common/clock.js';
+import { RateLimitedException } from '../common/rate-limit.exception.js';
 import { canonicalUuid } from '../common/uuid.js';
 import { getConfig, type AppConfig } from '../config/env.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -30,16 +31,10 @@ import {
 } from './otp-crypto.js';
 import { normalizePhone } from './phone-normalization.js';
 import type { OtpDeliveryProvider } from './otp-delivery.js';
-
-interface RateLimitBucket {
-  timestamps: number[];
-}
+import { OTP_RATE_LIMITER, type OtpRateLimiter } from './otp-rate-limiter.js';
 
 @Injectable()
 export class OtpAuthService {
-  private readonly phoneBuckets = new Map<string, RateLimitBucket>();
-  private readonly ipBuckets = new Map<string, RateLimitBucket>();
-
   constructor(
     @Inject(OtpRepository) private readonly repository: OtpRepository,
     @Inject(CredentialIssuanceService)
@@ -48,6 +43,7 @@ export class OtpAuthService {
     @Inject(CLOCK) private readonly clock: Clock,
     @Inject('OTP_DELIVERY_PROVIDER')
     private readonly delivery: OtpDeliveryProvider,
+    @Inject(OTP_RATE_LIMITER) private readonly rateLimiter: OtpRateLimiter,
   ) {}
 
   private now(): Date {
@@ -79,32 +75,38 @@ export class OtpAuthService {
     return secret;
   }
 
-  private checkRateLimit(bucket: Map<string, RateLimitBucket>, key: string, limit: number, windowMs: number): void {
-    const now = Date.now();
-    const current = bucket.get(key) ?? { timestamps: [] };
-    current.timestamps = current.timestamps.filter((time) => now - time < windowMs);
-    if (current.timestamps.length >= limit) {
-      throw new HttpException({ code: 'RATE_LIMITED' }, HttpStatus.TOO_MANY_REQUESTS);
-    }
-    current.timestamps.push(now);
-    bucket.set(key, current);
-  }
-
   async requestOtp(input: { phone: unknown; ip?: string; userAgent?: string }): Promise<{ expiresIn: number }> {
     const phone = normalizePhone(input.phone);
     if (phone === null) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     }
+
+    let rateLimit;
+    try {
+      rateLimit = await this.rateLimiter.checkAndRecord({
+        phone,
+        ...(input.ip === undefined ? {} : { ip: input.ip }),
+      });
+    } catch {
+      rateLimit = { accepted: false as const, reason: 'backend_unavailable' as const };
+    }
+    if (!rateLimit.accepted) {
+      if (rateLimit.reason === 'phone_limit' || rateLimit.reason === 'ip_limit') {
+        throw new RateLimitedException(rateLimit.retryAfterSeconds);
+      }
+      if (rateLimit.reason === 'invalid_identity') {
+        throw new HttpException(
+          { code: 'OTP_CLIENT_IDENTITY_UNAVAILABLE' },
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
+      throw new HttpException(
+        { code: 'OTP_RATE_LIMIT_BACKEND_UNAVAILABLE' },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+
     const now = this.now();
-    this.checkRateLimit(this.phoneBuckets, `phone:${phone}`, 5, 60_000);
-    if (input.ip !== undefined) {
-      this.checkRateLimit(this.ipBuckets, `ip:${input.ip}`, 20, 60_000);
-    }
-
-    if (this.getConfig().isProduction) {
-      throw new HttpException({ code: 'OTP_RATE_LIMIT_BACKEND_UNAVAILABLE' }, HttpStatus.SERVICE_UNAVAILABLE);
-    }
-
     const { secret, keyVersion } = this.otpSecret();
 
     const code = generateOtpCode();
@@ -134,13 +136,21 @@ export class OtpAuthService {
       });
     });
 
-    try {
-      await this.delivery.send(phone, code);
-    } catch {
+    const deliveryResult = await this.delivery.send(phone, code, otpId);
+    if (deliveryResult.outcome === 'rejected') {
       await this.repository.transaction(async (tx) => {
         await tx.otpCode.delete({ where: { id: otpId } });
       });
-      throw new Error('OTP delivery failed.');
+      throw new HttpException(
+        { code: 'OTP_DELIVERY_REJECTED' },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+    if (deliveryResult.outcome !== 'accepted') {
+      throw new HttpException(
+        { code: 'OTP_DELIVERY_OUTCOME_UNKNOWN' },
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
 
     await this.repository.transaction(async (tx) => {

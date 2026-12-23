@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ForbiddenException, UnprocessableEntityException } from '@nestjs/common';
 
+import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
+
 import { AuditActorType } from '../generated/prisma/enums.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { AuthorizationProvider } from '../common/authorization.js';
@@ -12,14 +14,22 @@ import { PROVISIONAL_ADMIN_AUDIT_ACTIONS } from './admin.audit.js';
 const ACTOR_ID = '11111111-1111-4111-8111-111111111111';
 const ROLE_ID = '44444444-4444-4444-8444-444444444444';
 const PERMISSION_ID = '55555555-5555-4555-8555-555555555555';
+const CATALOG_MODERATOR_PERMISSIONS = [
+  'catalog:read',
+  'catalog:create',
+  'catalog:update',
+  'catalog:archive',
+] as const;
 
 type MockRepository = {
   transaction: ReturnType<typeof vi.fn>;
+  lockCatalogProvisioning: ReturnType<typeof vi.fn>;
   findRoleByCode: ReturnType<typeof vi.fn>;
   findPermissionByCode: ReturnType<typeof vi.fn>;
   findRoleById: ReturnType<typeof vi.fn>;
   findPermissionById: ReturnType<typeof vi.fn>;
   findRolePermission: ReturnType<typeof vi.fn>;
+  findRolePermissionCodes: ReturnType<typeof vi.fn>;
   createRole: ReturnType<typeof vi.fn>;
   createPermission: ReturnType<typeof vi.fn>;
   createRolePermission: ReturnType<typeof vi.fn>;
@@ -30,17 +40,63 @@ type MockRepository = {
 function makeRepository(): MockRepository {
   return {
     transaction: vi.fn(),
+    lockCatalogProvisioning: vi.fn().mockResolvedValue(undefined),
     findRoleByCode: vi.fn(),
     findPermissionByCode: vi.fn(),
     findRoleById: vi.fn(),
     findPermissionById: vi.fn(),
     findRolePermission: vi.fn(),
+    findRolePermissionCodes: vi.fn().mockResolvedValue([]),
     createRole: vi.fn(),
     createPermission: vi.fn(),
     createRolePermission: vi.fn(),
     createUserRole: vi.fn(),
     createUserPermission: vi.fn(),
   };
+}
+
+function makeStatefulCatalog(repository: MockRepository) {
+  const roles = new Map<string, { id: string; code: string; name: string; scope: string }>();
+  const permissions = new Map<string, { id: string; code: string; description: string | null }>();
+  const mappings = new Set<string>();
+
+  repository.findRoleByCode.mockImplementation(async (_tx, code) => roles.get(code) ?? null);
+  repository.createRole.mockImplementation(async (_tx, data) => {
+    const role = {
+      id: data.id,
+      code: data.code,
+      name: data.name,
+      scope: data.scope,
+    };
+    roles.set(data.code, role);
+    return role;
+  });
+  repository.findPermissionByCode.mockImplementation(
+    async (_tx, code) => permissions.get(code) ?? null,
+  );
+  repository.createPermission.mockImplementation(async (_tx, data) => {
+    const permission = {
+      id: data.id,
+      code: data.code,
+      description: data.description ?? null,
+    };
+    permissions.set(data.code, permission);
+    return permission;
+  });
+  repository.findRolePermission.mockImplementation(async (_tx, roleId, permissionId) =>
+    mappings.has(`${roleId}:${permissionId}`) ? { roleId, permissionId } : null,
+  );
+  repository.createRolePermission.mockImplementation(async (_tx, data) => {
+    mappings.add(`${data.roleId}:${data.permissionId}`);
+    return data;
+  });
+  repository.findRolePermissionCodes.mockImplementation(async (_tx, roleId) =>
+    [...permissions.values()]
+      .filter((permission) => mappings.has(`${roleId}:${permission.id}`))
+      .map((permission) => permission.code),
+  );
+
+  return { roles, permissions, mappings };
 }
 
 describe('AuthorizationCatalogProvisioningService', () => {
@@ -72,6 +128,9 @@ describe('AuthorizationCatalogProvisioningService', () => {
     await expect(
       closed.provisionPlatformCatalogModeratorRole(ACTOR_ID),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(closed.provisionSystemCatalog(ACTOR_ID)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
     expect(repository.transaction).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
@@ -83,12 +142,15 @@ describe('AuthorizationCatalogProvisioningService', () => {
     await expect(
       service.provisionPlatformCatalogModeratorRole(ACTOR_ID),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.provisionSystemCatalog(ACTOR_ID)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
     expect(repository.transaction).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('creates the role, permissions and mappings on first run and audits them', async () => {
+  it('creates the catalog moderator role, permissions and mappings on first run and audits them', async () => {
     repository.findRoleByCode.mockResolvedValue(null);
     repository.findPermissionByCode.mockResolvedValue(null);
     repository.findRolePermission.mockResolvedValue(null);
@@ -109,14 +171,15 @@ describe('AuthorizationCatalogProvisioningService', () => {
 
     expect(report.dryRun).toBe(false);
     expect(report.role.created).toBe(true);
-    expect(report.permissions).toHaveLength(3);
+    expect(report.permissions.map((item) => item.code)).toEqual(CATALOG_MODERATOR_PERMISSIONS);
     expect(report.permissions.every((item) => item.created)).toBe(true);
-    expect(report.mappings).toHaveLength(3);
+    expect(report.mappings).toHaveLength(4);
     expect(report.mappings.every((item) => item.created)).toBe(true);
+    expect(repository.lockCatalogProvisioning).toHaveBeenCalledWith(tx);
     expect(repository.createRole).toHaveBeenCalledOnce();
-    expect(repository.createPermission).toHaveBeenCalledTimes(3);
-    expect(repository.createRolePermission).toHaveBeenCalledTimes(3);
-    expect(audit.record).toHaveBeenCalledTimes(7);
+    expect(repository.createPermission).toHaveBeenCalledTimes(4);
+    expect(repository.createRolePermission).toHaveBeenCalledTimes(4);
+    expect(audit.record).toHaveBeenCalledTimes(9);
     expect(audit.record.mock.calls[0]?.[1]).toMatchObject({
       actorUserId: ACTOR_ID,
       actorType: AuditActorType.user,
@@ -127,7 +190,7 @@ describe('AuthorizationCatalogProvisioningService', () => {
     expect(repository.createUserPermission).not.toHaveBeenCalled();
   });
 
-  it('is idempotent on a second run and performs no writes or audit', async () => {
+  it('is idempotent on a second catalog moderator run and performs no writes or audit', async () => {
     repository.findRoleByCode.mockResolvedValue({
       id: ROLE_ID,
       code: 'catalog_moderator',
@@ -136,13 +199,14 @@ describe('AuthorizationCatalogProvisioningService', () => {
     });
     repository.findPermissionByCode.mockResolvedValue({
       id: PERMISSION_ID,
-      code: 'catalog:create',
-      description: 'Create product catalog entries',
+      code: 'catalog:read',
+      description: 'View products, offers and prices',
     });
     repository.findRolePermission.mockResolvedValue({
       roleId: ROLE_ID,
       permissionId: PERMISSION_ID,
     });
+    repository.findRolePermissionCodes.mockResolvedValue([...CATALOG_MODERATOR_PERMISSIONS]);
 
     const report = await service.provisionPlatformCatalogModeratorRole(ACTOR_ID);
 
@@ -150,6 +214,27 @@ describe('AuthorizationCatalogProvisioningService', () => {
     expect(report.permissions.every((item) => !item.created)).toBe(true);
     expect(report.mappings.every((item) => !item.created)).toBe(true);
     expect(repository.createRole).not.toHaveBeenCalled();
+    expect(repository.createPermission).not.toHaveBeenCalled();
+    expect(repository.createRolePermission).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects unexpected extra permissions on a system role', async () => {
+    repository.findRoleByCode.mockResolvedValue({
+      id: ROLE_ID,
+      code: 'catalog_moderator',
+      name: 'Platform Catalog Moderator',
+      scope: 'platform',
+    });
+    repository.findRolePermissionCodes.mockResolvedValue([
+      ...CATALOG_MODERATOR_PERMISSIONS,
+      'role:manage',
+    ]);
+
+    await expect(
+      service.provisionPlatformCatalogModeratorRole(ACTOR_ID),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
     expect(repository.createPermission).not.toHaveBeenCalled();
     expect(repository.createRolePermission).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
@@ -186,7 +271,7 @@ describe('AuthorizationCatalogProvisioningService', () => {
     });
     repository.createPermission.mockResolvedValue({
       id: PERMISSION_ID,
-      code: 'catalog:create',
+      code: 'catalog:read',
       description: null,
     });
     audit.record.mockRejectedValue(new Error('audit insert failed'));
@@ -205,7 +290,6 @@ describe('AuthorizationCatalogProvisioningService', () => {
       name: 'Platform Catalog Moderator',
       scope: 'company',
     });
-    repository.transaction.mockImplementation(async (operation) => operation(tx));
 
     await expect(
       service.ensureRole(ACTOR_ID, {
@@ -214,5 +298,102 @@ describe('AuthorizationCatalogProvisioningService', () => {
         scope: 'platform',
       }),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('rejects a role whose existing name differs from the approved name', async () => {
+    repository.findRoleByCode.mockResolvedValue({
+      id: ROLE_ID,
+      code: 'catalog_moderator',
+      name: 'Unexpected Name',
+      scope: 'platform',
+    });
+
+    await expect(
+      service.ensureRole(ACTOR_ID, {
+        code: 'catalog_moderator',
+        name: 'Platform Catalog Moderator',
+        scope: 'platform',
+      }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    expect(repository.createRole).not.toHaveBeenCalled();
+  });
+
+  it('provisions the full canonical catalog idempotently without assigning any user', async () => {
+    const state = makeStatefulCatalog(repository);
+
+    const first = await service.provisionSystemCatalog(ACTOR_ID);
+
+    const roleCount = AUTHORIZATION_CATALOG.roles.length;
+    const permissionCount = AUTHORIZATION_CATALOG.permissions.length;
+    const mappingCount = AUTHORIZATION_CATALOG.roles.reduce(
+      (total, role) => total + role.permissions.length,
+      0,
+    );
+    expect(first.dryRun).toBe(false);
+    expect(first.roles.map((item) => item.code)).toEqual(
+      AUTHORIZATION_CATALOG.roles.map((role) => role.code),
+    );
+    expect(first.roles.every((item) => item.created)).toBe(true);
+    expect(first.permissions).toHaveLength(permissionCount);
+    expect(first.permissions.every((item) => item.created)).toBe(true);
+    expect(first.mappings).toHaveLength(mappingCount);
+    expect(first.mappings.every((item) => item.created)).toBe(true);
+    expect(state.roles.size).toBe(roleCount);
+    expect(state.permissions.size).toBe(permissionCount);
+    expect(state.mappings.size).toBe(mappingCount);
+    expect(audit.record).toHaveBeenCalledTimes(roleCount + permissionCount + mappingCount);
+    expect(repository.lockCatalogProvisioning).toHaveBeenCalledWith(tx);
+    expect(repository.createUserRole).not.toHaveBeenCalled();
+    expect(repository.createUserPermission).not.toHaveBeenCalled();
+
+    repository.createRole.mockClear();
+    repository.createPermission.mockClear();
+    repository.createRolePermission.mockClear();
+    audit.record.mockClear();
+
+    const second = await service.provisionSystemCatalog(ACTOR_ID);
+
+    expect(second.roles.every((item) => !item.created)).toBe(true);
+    expect(second.permissions.every((item) => !item.created)).toBe(true);
+    expect(second.mappings.every((item) => !item.created)).toBe(true);
+    expect(repository.createRole).not.toHaveBeenCalled();
+    expect(repository.createPermission).not.toHaveBeenCalled();
+    expect(repository.createRolePermission).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+    expect(repository.createUserRole).not.toHaveBeenCalled();
+    expect(repository.createUserPermission).not.toHaveBeenCalled();
+    expect(state.roles.size).toBe(roleCount);
+    expect(state.permissions.size).toBe(permissionCount);
+    expect(state.mappings.size).toBe(mappingCount);
+  });
+
+  it('rejects a full catalog run when an existing managed role has an extra permission', async () => {
+    const state = makeStatefulCatalog(repository);
+    const dealerOwner = AUTHORIZATION_CATALOG.roles.find((role) => role.code === 'dealer_owner');
+    if (dealerOwner === undefined) {
+      throw new Error('dealer_owner catalog definition is required.');
+    }
+    const roleId = ROLE_ID;
+    const extraPermissionId = '66666666-6666-4666-8666-666666666666';
+    state.roles.set('dealer_owner', {
+      id: roleId,
+      code: 'dealer_owner',
+      name: 'Dealer Owner',
+      scope: 'company',
+    });
+    state.permissions.set('role:manage', {
+      id: extraPermissionId,
+      code: 'role:manage',
+      description: 'Manage roles and permissions',
+    });
+    state.mappings.add(`${roleId}:${extraPermissionId}`);
+
+    await expect(service.provisionSystemCatalog(ACTOR_ID)).rejects.toBeInstanceOf(
+      UnprocessableEntityException,
+    );
+
+    expect(repository.createUserRole).not.toHaveBeenCalled();
+    expect(repository.createUserPermission).not.toHaveBeenCalled();
   });
 });

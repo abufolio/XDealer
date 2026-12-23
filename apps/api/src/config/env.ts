@@ -78,6 +78,24 @@ export interface OtpConfig {
   readonly secrets: Readonly<Record<number, string>>;
 }
 
+export type OtpRateLimitBackend = 'auto' | 'memory' | 'postgres';
+
+export interface OtpRateLimitConfig {
+  /** Selects the runtime limiter implementation. `auto` uses PostgreSQL in production and in-memory elsewhere. */
+  readonly backend: OtpRateLimitBackend;
+  /** Canonical unpadded Base64URL string that decodes to exactly 32 bytes. */
+  readonly hmacKey: string | undefined;
+  readonly hmacKeyVersion: number | undefined;
+}
+
+export interface OtpDeliveryConfig {
+  readonly provider: 'disabled' | 'devsms' | 'fake';
+  readonly devsms: {
+    readonly apiToken: string | undefined;
+    readonly serviceName: string | undefined;
+  };
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
@@ -90,6 +108,8 @@ export interface AppConfig {
   readonly accessToken: AccessTokenConfig;
   readonly trustedProxies: TrustedProxyConfig;
   readonly otp: OtpConfig;
+  readonly otpRateLimit: OtpRateLimitConfig;
+  readonly otpDelivery: OtpDeliveryConfig;
   readonly logLevel: LogLevel;
 }
 
@@ -358,6 +378,18 @@ function parseAccessTokenAudience(raw: string): ParseResult<string> {
 function parseAccessTokenFile(raw: string): ParseResult<string> {
   if (raw.includes('\0') || raw.length > ACCESS_TOKEN_FILE_MAX_LENGTH) {
     return fail('must be a file path without NUL bytes and at most 4096 characters');
+  }
+  return ok(raw);
+}
+
+/** Canonical unpadded Base64URL for exactly 32 random bytes. */
+export function parseOtpRateLimitHmacKey(raw: string): ParseResult<string> {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(raw)) {
+    return fail('must be canonical unpadded Base64URL encoding of exactly 32 bytes');
+  }
+  const decoded = Buffer.from(raw, 'base64url');
+  if (decoded.length !== 32 || decoded.toString('base64url') !== raw) {
+    return fail('must be canonical unpadded Base64URL encoding of exactly 32 bytes');
   }
   return ok(raw);
 }
@@ -741,6 +773,125 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let otpRateLimitBackend: OtpRateLimitBackend = 'auto';
+  const rawOtpRateLimitBackend = readOptional(source, 'OTP_RATE_LIMIT_BACKEND', add);
+  if (rawOtpRateLimitBackend !== undefined) {
+    if (
+      rawOtpRateLimitBackend !== 'auto' &&
+      rawOtpRateLimitBackend !== 'memory' &&
+      rawOtpRateLimitBackend !== 'postgres'
+    ) {
+      add({
+        key: 'OTP_RATE_LIMIT_BACKEND',
+        reason: 'must be one of auto, memory, postgres',
+      });
+    } else {
+      otpRateLimitBackend = rawOtpRateLimitBackend as OtpRateLimitBackend;
+    }
+  }
+
+  let otpRateLimitHmacKey: string | undefined;
+  const rawOtpRateLimitHmacKey = readOptional(source, 'OTP_RATE_LIMIT_HMAC_KEY', add);
+  if (rawOtpRateLimitHmacKey === undefined) {
+    if (isProduction && !issues.some((issue) => issue.key === 'OTP_RATE_LIMIT_HMAC_KEY')) {
+      add({ key: 'OTP_RATE_LIMIT_HMAC_KEY', reason: 'is required in production' });
+    }
+  } else {
+    const parsed = parseOtpRateLimitHmacKey(rawOtpRateLimitHmacKey);
+    if (parsed.ok) {
+      otpRateLimitHmacKey = parsed.value;
+    } else {
+      add({ key: 'OTP_RATE_LIMIT_HMAC_KEY', reason: parsed.reason });
+    }
+  }
+
+  let otpRateLimitHmacKeyVersion: number | undefined;
+  const rawOtpRateLimitKeyVersion = readOptional(source, 'OTP_RATE_LIMIT_HMAC_KEY_VERSION', add);
+  if (rawOtpRateLimitKeyVersion === undefined) {
+    if (isProduction) {
+      add({ key: 'OTP_RATE_LIMIT_HMAC_KEY_VERSION', reason: 'is required in production' });
+    } else if (rawOtpRateLimitHmacKey !== undefined) {
+      add({
+        key: 'OTP_RATE_LIMIT_HMAC_KEY_VERSION',
+        reason: 'is required when OTP_RATE_LIMIT_HMAC_KEY is set',
+      });
+    }
+  } else if (!/^[1-9][0-9]*$/.test(rawOtpRateLimitKeyVersion)) {
+    add({
+      key: 'OTP_RATE_LIMIT_HMAC_KEY_VERSION',
+      reason: 'must be a positive integer between 1 and 32767',
+    });
+  } else {
+    const parsed = Number(rawOtpRateLimitKeyVersion);
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 32767) {
+      add({
+        key: 'OTP_RATE_LIMIT_HMAC_KEY_VERSION',
+        reason: 'must be a positive integer between 1 and 32767',
+      });
+    } else {
+      otpRateLimitHmacKeyVersion = parsed;
+    }
+  }
+  if (!isProduction && rawOtpRateLimitKeyVersion !== undefined && rawOtpRateLimitHmacKey === undefined) {
+    add({
+      key: 'OTP_RATE_LIMIT_HMAC_KEY',
+      reason: 'is required when OTP_RATE_LIMIT_HMAC_KEY_VERSION is set',
+    });
+  }
+
+  let otpDeliveryProvider: 'disabled' | 'devsms' | 'fake' = 'disabled';
+  const rawOtpDeliveryProvider = readOptional(source, 'OTP_DELIVERY_PROVIDER', add);
+  if (rawOtpDeliveryProvider === undefined) {
+    if (isProduction) {
+      add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'is required in production' });
+    }
+  } else if (
+    rawOtpDeliveryProvider !== 'disabled' &&
+    rawOtpDeliveryProvider !== 'devsms' &&
+    rawOtpDeliveryProvider !== 'fake'
+  ) {
+    add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be one of disabled, devsms, fake' });
+  } else {
+    otpDeliveryProvider = rawOtpDeliveryProvider as 'disabled' | 'devsms' | 'fake';
+  }
+  if (isProduction && otpDeliveryProvider === 'disabled') {
+    add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be devsms in production' });
+  }
+  if (isProduction && otpDeliveryProvider === 'fake') {
+    add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be devsms in production' });
+  }
+
+  let devsmsApiToken: string | undefined;
+  const rawDevsmsToken = readOptional(source, 'DEVSMS_API_TOKEN', add);
+  if (rawDevsmsToken !== undefined) {
+    devsmsApiToken = rawDevsmsToken;
+  }
+
+  let devsmsServiceName: string | undefined;
+  const rawDevsmsService = readOptional(source, 'DEVSMS_SERVICE_NAME', add);
+  if (rawDevsmsService !== undefined) {
+    if (rawDevsmsService.trim() !== rawDevsmsService || rawDevsmsService.length === 0 || rawDevsmsService.length > 100) {
+      add({ key: 'DEVSMS_SERVICE_NAME', reason: 'must be 1 to 100 characters without leading or trailing whitespace' });
+    } else {
+      devsmsServiceName = rawDevsmsService;
+    }
+  }
+
+  if (otpDeliveryProvider === 'devsms') {
+    if (devsmsApiToken === undefined) {
+      add({ key: 'DEVSMS_API_TOKEN', reason: 'is required when OTP_DELIVERY_PROVIDER is devsms' });
+    }
+    if (devsmsServiceName === undefined) {
+      add({ key: 'DEVSMS_SERVICE_NAME', reason: 'is required when OTP_DELIVERY_PROVIDER is devsms' });
+    }
+  }
+  if (devsmsApiToken !== undefined && otpDeliveryProvider !== 'devsms') {
+    add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be devsms when DEVSMS_API_TOKEN is set' });
+  }
+  if (devsmsServiceName !== undefined && otpDeliveryProvider !== 'devsms') {
+    add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be devsms when DEVSMS_SERVICE_NAME is set' });
+  }
+
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
   }
@@ -764,6 +915,18 @@ export function validateConfig(source: EnvSource): AppConfig {
     },
     trustedProxies: { cidrs: trustedProxyCidrs },
     otp: { secret: otpSecret, keyVersion: otpKeyVersion, secrets: otpSecrets },
+    otpRateLimit: {
+      backend: otpRateLimitBackend,
+      hmacKey: otpRateLimitHmacKey,
+      hmacKeyVersion: otpRateLimitHmacKeyVersion,
+    },
+    otpDelivery: {
+      provider: otpDeliveryProvider,
+      devsms: {
+        apiToken: devsmsApiToken,
+        serviceName: devsmsServiceName,
+      },
+    },
     logLevel,
   };
 }

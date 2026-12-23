@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { loadConfig } from '../config/env.js';
 import { OtpAuthService } from './otp.service.js';
 import { FakeOtpDeliveryProvider } from './otp-delivery.js';
+import { InMemoryOtpRateLimiter } from './otp-rate-limiter.js';
 
 describe('OTP audit privacy', () => {
   beforeAll(() => {
@@ -34,7 +35,7 @@ describe('OTP audit privacy', () => {
     } as any;
     const audit = { record: vi.fn().mockResolvedValue({}) } as any;
     const delivery = new FakeOtpDeliveryProvider();
-    const service = new OtpAuthService(repository, {} as any, audit, () => new Date(), delivery);
+    const service = new OtpAuthService(repository, {} as any, audit, () => new Date(), delivery, new InMemoryOtpRateLimiter(() => new Date()));
     await service.requestOtp({ phone: '+998901234567', ip: '127.0.0.1' });
     const auditInput = audit.record.mock.calls[0][1];
     expect(auditInput.after).not.toHaveProperty('phone');

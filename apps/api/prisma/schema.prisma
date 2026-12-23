@@ -335,6 +335,20 @@ model VerificationGrant {
   @@map("verification_grants")
 }
 
+/// otp_rate_limit_attempts — durable OTP request rate-limit attempts.
+/// Stores keyed HMAC identifiers only; never raw phone or IP. AuthModule owns it.
+model OtpRateLimitAttempt {
+  id             BigInt   @id @default(autoincrement()) @db.BigInt
+  scope          String   @db.VarChar(8)
+  identifierHash String   @map("identifier_hash") @db.Char(64)
+  keyVersion     Int      @map("key_version") @db.SmallInt
+  attemptedAt    DateTime @map("attempted_at") @db.Timestamptz
+
+  @@index([scope, identifierHash, attemptedAt], map: "otp_rate_limit_attempts_scope_identifier_hash_attempted_at_idx")
+  @@index([attemptedAt], map: "otp_rate_limit_attempts_attempted_at_idx")
+  @@map("otp_rate_limit_attempts")
+}
+
 /// roles — DATA_DICTIONARY.md §Identity > roles.
 /// No created_at/updated_at in the dictionary, so none are added.
 /// UNRESOLVED — DO NOT FREEZE: writer ownership remains TD-01 open. No seed

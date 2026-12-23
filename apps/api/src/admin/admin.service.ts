@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
@@ -10,9 +11,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 
-import { AuditActorType } from '../generated/prisma/enums.js';
+import { AuditActorType, CompanyStatus } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
-import type { UserPermission, UserRole } from '../generated/prisma/client.js';
+import type { Company, UserPermission, UserRole } from '../generated/prisma/client.js';
 import {
   AUTHORIZATION_PROVIDER,
   requireAuthorization,
@@ -420,6 +421,224 @@ export class AdminService {
         after: toSnapshotPermission(revoked),
       });
       return revoked;
+    });
+  }
+
+  async approveCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reason?: unknown,
+  ): Promise<Company> {
+    return this.transitionCompany(
+      actorId,
+      inputOrId,
+      reason,
+      CompanyStatus.verified,
+      [CompanyStatus.pending],
+      'admin.company.verified',
+      false,
+      (now) => ({
+        verifiedAt: now,
+        verifiedBy: requireUuid(actorId),
+        suspendedAt: null,
+        suspendedReason: null,
+      }),
+    );
+  }
+
+  async rejectCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reason?: unknown,
+  ): Promise<Company> {
+    return this.transitionCompany(
+      actorId,
+      inputOrId,
+      reason,
+      CompanyStatus.rejected,
+      [CompanyStatus.pending],
+      'admin.company.rejected',
+      true,
+      () => ({
+        verifiedAt: null,
+        verifiedBy: null,
+        suspendedAt: null,
+        suspendedReason: null,
+      }),
+    );
+  }
+
+  async suspendCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reason?: unknown,
+  ): Promise<Company> {
+    return this.transitionCompany(
+      actorId,
+      inputOrId,
+      reason,
+      CompanyStatus.suspended,
+      [CompanyStatus.verified],
+      'admin.company.suspended',
+      true,
+      (now) => ({
+        suspendedAt: now,
+        suspendedReason:
+          typeof reason === 'string' ? reason.trim() : (reason as string),
+      }),
+    );
+  }
+
+  async restoreCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reason?: unknown,
+  ): Promise<Company> {
+    return this.transitionCompany(
+      actorId,
+      inputOrId,
+      reason,
+      CompanyStatus.verified,
+      [CompanyStatus.suspended],
+      'admin.company.restored',
+      false,
+      (now) => ({
+        suspendedAt: null,
+        suspendedReason: null,
+        verifiedAt: now,
+        verifiedBy: requireUuid(actorId),
+      }),
+    );
+  }
+
+  async reconsiderCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reason?: unknown,
+  ): Promise<Company> {
+    return this.transitionCompany(
+      actorId,
+      inputOrId,
+      reason,
+      CompanyStatus.pending,
+      [CompanyStatus.rejected],
+      'admin.company.reconsidered',
+      false,
+      () => ({
+        verifiedAt: null,
+        verifiedBy: null,
+        suspendedAt: null,
+        suspendedReason: null,
+      }),
+    );
+  }
+
+  private normalizeCompanyTransitionInput(
+    inputOrId: unknown,
+    reasonInput: unknown,
+  ): { companyId: string; reason: string | undefined } {
+    let companyIdInput: unknown;
+    let reasonValue: unknown = reasonInput;
+    if (typeof inputOrId === 'string') {
+      companyIdInput = inputOrId;
+    } else if (inputOrId !== null && typeof inputOrId === 'object') {
+      const record = inputOrId as Record<string, unknown>;
+      companyIdInput =
+        record.companyId ?? record.id ?? record.targetCompanyId ?? record.company;
+      if (reasonValue === undefined) {
+        reasonValue = record.reason ?? record.suspensionReason ?? record.note;
+      }
+    } else {
+      companyIdInput = inputOrId;
+    }
+
+    const companyId = requireUuid(companyIdInput);
+    let reason: string | undefined;
+    if (reasonValue !== undefined && reasonValue !== null) {
+      reason = validateReason(reasonValue);
+    }
+    return { companyId, reason };
+  }
+
+  private async transitionCompany(
+    actorId: string,
+    inputOrId: unknown,
+    reasonInput: unknown,
+    toStatus: CompanyStatus,
+    allowedFrom: CompanyStatus[],
+    action: string,
+    requireReason: boolean,
+    buildUpdate: (now: Date) => Prisma.CompanyUncheckedUpdateInput,
+  ): Promise<Company> {
+    const actor = requireUuid(actorId);
+    const { companyId, reason } = this.normalizeCompanyTransitionInput(
+      inputOrId,
+      reasonInput,
+    );
+    if (requireReason && reason === undefined) {
+      throw new UnprocessableEntityException();
+    }
+
+    await requireAuthorization(this.authorization, {
+      actorUserId: actor,
+      permission: 'dealer:moderate',
+      companyId: null,
+    });
+
+    return this.repository.transaction(async (tx) => {
+      const locked = await this.repository.lockCompanyById(tx, companyId);
+      if (locked === null || locked.deletedAt !== null) {
+        throw new NotFoundException();
+      }
+      if (canonicalUuid(locked.primaryUserId) === actor) {
+        throw new ForbiddenException();
+      }
+      const activeMembership = await this.repository.findActiveCompanyMembership(
+        tx,
+        companyId,
+        actor,
+      );
+      if (activeMembership !== null && activeMembership.status === 'active') {
+        throw new ForbiddenException();
+      }
+      if (!allowedFrom.includes(locked.status as CompanyStatus)) {
+        throw new ConflictException();
+      }
+
+      const now = new Date();
+      const data: Prisma.CompanyUncheckedUpdateInput = {
+        status: toStatus,
+        ...buildUpdate(now),
+      };
+      if (reason !== undefined && toStatus === CompanyStatus.suspended) {
+        data.suspendedReason = reason;
+      }
+
+      const updated = await this.repository.updateCompany(tx, companyId, data);
+      await this.audit.record(tx, {
+        actorUserId: actor,
+        actorType: AuditActorType.user,
+        action,
+        entityType: 'Company',
+        entityId: companyId,
+        companyId,
+        before: {
+          status: locked.status,
+          verifiedAt: locked.verifiedAt,
+          verifiedBy: locked.verifiedBy,
+          suspendedAt: locked.suspendedAt,
+          suspendedReason: locked.suspendedReason,
+        },
+        after: {
+          status: updated.status,
+          verifiedAt: updated.verifiedAt,
+          verifiedBy: updated.verifiedBy,
+          suspendedAt: updated.suspendedAt,
+          suspendedReason: updated.suspendedReason,
+          reason: reason ?? null,
+        },
+      });
+      return updated;
     });
   }
 

@@ -29,7 +29,10 @@ ENV HOST=0.0.0.0
 ENV PORT=4000
 ENV TMPDIR=/tmp
 
-COPY --from=build /deploy /app
+# Read-only signing-key and keyring files are bind-mounted here at runtime.
+RUN mkdir -p /run/secrets
+
+COPY --chown=node:node --from=build /deploy /app
 
 USER node
 

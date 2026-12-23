@@ -92,9 +92,8 @@ The durable background-processing mechanism for Excel imports must be selected b
 | `REDIS_URL` | `redis://host:6379` | conditional |
 | `QUEUE_PREFIX` | `xdealer` | no |
 
-OTP and API rate limiting remain required. The initial deployment must select an explicit strategy. In-memory
-limiting is only suitable for development or a single process; production multi-instance limiting requires a
-shared/distributed mechanism. No alternative infrastructure is selected here.
+OTP and API rate limiting remain required. Production uses the durable PostgreSQL `otp_rate_limit_attempts`
+table with a dedicated `OTP_RATE_LIMIT_HMAC_KEY`; in-memory limiting is development/test only.
 
 ### Trusted proxy — implemented (fail-closed)
 
@@ -125,6 +124,11 @@ auth; it does not bind the current runtime.
 | `OTP_TTL_MINUTES` | `5` | yes |
 | `OTP_MAX_ATTEMPTS` | `5` | yes |
 | `OTP_RESEND_SECONDS` | `60` | yes |
+| `OTP_RATE_LIMIT_HMAC_KEY` | `__32_byte_base64url__` | yes (production) |
+| `OTP_RATE_LIMIT_HMAC_KEY_VERSION` | `1` | yes (production) |
+| `OTP_DELIVERY_PROVIDER` | `devsms` | yes (production) |
+| `DEVSMS_API_TOKEN` | `__token__` | yes (when provider is devsms) |
+| `DEVSMS_SERVICE_NAME` | `XDealer` | yes (when provider is devsms) |
 | `COOKIE_DOMAIN` | `.xdealer.uz` | yes |
 | `COOKIE_SECURE` | `true` | yes |
 

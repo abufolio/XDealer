@@ -4,7 +4,7 @@ import { OtpCleanupService } from './otp-cleanup.service.js';
 
 describe('OtpCleanupService', () => {
   it('respects batch size and maximum batch count', async () => {
-    const cleanupExpired = vi.fn().mockResolvedValue({ otpCodes: 5, verificationGrants: 5 });
+    const cleanupExpired = vi.fn().mockResolvedValue({ otpCodes: 5, verificationGrants: 5, rateLimitAttempts: 5 });
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,
@@ -22,8 +22,8 @@ describe('OtpCleanupService', () => {
   it('stops early when a batch is smaller than the batch size', async () => {
     const cleanupExpired = vi
       .fn()
-      .mockResolvedValueOnce({ otpCodes: 5, verificationGrants: 5 })
-      .mockResolvedValueOnce({ otpCodes: 2, verificationGrants: 1 });
+      .mockResolvedValueOnce({ otpCodes: 5, verificationGrants: 5, rateLimitAttempts: 5 })
+      .mockResolvedValueOnce({ otpCodes: 2, verificationGrants: 1, rateLimitAttempts: 1 });
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,
@@ -38,7 +38,7 @@ describe('OtpCleanupService', () => {
   });
 
   it('computes the retention cutoff', async () => {
-    const cleanupExpired = vi.fn().mockResolvedValue({ otpCodes: 0, verificationGrants: 0 });
+    const cleanupExpired = vi.fn().mockResolvedValue({ otpCodes: 0, verificationGrants: 0, rateLimitAttempts: 0 });
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,

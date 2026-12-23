@@ -8,6 +8,7 @@ import { CompaniesModule } from '../companies/companies.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { getConfig } from '../config/env.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { PrismaService } from '../prisma/prisma.service.js';
 import {
   ACCESS_TOKEN_KEYRING,
   loadAccessTokenKeyring,
@@ -24,9 +25,11 @@ import { AuthRepository } from './auth.repository.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import type { OtpDeliveryProvider } from './otp-delivery.js';
 import { DisabledOtpDeliveryProvider, FakeOtpDeliveryProvider } from './otp-delivery.js';
+import { DevSmsOtpDeliveryProvider } from './devsms-otp-delivery.provider.js';
 import { TestOtpController } from './test-otp.controller.js';
 import { OtpCleanupService } from './otp-cleanup.service.js';
 import { OtpRepository } from './otp.repository.js';
+import { OTP_RATE_LIMITER, createOtpRateLimiter, type OtpRateLimiter } from './otp-rate-limiter.js';
 import { OtpAuthService } from './otp.service.js';
 import { Ed25519AccessTokenVerifier } from './ed25519-access-token-verifier.js';
 import { PermissionsGuard } from './permissions.guard.js';
@@ -68,7 +71,6 @@ export class AuthModule {
     const clock = options.clock ?? systemClock;
     const testMode = options.testMode === true;
     const fakeOtp = testMode ? new FakeOtpDeliveryProvider() : undefined;
-    const otpProvider = testMode && fakeOtp !== undefined ? fakeOtp : new DisabledOtpDeliveryProvider();
     return {
       global: true,
       module: AuthModule,
@@ -106,9 +108,33 @@ export class AuthModule {
         RefreshTokenRepository,
         SessionRepository,
         OtpRepository,
+        {
+          provide: OTP_RATE_LIMITER,
+          inject: [PrismaService],
+          useFactory: (prisma: PrismaService): OtpRateLimiter =>
+            createOtpRateLimiter(getConfig(), prisma),
+        },
         OtpAuthService,
         OtpCleanupService,
-        { provide: 'OTP_DELIVERY_PROVIDER', useValue: otpProvider },
+        {
+          provide: 'OTP_DELIVERY_PROVIDER',
+          useFactory: (): OtpDeliveryProvider => {
+            if (testMode && fakeOtp !== undefined) {
+              return fakeOtp;
+            }
+            const config = getConfig();
+            if (config.otpDelivery.provider === 'devsms') {
+              return new DevSmsOtpDeliveryProvider({
+                apiToken: config.otpDelivery.devsms.apiToken!,
+                serviceName: config.otpDelivery.devsms.serviceName!,
+              });
+            }
+            if (config.otpDelivery.provider === 'fake') {
+              return new FakeOtpDeliveryProvider();
+            }
+            return new DisabledOtpDeliveryProvider();
+          },
+        },
         ...(testMode && fakeOtp !== undefined
           ? [{ provide: FakeOtpDeliveryProvider, useValue: fakeOtp }]
           : []),

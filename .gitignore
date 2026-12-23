@@ -12,6 +12,7 @@ apps/api/src/generated/prisma/
 .env
 .env.*
 !.env.example
+!docker/production/.env.production.example
 
 # E2E generated artifacts (screenshots, traces, reports)
 e2e-artifacts/

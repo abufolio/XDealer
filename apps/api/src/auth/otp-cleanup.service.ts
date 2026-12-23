@@ -14,6 +14,7 @@ export interface OtpCleanupResult {
   readonly batches: number;
   readonly deletedOtpCodes: number;
   readonly deletedVerificationGrants: number;
+  readonly deletedRateLimitAttempts: number;
 }
 
 @Injectable()
@@ -48,6 +49,7 @@ export class OtpCleanupService {
     let batches = 0;
     let deletedOtpCodes = 0;
     let deletedVerificationGrants = 0;
+    let deletedRateLimitAttempts = 0;
     for (let i = 0; i < maxBatches; i += 1) {
       const result = await this.repository.transaction((tx) =>
         this.repository.cleanupExpired(tx, cutoff, batchSize),
@@ -55,7 +57,12 @@ export class OtpCleanupService {
       batches += 1;
       deletedOtpCodes += result.otpCodes;
       deletedVerificationGrants += result.verificationGrants;
-      if (result.otpCodes < batchSize && result.verificationGrants < batchSize) {
+      deletedRateLimitAttempts += result.rateLimitAttempts;
+      if (
+        result.otpCodes < batchSize &&
+        result.verificationGrants < batchSize &&
+        result.rateLimitAttempts < batchSize
+      ) {
         break;
       }
     }
@@ -64,6 +71,7 @@ export class OtpCleanupService {
       batches,
       deletedOtpCodes,
       deletedVerificationGrants,
+      deletedRateLimitAttempts,
     };
   }
 }

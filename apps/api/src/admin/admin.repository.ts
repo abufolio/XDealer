@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import type {
+  Company,
   Permission,
   Role,
   UserPermission,
@@ -167,6 +168,10 @@ export class AdminRepository {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(741852963)`;
   }
 
+  async lockCatalogProvisioning(tx: Prisma.TransactionClient): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(741852964)`;
+  }
+
   findRoleByCode(tx: Prisma.TransactionClient, code: string): Promise<Role | null> {
     return tx.role.findFirst({ where: { code } });
   }
@@ -201,6 +206,17 @@ export class AdminRepository {
       where: { roleId, permissionId },
       select: { roleId: true, permissionId: true },
     });
+  }
+
+  async findRolePermissionCodes(
+    tx: Prisma.TransactionClient,
+    roleId: string,
+  ): Promise<string[]> {
+    const rows = await tx.rolePermission.findMany({
+      where: { roleId },
+      select: { permission: { select: { code: true } } },
+    });
+    return rows.map((row) => row.permission.code);
   }
 
   createRolePermission(
@@ -391,5 +407,100 @@ export class AdminRepository {
     data: Prisma.UserPermissionUncheckedUpdateInput,
   ): Promise<UserPermission> {
     return tx.userPermission.update({ where: { id }, data });
+  }
+
+  findCompanyById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<Company | null> {
+    return tx.company.findFirst({ where: { id } });
+  }
+
+  async lockCompanyById(
+    tx: Prisma.TransactionClient,
+    id: string,
+  ): Promise<{
+    id: string;
+    status: string;
+    primaryUserId: string;
+    verifiedAt: Date | null;
+    verifiedBy: string | null;
+    suspendedAt: Date | null;
+    suspendedReason: string | null;
+    deletedAt: Date | null;
+  } | null> {
+    const rows = await tx.$queryRaw<
+      {
+        id: string;
+        status: string;
+        primaryUserId: string;
+        verifiedAt: Date | string | null;
+        verifiedBy: string | null;
+        suspendedAt: Date | string | null;
+        suspendedReason: string | null;
+        deletedAt: Date | string | null;
+      }[]
+    >`
+      SELECT "id", "status"::text AS "status", "primary_user_id" AS "primaryUserId",
+             "verified_at" AS "verifiedAt", "verified_by" AS "verifiedBy",
+             "suspended_at" AS "suspendedAt", "suspended_reason" AS "suspendedReason",
+             "deleted_at" AS "deletedAt"
+      FROM "companies"
+      WHERE "id" = ${id}::uuid
+      FOR UPDATE
+    `;
+    const row = rows[0];
+    if (row === undefined) {
+      return null;
+    }
+    return {
+      id: row.id,
+      status: row.status,
+      primaryUserId: row.primaryUserId,
+      verifiedAt:
+        row.verifiedAt === null
+          ? null
+          : row.verifiedAt instanceof Date
+            ? row.verifiedAt
+            : new Date(row.verifiedAt),
+      verifiedBy: row.verifiedBy,
+      suspendedAt:
+        row.suspendedAt === null
+          ? null
+          : row.suspendedAt instanceof Date
+            ? row.suspendedAt
+            : new Date(row.suspendedAt),
+      suspendedReason: row.suspendedReason,
+      deletedAt:
+        row.deletedAt === null
+          ? null
+          : row.deletedAt instanceof Date
+            ? row.deletedAt
+            : new Date(row.deletedAt),
+    };
+  }
+
+  async findActiveCompanyMembership(
+    tx: Prisma.TransactionClient,
+    companyId: string,
+    userId: string,
+  ): Promise<{ id: string; status: string } | null> {
+    const rows = await tx.$queryRaw<{ id: string; status: string }[]>`
+      SELECT "id", "status"::text AS "status"
+      FROM "company_members"
+      WHERE "company_id" = ${companyId}::uuid
+        AND "user_id" = ${userId}::uuid
+        AND "status" = 'active'
+      FOR SHARE
+    `;
+    return rows[0] ?? null;
+  }
+
+  updateCompany(
+    tx: Prisma.TransactionClient,
+    id: string,
+    data: Prisma.CompanyUncheckedUpdateInput,
+  ): Promise<Company> {
+    return tx.company.update({ where: { id }, data });
   }
 }

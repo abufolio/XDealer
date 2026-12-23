@@ -7,6 +7,11 @@ import {
   Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import {
+  AUTHORIZATION_CATALOG,
+  type AuthorizationPermissionCode,
+  type AuthorizationRoleDefinition,
+} from '@xdealer/shared';
 
 import { AuditActorType } from '../generated/prisma/enums.js';
 import type { Permission, Role } from '../generated/prisma/client.js';
@@ -24,23 +29,36 @@ import { AdminRepository } from './admin.repository.js';
 
 const ROLE_MANAGEMENT_PERMISSION = 'role:manage';
 const CATALOG_MODERATOR_ROLE_CODE = 'catalog_moderator';
-const CATALOG_MODERATOR_ROLE_NAME = 'Platform Catalog Moderator';
-const CATALOG_MODERATOR_ROLE_SCOPE = 'platform' as const;
 
-const CATALOG_PERMISSION_DEFINITIONS = [
-  {
-    code: 'catalog:create',
-    description: 'Create product catalog entries',
-  },
-  {
-    code: 'catalog:update',
-    description: 'Update product catalog entries',
-  },
-  {
-    code: 'catalog:archive',
-    description: 'Archive product catalog entries',
-  },
-] as const;
+const PERMISSION_DEFINITIONS_BY_CODE = new Map<
+  string,
+  { readonly code: AuthorizationPermissionCode; readonly description: string }
+>(
+  AUTHORIZATION_CATALOG.permissions.map((definition) => [
+    definition.code,
+    definition,
+  ]),
+);
+
+function getRoleDefinition(code: string): AuthorizationRoleDefinition {
+  const role = AUTHORIZATION_CATALOG.roles.find(
+    (definition) => definition.code === code,
+  );
+  if (role === undefined) {
+    throw new Error(`Missing authorization role definition: ${code}`);
+  }
+  return role;
+}
+
+function getPermissionDefinition(
+  code: AuthorizationPermissionCode,
+): { readonly code: AuthorizationPermissionCode; readonly description: string } {
+  const definition = PERMISSION_DEFINITIONS_BY_CODE.get(code);
+  if (definition === undefined) {
+    throw new Error(`Missing authorization permission definition: ${code}`);
+  }
+  return definition;
+}
 
 export interface CatalogProvisioningOptions {
   readonly dryRun?: boolean;
@@ -70,6 +88,13 @@ export interface ProvisionedRoleReport {
 export interface CatalogModeratorProvisioningReport {
   readonly dryRun: boolean;
   readonly role: ProvisionedRoleReport;
+  readonly permissions: readonly ProvisionedPermissionReport[];
+  readonly mappings: readonly ProvisionedMappingReport[];
+}
+
+export interface SystemCatalogProvisioningReport {
+  readonly dryRun: boolean;
+  readonly roles: readonly ProvisionedRoleReport[];
   readonly permissions: readonly ProvisionedPermissionReport[];
   readonly mappings: readonly ProvisionedMappingReport[];
 }
@@ -131,18 +156,39 @@ export class AuthorizationCatalogProvisioningService {
     });
 
     const dryRun = options.dryRun === true;
+    const roleDefinition = getRoleDefinition(CATALOG_MODERATOR_ROLE_CODE);
 
     return this.repository.transaction(async (tx) => {
-      const roleResult = await this.ensureRoleInTransaction(tx, actor, {
-        code: CATALOG_MODERATOR_ROLE_CODE,
-        name: CATALOG_MODERATOR_ROLE_NAME,
-        scope: CATALOG_MODERATOR_ROLE_SCOPE,
-      }, dryRun);
+      await this.repository.lockCatalogProvisioning(tx);
+      const result = await this.provisionRoleInTransaction(
+        tx,
+        actor,
+        roleDefinition,
+        dryRun,
+      );
+      return { dryRun, ...result };
+    });
+  }
+
+  async provisionSystemCatalog(
+    actorId: string,
+    options: CatalogProvisioningOptions = {},
+  ): Promise<SystemCatalogProvisioningReport> {
+    const actor = requireUuid(actorId);
+    await requireAuthorization(this.authorization, {
+      actorUserId: actor,
+      permission: ROLE_MANAGEMENT_PERMISSION,
+      companyId: null,
+    });
+
+    const dryRun = options.dryRun === true;
+
+    return this.repository.transaction(async (tx) => {
+      await this.repository.lockCatalogProvisioning(tx);
 
       const permissionResults: ProvisionedPermissionReport[] = [];
-      const mappingResults: ProvisionedMappingReport[] = [];
-
-      for (const definition of CATALOG_PERMISSION_DEFINITIONS) {
+      const permissionResultsByCode = new Map<string, EnsurePermissionResult>();
+      for (const definition of AUTHORIZATION_CATALOG.permissions) {
         const permissionResult = await this.ensurePermissionInTransaction(
           tx,
           actor,
@@ -152,38 +198,32 @@ export class AuthorizationCatalogProvisioningService {
           },
           dryRun,
         );
+        permissionResultsByCode.set(definition.code, permissionResult);
         permissionResults.push({
           code: permissionResult.permission.code,
           id: permissionResult.permission.id,
           created: permissionResult.created,
           description: permissionResult.permission.description ?? null,
         });
+      }
 
-        const mappingResult = await this.ensureRolePermissionInTransaction(
+      const roleResults: ProvisionedRoleReport[] = [];
+      const mappingResults: ProvisionedMappingReport[] = [];
+      for (const roleDefinition of AUTHORIZATION_CATALOG.roles) {
+        const result = await this.provisionRoleInTransaction(
           tx,
           actor,
-          {
-            roleId: roleResult.role.id,
-            permissionId: permissionResult.permission.id,
-          },
+          roleDefinition,
           dryRun,
+          permissionResultsByCode,
         );
-        mappingResults.push({
-          roleId: roleResult.role.id,
-          permissionId: permissionResult.permission.id,
-          permissionCode: permissionResult.permission.code,
-          created: mappingResult.created,
-        });
+        roleResults.push(result.role);
+        mappingResults.push(...result.mappings);
       }
 
       return {
         dryRun,
-        role: {
-          code: roleResult.role.code,
-          id: roleResult.role.id,
-          created: roleResult.created,
-          scope: roleResult.role.scope as 'platform' | 'company',
-        },
+        roles: roleResults,
         permissions: permissionResults,
         mappings: mappingResults,
       };
@@ -360,6 +400,85 @@ export class AuthorizationCatalogProvisioningService {
     return this.ensureRolePermission(actorId, input, options);
   }
 
+  private async provisionRoleInTransaction(
+    tx: Prisma.TransactionClient,
+    actor: string,
+    roleDefinition: AuthorizationRoleDefinition,
+    dryRun: boolean,
+    permissionResultsByCode?: ReadonlyMap<string, EnsurePermissionResult>,
+  ): Promise<{
+    readonly role: ProvisionedRoleReport;
+    readonly permissions: ProvisionedPermissionReport[];
+    readonly mappings: ProvisionedMappingReport[];
+  }> {
+    const roleResult = await this.ensureRoleInTransaction(
+      tx,
+      actor,
+      {
+        code: roleDefinition.code,
+        name: roleDefinition.name,
+        scope: roleDefinition.scope,
+      },
+      dryRun,
+    );
+
+    const existingPermissionCodes = await this.repository.findRolePermissionCodes(
+      tx,
+      roleResult.role.id,
+    );
+    const expectedCodes = new Set<string>(roleDefinition.permissions);
+    if (existingPermissionCodes.some((code) => !expectedCodes.has(code))) {
+      throw new UnprocessableEntityException();
+    }
+
+    const permissionResults: ProvisionedPermissionReport[] = [];
+    const mappingResults: ProvisionedMappingReport[] = [];
+    for (const permissionCode of roleDefinition.permissions) {
+      let permissionResult = permissionResultsByCode?.get(permissionCode);
+      if (permissionResult === undefined) {
+        permissionResult = await this.ensurePermissionInTransaction(
+          tx,
+          actor,
+          getPermissionDefinition(permissionCode),
+          dryRun,
+        );
+      }
+      permissionResults.push({
+        code: permissionResult.permission.code,
+        id: permissionResult.permission.id,
+        created: permissionResult.created,
+        description: permissionResult.permission.description ?? null,
+      });
+
+      const mappingResult = await this.ensureRolePermissionInTransaction(
+        tx,
+        actor,
+        {
+          roleId: roleResult.role.id,
+          permissionId: permissionResult.permission.id,
+        },
+        dryRun,
+      );
+      mappingResults.push({
+        roleId: roleResult.role.id,
+        permissionId: permissionResult.permission.id,
+        permissionCode: permissionResult.permission.code,
+        created: mappingResult.created,
+      });
+    }
+
+    return {
+      role: {
+        code: roleResult.role.code,
+        id: roleResult.role.id,
+        created: roleResult.created,
+        scope: roleResult.role.scope as 'platform' | 'company',
+      },
+      permissions: permissionResults,
+      mappings: mappingResults,
+    };
+  }
+
   private async ensureRoleInTransaction(
     tx: Prisma.TransactionClient,
     actor: string,
@@ -368,7 +487,7 @@ export class AuthorizationCatalogProvisioningService {
   ): Promise<EnsureRoleResult> {
     const existing = await this.repository.findRoleByCode(tx, input.code);
     if (existing !== null) {
-      if (existing.scope !== input.scope) {
+      if (existing.scope !== input.scope || existing.name !== input.name) {
         throw new UnprocessableEntityException();
       }
       return {
@@ -518,7 +637,7 @@ export class AuthorizationCatalogProvisioningService {
       actorType: AuditActorType.user,
       action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.rolePermissionMapped,
       entityType: 'RolePermission',
-      entityId: `${input.roleId}:${input.permissionId}`,
+      entityId: null,
       after: {
         roleId: input.roleId,
         permissionId: input.permissionId,

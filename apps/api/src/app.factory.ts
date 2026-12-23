@@ -9,7 +9,7 @@
  */
 
 import helmet from 'helmet';
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 
 import { AppModule } from './app.module.js';
@@ -121,16 +121,32 @@ export function configureApplication(
   }
 }
 
+function createRegisteredAppModule(options: { testMode?: boolean } = {}) {
+  return AppModule.register({ testMode: options.testMode === true });
+}
+
 export async function createApplication(
   config: AppConfig,
   logger: AppLogger,
   options: { testMode?: boolean } = {},
 ): Promise<INestApplication> {
-  const app = await NestFactory.create(AppModule.register({ testMode: options.testMode === true }), {
+  const app = await NestFactory.create(createRegisteredAppModule(options), {
     logger,
     bufferLogs: true,
   });
   app.useLogger(logger);
   configureApplication(app, config, logger);
   return app;
+}
+
+/**
+ * Build a Nest application context for CLI commands.
+ *
+ * Uses the same registered module graph as the HTTP application, but never
+ * creates or listens on an HTTP server.
+ */
+export async function createCliApplicationContext(): Promise<INestApplicationContext> {
+  return NestFactory.createApplicationContext(createRegisteredAppModule(), {
+    logger: ['error', 'warn'],
+  });
 }

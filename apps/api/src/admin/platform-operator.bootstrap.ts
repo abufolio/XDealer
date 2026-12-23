@@ -228,7 +228,7 @@ export class PlatformOperatorBootstrapService {
         actorType: AuditActorType.system,
         action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.rolePermissionMapped,
         entityType: 'RolePermission',
-        entityId: `${roleId}:${permissionId}`,
+        entityId: null,
         after: { roleId, permissionId },
       });
       createdCount += 1;

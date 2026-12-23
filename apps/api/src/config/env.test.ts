@@ -298,6 +298,11 @@ describe('production validation', () => {
       DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
       TRUSTED_PROXY_CIDRS: '10.0.0.2',
       OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
+      OTP_RATE_LIMIT_HMAC_KEY: 'ychkX817TnZdQPEf1NNZpilvJB8hkYvFGfz9Hi6HksA',
+      OTP_RATE_LIMIT_HMAC_KEY_VERSION: '1',
+      OTP_DELIVERY_PROVIDER: 'devsms',
+      DEVSMS_API_TOKEN: 'test-token',
+      DEVSMS_SERVICE_NAME: 'XDealer',
     };
   }
 
@@ -525,6 +530,11 @@ describe('OTP configuration', () => {
       DATABASE_URL: 'postgresql://xdealer:prod-password@db.internal:5432/xdealer?schema=public',
       TRUSTED_PROXY_CIDRS: '10.0.0.2',
       OTP_SECRET: 'test-secret-abcdefghijklmnopqrstuvwxyz1234',
+      OTP_RATE_LIMIT_HMAC_KEY: 'ychkX817TnZdQPEf1NNZpilvJB8hkYvFGfz9Hi6HksA',
+      OTP_RATE_LIMIT_HMAC_KEY_VERSION: '1',
+      OTP_DELIVERY_PROVIDER: 'devsms',
+      DEVSMS_API_TOKEN: 'test-token',
+      DEVSMS_SERVICE_NAME: 'XDealer',
     });
 
     expect(config.isProduction).toBe(true);

@@ -130,8 +130,8 @@ describe('TestOtpController fails closed', () => {
   function makeController() {
     const delivery = new FakeOtpDeliveryProvider();
     delivery.sent.push(
-      { phone: '+998900000001', code: '111111' },
-      { phone: '+998900000002', code: '222222' },
+      { phone: '+998900000001', code: '111111', idempotencyKey: 'id-1' },
+      { phone: '+998900000002', code: '222222', idempotencyKey: 'id-2' },
     );
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const prisma = { otpCode: { deleteMany } } as unknown as PrismaService;

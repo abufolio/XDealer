@@ -2,9 +2,7 @@ import 'reflect-metadata';
 
 import { pathToFileURL } from 'node:url';
 
-import { NestFactory } from '@nestjs/core';
-
-import { AppModule } from '../app.module.js';
+import { createCliApplicationContext } from '../app.factory.js';
 import { loadConfig } from '../config/env.js';
 import { OtpCleanupService } from '../auth/otp-cleanup.service.js';
 
@@ -77,9 +75,7 @@ async function main(): Promise<void> {
   const config = loadConfig(process.env);
   assertProductionCleanupAllowed(config.isProduction, options.confirmProduction);
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
-  });
+  const app = await createCliApplicationContext();
   try {
     const service = app.get(OtpCleanupService);
     const report = await service.cleanup({

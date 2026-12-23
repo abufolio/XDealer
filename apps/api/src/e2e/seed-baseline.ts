@@ -1,26 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+
+import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
 
 import { loadConfig } from '../config/env.js';
 import { connectVerifiedE2eDatabase, type E2eEnvironment } from './database-safety.js';
-
-const ROLES = [
-  ['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'store_user', 'Store User'],
-  ['ffffffff-ffff-4fff-8fff-ffffffffffff', 'dealer_owner', 'Dealer Owner'],
-] as const;
-
-const PERMISSIONS = [
-  ['11111111-2222-4222-8222-222222222221', 'search:read'],
-  ['11111111-2222-4222-8222-222222222222', 'contact:create'],
-  ['11111111-2222-4222-8222-222222222223', 'offer:read'],
-  ['11111111-2222-4222-8222-222222222224', 'offer:create'],
-  ['11111111-2222-4222-8222-222222222225', 'offer:update'],
-  ['11111111-2222-4222-8222-222222222226', 'offer:archive'],
-] as const;
-
-const ROLE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
-  store_user: ['search:read', 'contact:create'],
-  dealer_owner: ['offer:read', 'offer:create', 'offer:update', 'offer:archive'],
-};
 
 const SEED_USERS = [
   [
@@ -36,10 +20,9 @@ const SEED_USERS = [
 ] as const;
 
 /**
- * Idempotently restore only the E2E baseline catalog rows: the two seed users
- * required by the database safety guard, the company roles and the permission
- * catalog used by per-test authorization fixtures. It never truncates and
- * never touches records outside these known fixture codes/ids.
+ * Idempotently restore only the E2E baseline rows from the shared canonical
+ * authorization catalog and the two seed users required by the database safety
+ * guard. It never truncates and never assigns roles to users.
  */
 export async function ensureE2eBaseline(env: E2eEnvironment = process.env): Promise<void> {
   const config = loadConfig(env);
@@ -48,33 +31,33 @@ export async function ensureE2eBaseline(env: E2eEnvironment = process.env): Prom
   try {
     await client.query('BEGIN');
 
-    for (const [id, code, name] of ROLES) {
+    for (const role of AUTHORIZATION_CATALOG.roles) {
       await client.query(
         `INSERT INTO roles (id, code, name, scope)
-         VALUES ($1::uuid, $2, $3, 'company')
+         VALUES ($1::uuid, $2, $3, $4)
          ON CONFLICT (code) DO NOTHING`,
-        [id, code, name],
+        [randomUUID(), role.code, role.name, role.scope],
       );
     }
 
-    for (const [id, code] of PERMISSIONS) {
+    for (const permission of AUTHORIZATION_CATALOG.permissions) {
       await client.query(
-        `INSERT INTO permissions (id, code)
-         VALUES ($1::uuid, $2)
+        `INSERT INTO permissions (id, code, description)
+         VALUES ($1::uuid, $2, $3)
          ON CONFLICT (code) DO NOTHING`,
-        [id, code],
+        [randomUUID(), permission.code, permission.description],
       );
     }
 
-    for (const [roleCode, permissionCodes] of Object.entries(ROLE_PERMISSIONS)) {
-      for (const permissionCode of permissionCodes) {
+    for (const role of AUTHORIZATION_CATALOG.roles) {
+      for (const permissionCode of role.permissions) {
         await client.query(
           `INSERT INTO role_permissions (role_id, permission_id)
            SELECT r.id, p.id
              FROM roles r, permissions p
             WHERE r.code = $1 AND p.code = $2
            ON CONFLICT DO NOTHING`,
-          [roleCode, permissionCode],
+          [role.code, permissionCode],
         );
       }
     }

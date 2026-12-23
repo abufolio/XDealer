@@ -24,6 +24,27 @@ export function normalizeIp(value: string | undefined): string | undefined {
   }
 }
 
+/**
+ * Strictly parse and canonicalize a client IP for rate-limit identity.
+ *
+ * Returns null for missing, malformed, whitespace-padded or zone-scoped input.
+ * IPv4-mapped IPv6 becomes IPv4. IPv6 textual forms become the canonical
+ * compressed lowercase form, so equivalent forms produce the same identity.
+ */
+export function canonicalizeClientIp(value: string | undefined): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.trim() !== value) {
+    return null;
+  }
+  if (value.includes('%')) {
+    return null;
+  }
+  try {
+    return ipaddr.process(value).toString();
+  } catch {
+    return null;
+  }
+}
+
 /** Whether a socket peer address is in the trusted CIDR allowlist. */
 export function isTrustedPeer(
   peer: string | undefined,
