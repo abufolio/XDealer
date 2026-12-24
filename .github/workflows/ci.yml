@@ -82,3 +82,97 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  api-postgres:
+    name: API PostgreSQL integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: xdealer_test
+          POSTGRES_PASSWORD: test-password
+          POSTGRES_DB: xdealer_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U xdealer_test -d xdealer_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://xdealer_test:test-password@127.0.0.1:5432/xdealer_test?schema=public
+    steps:
+      - name: Checkout
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        # actions/setup-node v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+
+      - name: Set up pnpm
+        # pnpm/action-setup v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.29.0
+          run_install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # PostgreSQL tests import @xdealer/shared, whose exports point at dist.
+      # Build the workspace package before running the tests.
+      - name: Build shared package
+        run: pnpm --filter @xdealer/shared build
+
+      # Push the existing Prisma schema into the disposable CI PostgreSQL
+      # service only. No production database, migration, or schema change.
+      - name: Provision disposable PostgreSQL schema
+        run: pnpm --filter @xdealer/api exec prisma db push
+
+      - name: PostgreSQL integration tests
+        run: pnpm --filter @xdealer/api test:pg
+
+  web-e2e:
+    name: Web E2E (mocked)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        # actions/setup-node v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+
+      - name: Set up pnpm
+        # pnpm/action-setup v6.1.1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.29.0
+          run_install: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared and web packages
+        run: |
+          pnpm --filter @xdealer/shared build
+          pnpm --filter @xdealer/web build
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @xdealer/web exec playwright install --with-deps chromium
+
+      - name: Run mocked web E2E tests
+        run: pnpm test:e2e:mock
