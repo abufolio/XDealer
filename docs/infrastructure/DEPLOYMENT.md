@@ -142,6 +142,11 @@ curl -fsS https://api.xdealer.uz/api/v1/health
 `/health/ready` is used by the load balancer and monitoring. It is the one route outside the `/api/v1` global
 prefix, so the path has no version segment. Core readiness needs the database only.
 
+Container health for Nginx uses a loopback-only HTTP listener on `127.0.0.1:8081` at `/healthz`. It proxies to the
+API liveness endpoint `http://api:4000/api/v1/health`, is not published to the host, and is not reachable from other
+containers. It does not depend on the public TLS certificate identity. Public certificate validity and expiry stay in
+external monitoring.
+
 Core catalog, search and offer-comparison readiness must not fail when upload storage is unavailable. Report the
 S3-compatible storage as a separate dependency capability, not as part of core readiness. When storage is
 unavailable, upload operations return `DEPENDENCY_UNAVAILABLE` (503, `backend/ERROR_HANDLING.md` §3).
@@ -149,9 +154,26 @@ unavailable, upload operations return `DEPENDENCY_UNAVAILABLE` (503, `backend/ER
 `[PROPOSED]` S3-compatible is the interface baseline from the TZ. It is not an approved vendor: the storage vendor
 decision (O-3) remains open and no production provider is selected. Local development may use MinIO.
 
-Runtime status: `GET /api/v1/health` answers `200` today. `GET /health/ready` answers `503` with
-`{"status":"not_ready","dependencies":{"database":"not_configured","storage":"not_configured"}}` until the
-database client exists. A probe must not count this `503` as a broken deployment yet.
+### Readiness contract
+
+The probe contract is explicit and covered by unit and HTTP tests (`REL-005`).
+
+- `GET /api/v1/health` is liveness only. It returns `200` with `{ "status": "ok", "service": "xdealer-api" }`
+  while the process can serve requests. It never checks a dependency, so a database outage does not fail
+  liveness. Orchestrators use it to decide whether to restart the process.
+- `GET /health/ready` is readiness. It is public, sits outside the `/api/v1` global prefix, and is used by the load
+  balancer and monitoring to decide traffic routing. A `503` means "remove this instance from routing", not
+  "restart the process".
+- Blocking dependency: PostgreSQL only. The probe runs `SELECT 1` with a bounded 1000 ms timeout. A query error or a
+  timeout fails closed and reports `not_ready`.
+- Response contract:
+  - `200` with `{ "status": "ready", "dependencies": { "database": "ok", "storage": "not_configured" } }`
+  - `503` with `{ "status": "not_ready", "dependencies": { "database": "unavailable", "storage": "not_configured" } }`
+  - The `503` body is a fixed machine contract and is not wrapped in the error envelope.
+- Non-blocking and optional dependencies: `storage` is reported separately and never changes core readiness status.
+  Redis is not part of readiness while deferred. OTP delivery (DevSMS), Telegram, and other external services are not
+  probed by readiness.
+- Recovery is automatic: the probe becomes ready again when the next bounded database ping succeeds.
 
 ## 7. Secrets
 

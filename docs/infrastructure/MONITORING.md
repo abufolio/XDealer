@@ -81,8 +81,10 @@ A storage outage must not mark the API unready. Upload operations return `DEPEND
 an interface recommendation, not an approved vendor; the storage vendor decision (O-3) remains open.
 
 Readiness sits outside the `/api/v1` global prefix. Do not add a version segment to the readiness path.
-Both endpoints exist today. Readiness returns `503` with `status: "not_ready"` and
-`database: "not_configured"` until the database client exists, so an alert on it will fire before that step.
+Both endpoints exist today. With a reachable database, `GET /health/ready` returns `200` with
+`status: "ready"`; when the database is unreachable or the 1000 ms ping times out, it returns `503` with
+`status: "not_ready"` and `database: "unavailable"`. `storage` stays `not_configured` until a storage client exists
+and never blocks core readiness. The complete readiness contract is in [DEPLOYMENT.md](./DEPLOYMENT.md) §6.
 
 ## 7. Dashboards
 

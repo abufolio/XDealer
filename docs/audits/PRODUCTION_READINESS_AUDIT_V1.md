@@ -398,6 +398,7 @@ Evidence:
 - Owner approval: no.
 - Schema migration: no.
 - External operator action: no.
+- Remediation status (2026-12-24): **COMPLETE (implemented and locally validated; production Compose health status not verified)**. The health check no longer uses loopback HTTPS or `--no-check-certificate`. `docker/production/nginx/default.conf` now has a loopback-only listener on `127.0.0.1:8081` with `location = /healthz` proxying to `http://api:4000/api/v1/health`. `docker/production/docker-compose.yml` now runs `wget -q -O /dev/null http://127.0.0.1:8081/healthz`. `scripts/production-compose-policy.mjs` and `scripts/verify-production-compose.mjs` reject missing healthchecks, loopback HTTPS or certificate-bypass flags, and wrong targets with three negative cases. `scripts/verify-production-nginx-health.mjs` verified on a disposable local Docker topology that Docker health status becomes `healthy` with a certificate that does not cover `127.0.0.1`, the listener is not reachable from another container, and health status becomes `unhealthy` when the API upstream stops. Evidence is local repository and disposable local Docker only; see roadmap §16.
 
 ### INF-003 — No backup or restore procedure is documented
 
@@ -454,6 +455,7 @@ Evidence:
 - Owner approval: no.
 - Schema migration: no.
 - External operator action: no.
+- Remediation status (2026-12-24): **COMPLETE (implemented, locally validated, and Docker Engine runtime limits verified on the local development host)**. `docker/production/docker-compose.yml` now sets positive CPU and memory limits under `deploy.resources.limits` for `api` (1.00 CPU, 512 MiB), `web` (0.50 CPU, 512 MiB), and `nginx` (0.25 CPU, 128 MiB). `pnpm test:compose` validates the real `docker compose config --format json` output with placeholder-only environment values and 6 negative cases. A separate temporary fixture using the extracted limits and the local `node:24.24.0-alpine` image verified Docker `HostConfig.Memory`/`NanoCpus` and cgroup v2 `memory.max`/`cpu.max` for all three services on Docker Engine 29.10.2 (Compose v5.8.1, cgroup v2). Evidence is local repository, local Compose configuration validation, and local Docker Engine runtime verification only; production host sizing and production runtime enforcement are not measured. See roadmap §15.
 
 ## 7. Frontend findings
 
