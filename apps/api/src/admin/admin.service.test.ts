@@ -286,6 +286,44 @@ describe('AdminService', () => {
       expect(audit.record).not.toHaveBeenCalled();
     });
 
+    it('retries when the Prisma pg adapter reports the index under driverAdapterError', async () => {
+      const existing = makeRoleRow();
+      const tx2 = { marker: 'second-transaction', $transaction: vi.fn() };
+      let attempt = 0;
+      repository.transaction.mockImplementation(
+        async (operation: (client: unknown) => Promise<unknown>) =>
+          operation(attempt++ === 0 ? tx : tx2),
+      );
+      repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
+      repository.lockActivePlatformRole
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing);
+      repository.createUserRole.mockRejectedValueOnce(
+        uniqueErrorWithMeta({
+          driverAdapterError: {
+            name: 'DriverAdapterError',
+            cause: {
+              originalCode: '23505',
+              kind: 'UniqueConstraintViolation',
+              constraint: { index: 'user_roles_active_unique' },
+              table: 'user_roles',
+            },
+          },
+          modelName: 'UserRole',
+        }),
+      );
+
+      const result = await service.grantPlatformRole(ACTOR_ID, {
+        userId: USER_ID,
+        roleId: ROLE_ID,
+      });
+
+      expect(result).toBe(existing);
+      expect(repository.transaction).toHaveBeenCalledTimes(2);
+      expect(repository.findRoleById.mock.calls.map((call) => call[0])).toEqual([tx, tx2]);
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
     it('returns a deterministic conflict after one retry when the named conflict persists', async () => {
       repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
       repository.lockActivePlatformRole.mockResolvedValue(null);
@@ -307,6 +345,18 @@ describe('AdminService', () => {
       ['array target column list', uniqueErrorWithMeta({ target: ['user_id', 'role_id'] })],
       ['unknown constraintName', uniqueErrorWithMeta({ constraintName: 'other_index' })],
       ['unknown index', uniqueErrorWithMeta({ index: 'other_index' })],
+      [
+        'driver adapter unknown index',
+        uniqueErrorWithMeta({
+          driverAdapterError: { cause: { constraint: { index: 'other_index' } } },
+        }),
+      ],
+      [
+        'driver adapter constraint without index',
+        uniqueErrorWithMeta({
+          driverAdapterError: { cause: { constraint: { name: 'user_roles_active_unique' } } },
+        }),
+      ],
     ])('does not retry an unexpected unique violation (%s)', async (_name, error) => {
       repository.findRoleById.mockResolvedValue({ id: ROLE_ID, scope: 'platform' });
       repository.lockActivePlatformRole.mockResolvedValue(null);

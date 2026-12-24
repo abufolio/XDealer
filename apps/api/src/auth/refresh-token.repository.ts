@@ -100,7 +100,8 @@ const SESSION_SELECT = {
  * then refresh-token rows. Rotation uses an atomic compare-and-set predicate
  * on `refresh_tokens` (`revokedAt IS NULL AND replacedBy IS NULL AND
  * expiresAt > now`) so two concurrent requests cannot both consume the same
- * token. PostgreSQL row-lock behavior still requires real-database proof.
+ * token. PostgreSQL row-lock behavior is proven by the concurrent rotation
+ * test in `refresh-token.pg.test.ts`.
  */
 @Injectable()
 export class RefreshTokenRepository {

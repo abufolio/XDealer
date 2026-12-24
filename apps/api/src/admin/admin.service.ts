@@ -110,6 +110,35 @@ function validateExpiresAt(expiresAt: unknown): Date {
   return expiresAt;
 }
 
+function explicitUniqueIndexName(meta: Record<string, unknown>): string | null {
+  for (const field of ['constraint', 'constraintName', 'index'] as const) {
+    const value = meta[field];
+    if (typeof value === 'string' && value.length > 0) {
+      return value;
+    }
+  }
+  // Prisma 7 with the pg driver adapter wraps the PostgreSQL 23505 detail
+  // under `meta.driverAdapterError.cause.constraint.index` (verified against
+  // PostgreSQL 16). Read only the explicit index name, never `target`.
+  const adapterError = meta['driverAdapterError'];
+  if (typeof adapterError !== 'object' || adapterError === null) {
+    return null;
+  }
+  const cause = (adapterError as Record<string, unknown>)['cause'];
+  if (typeof cause !== 'object' || cause === null) {
+    return null;
+  }
+  const constraint = (cause as Record<string, unknown>)['constraint'];
+  if (typeof constraint === 'string' && constraint.length > 0) {
+    return constraint;
+  }
+  if (typeof constraint !== 'object' || constraint === null) {
+    return null;
+  }
+  const index = (constraint as Record<string, unknown>)['index'];
+  return typeof index === 'string' && index.length > 0 ? index : null;
+}
+
 function violatedUniqueIndex(error: unknown): string | null {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
     return null;
@@ -118,17 +147,10 @@ function violatedUniqueIndex(error: unknown): string | null {
   if (typeof meta !== 'object' || meta === null) {
     return null;
   }
-  const record = meta as Record<string, unknown>;
-  for (const field of ['constraint', 'constraintName', 'index'] as const) {
-    const value = record[field];
-    if (typeof value === 'string' && value.length > 0) {
-      return value;
-    }
-  }
   // `meta.target` (string or array) is a field/column list, not a reliable
   // name for a specific partial unique index. Ignore it so an unknown or
   // ambiguous constraint is never retried.
-  return null;
+  return explicitUniqueIndexName(meta as Record<string, unknown>);
 }
 
 function isExpectedUniqueViolation(error: unknown, expected: readonly string[]): boolean {
