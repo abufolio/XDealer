@@ -39,7 +39,7 @@ A task may belong to more than one class. Operator and production tasks are neve
 
 | Task | Audit ID | Title | Severity | Domain | Status | Evidence | Actual risk | Proposed remediation | Acceptance criteria | Required proof | Dependencies | Blocking | Owner | Schema | Operator | Production | Complexity |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| REL-001 | REL-001 | PostgreSQL integration tests are not in CI | P1 | Reliability | PARTIALLY COMPLETE | `.github/workflows/ci.yml` (`api-postgres` job with `@xdealer/shared` build, disposable `postgres:16`, `prisma db push`, `test:pg`); `apps/api/package.json`; `docs/backend/AUTHENTICATION.md`; local evidence §11 and §12 (12 files, 130 tests). CI run pending (no commit/push); `verify` job baseline failures fixed locally (§13) | Database regressions reach production | Add disposable PostgreSQL service to CI | `test:pg` passes in CI | CI run | None | None | NO | NO | NO | NO | M |
+| REL-001 | REL-001 | PostgreSQL integration tests are not in CI | P1 | Reliability | COMPLETE | `.github/workflows/ci.yml` (`api-postgres` job with `@xdealer/shared` build, disposable `postgres:16`, `prisma db push`, `test:pg`); `apps/api/package.json`; `docs/backend/AUTHENTICATION.md`; local evidence §11-§13 (12 files, 130 tests); hosted CI run 51558947974 on commit f4619f4ac0aaeefbea36bde8f0516abae516e35e: API PostgreSQL integration job SUCCESS (12 files, 130 tests) | Database regressions reach production | Add disposable PostgreSQL service to CI | `test:pg` passes in CI | CI run | None | None | NO | NO | NO | NO | M |
 | REL-002 | REL-002 | Refresh-token rotation concurrency is unproven | P1 | Reliability | COMPLETE | `apps/api/src/auth/refresh-token.repository.ts`; `apps/api/src/auth/refresh-token.pg.test.ts`; local evidence §11 and §14 (exactly one success and one `AUTH_REFRESH_REUSE` across 20 iterations; assertion hardening and 5 repeated local PostgreSQL runs) | Duplicate session or failed reuse detection | Run two parallel refresh requests on PostgreSQL | One success, one reuse result | Concurrent integration test | Disposable PostgreSQL | None | NO | NO | NO | NO | M |
 | REL-003 | REL-003 | Contact rate limiting is in-memory only | P2 | Reliability | OPEN | `apps/api/src/contact-events/contact-rate-limiter.ts` lines 1-20 | Limits bypassed across instances | Implement durable or shared limiting before scaling | Multi-instance enforcement | Multi-instance test | Architecture decision | None | NO | MAYBE | NO | NO | L |
 | REL-004 | REL-004 | Graceful shutdown is not verified | P2 | Reliability | COMPLETE | `apps/api/src/main.ts`; `apps/api/src/app.factory.ts`; `apps/api/src/prisma/prisma.service.ts`; `apps/api/src/graceful-shutdown.test.ts`; `docker/production/docker-compose.yml`; local evidence §11 | In-flight requests fail during deploy | Enable and test shutdown hooks | Clean container stop | Container stop test | None | None | NO | NO | NO | NO | S |
@@ -72,7 +72,7 @@ A task may belong to more than one class. Operator and production tasks are neve
 | Task | Audit ID | Title | Severity | Domain | Status | Evidence | Actual risk | Proposed remediation | Acceptance criteria | Required proof | Dependencies | Blocking | Owner | Schema | Operator | Production | Complexity |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | FE-001 | FE-001 | Browser session does not survive reload | P2 | Frontend | OPEN | `apps/web/src/lib/api/client.ts`; `apps/web/src/providers/SessionProvider.tsx` | User friction | Decide production token transport or document limit | Documented and tested behavior | Browser reload test | Architecture decision | None | YES | NO | NO | NO | M |
-| FE-002 | FE-002 | Web E2E tests are not in CI | P1 | Frontend/Testing | PARTIALLY COMPLETE | `.github/workflows/ci.yml` (`web-e2e` job); `apps/web/playwright.config.ts`; `apps/web/package.json`; `apps/web/scripts/start-standalone.mjs`; `apps/web/e2e/mocked/auth-mocked.spec.ts`; local evidence §11, §12, §13, and §14 (13 mocked E2E tests passed with the built standalone server; `verify` job baseline failures fixed locally). CI run pending (no commit/push) | UI regressions reach production | Add E2E job to CI | E2E passes in CI | CI run | None | None | YES | NO | NO | NO | M |
+| FE-002 | FE-002 | Web E2E tests are not in CI | P1 | Frontend/Testing | COMPLETE | `.github/workflows/ci.yml` (`web-e2e` job); `apps/web/playwright.config.ts`; `apps/web/package.json`; `apps/web/scripts/start-standalone.mjs`; `apps/web/e2e/mocked/auth-mocked.spec.ts`; local evidence §11-§14 (13 mocked E2E tests passed with the built standalone server); hosted CI run 51558947974 on commit f4619f4ac0aaeefbea36bde8f0516abae516e35e: Web E2E (mocked) job SUCCESS (13 tests) | UI regressions reach production | Add E2E job to CI | E2E passes in CI | CI run | None | None | YES | NO | NO | NO | M |
 | FE-003 | FE-003 | Frontend API base URL uses public configuration only | P2 | Frontend | VERIFIED | `apps/web/src/lib/api/client.ts` lines 118-145 | None identified | No change required | No server secrets exposed | Build inspection | None | None | NO | NO | NO | NO | S |
 
 ### 3.6 Operations findings
@@ -942,3 +942,16 @@ Baseline: branch `main`, HEAD `8896f83c04efbe93f90d05a792c06bd1ae33600a`. All pr
 - `git diff --check`: exit 0.
 - `git status --porcelain -- apps/api/prisma`: empty output; no schema or migration changes.
 - PostgreSQL integration tests were not run: no database schema, migration, query, repository, or API code changed.
+
+## 14. Hosted CI verification (2026-12-24)
+
+- Branch: `chore/production-readiness-remediation`
+- Run: https://github.com/abufolio/XDealer/actions/runs/51558947974
+- Commit: `f4619f4ac0aaeefbea36bde8f0516abae516e35e`
+- `verify`: SUCCESS
+- `api-postgres`: SUCCESS (12 test files, 130 tests)
+- `web-e2e`: SUCCESS (13 mocked E2E tests)
+- Overall run: SUCCESS
+- PR #1 remains open and unmerged.
+- `REL-001` and `FE-002` are now COMPLETE based on hosted CI evidence.
+- All seven P0 findings remain open or NOT VERIFIED. Overall Production Readiness remains FAIL.

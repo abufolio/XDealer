@@ -629,5 +629,80 @@ Phase 4 — CI and operations:
 - Overall Production Readiness: FAIL
 
 The platform may be suitable for a controlled internal test after Phase 1 and Phase 2 are complete. It is not suitable for a public or customer-facing pilot until all P0 items are closed and verified.
+
+## 12. Verification addendum (2026-12-24)
+
+This addendum preserves the historical audit above and records later verification evidence. It does not erase or rewrite the original findings.
+
+### Hosted CI reconciliation
+
+- Branch: `chore/production-readiness-remediation`
+- Run: https://github.com/abufolio/XDealer/actions/runs/51558947974
+- Commit: `f4619f4ac0aaeefbea36bde8f0516abae516e35e`
+- `verify`: SUCCESS
+- `api-postgres`: SUCCESS (12 PostgreSQL test files, 130 tests)
+- `web-e2e`: SUCCESS (13 mocked E2E tests)
+- Overall run: SUCCESS
+
+### Updated finding status
+
+- REL-001 (PostgreSQL integration tests in CI): now COMPLETE. Hosted `api-postgres` job passed.
+- FE-002 (Web E2E tests in CI): now COMPLETE. Hosted `web-e2e` job passed.
+- The CI workflow now runs three jobs: `verify`, `api-postgres`, and `web-e2e`. The `verify` job passes after the §13 baseline restoration. PostgreSQL and mocked web E2E run in disposable environments and require no production access.
+
+### Findings that remain open or not verified
+
+- All seven P0 findings remain open or NOT VERIFIED: SEC-001, SEC-002, SEC-003, DB-001, INF-001, INF-003, INF-004.
+- P1 findings remain open except REL-001 and FE-002, which are now COMPLETE.
+- P2 findings remain open except REL-002, REL-004, REL-005, INF-002, and INF-006, which are COMPLETE.
+- No production infrastructure, provider, backup, monitoring, migration, or owner-decision item is marked verified without production evidence.
+
+### Overall verdict
+
+Overall Production Readiness remains FAIL. Hosted CI success for REL-001 and FE-002 does not close any P0 finding.
+
+### Ranked next-wave engineering plan (repo-only, no owner/production/schema/secrets)
+
+1. OPS-002 (P1) — Incident response runbook draft.
+   - Risk: slow or inconsistent incident response.
+   - Scope: create `docs/infrastructure/INCIDENT_RESPONSE.md` covering SMS outage, database outage, auth failure, and rollback decision points. Use placeholders for owner-specific contacts and channels.
+   - Dependencies: none for a draft; owner review required before final.
+   - Acceptance: runbook covers detection, triage, containment, recovery, and communication steps.
+   - Validation: documentation review; link check; no code or schema change.
+   - Owner/operator approval: draft can be prepared now; final approval required.
+
+2. INF-005 (P1) — Deployment and rollback runbook draft.
+   - Risk: failed deploy cannot be recovered quickly.
+   - Scope: create `docs/infrastructure/DEPLOYMENT.md` additions or a separate runbook with build, deploy, verify, and rollback steps using existing Compose and env conventions.
+   - Dependencies: none for a draft; production dry run remains blocked by host access.
+   - Acceptance: step-by-step deploy and rollback procedure with verification commands.
+   - Validation: documentation review; no production execution.
+   - Owner/operator approval: draft now; final approval and dry run later.
+
+3. INF-003 (P0) — Backup and restore runbook draft.
+   - Risk: data loss with no recovery path.
+   - Scope: document backup commands, restore steps, and a disposable-database restore drill procedure.
+   - Dependencies: owner RPO/RTO targets and production backup access for final verification.
+   - Acceptance: restore drill procedure can be executed in a disposable database.
+   - Validation: documentation review; disposable drill later.
+   - Owner/operator approval: required for targets and production backup source.
+
+4. INF-004 (P0) — Monitoring and alerting documentation draft.
+   - Risk: outages go unnoticed.
+   - Scope: document required uptime, log, error, database, and HTTP alerts with thresholds and ownership placeholders.
+   - Dependencies: alert channel decision (O-2) and production access for final verification.
+   - Acceptance: documented alert set with owner, threshold, and action.
+   - Validation: documentation review; no production configuration.
+   - Owner/operator approval: required for channel and production setup.
+
+5. Optional CI hardening (non-finding): upload Playwright traces and reports as CI artifacts.
+   - Risk: harder diagnosis of future E2E failures.
+   - Scope: add artifact upload steps to `.github/workflows/ci.yml`.
+   - Dependencies: none.
+   - Acceptance: failed `web-e2e` run exposes trace and report.
+   - Validation: CI run after change.
+   - Owner/operator approval: no.
+
+No task in this wave changes schema, migrations, production systems, secrets, or provider behavior. Production Readiness remains FAIL until P0 items are verified.
 EOF
 echo done
