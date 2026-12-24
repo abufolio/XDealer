@@ -146,11 +146,24 @@ Approved release outline (operator-owned; every step requires approval):
    docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml up -d
    ```
 
-7. Inspect the resolved configuration (optional, no secrets printed):
+7. Validate the Compose configuration without printing the resolved model:
 
    ```bash
-   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config --quiet
    ```
+
+   `config --quiet` checks the configuration and exits without rendering interpolated values. Do not use plain `docker compose config` in a terminal or CI log: it renders the resolved Compose model and can expose production secrets. Do not save resolved Compose output to files and do not paste resolved environment values into reports.
+
+   For safe non-secret inspection, use narrow outputs only:
+
+   ```bash
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config --services
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config --images
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config --networks
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml ps
+   ```
+
+   Do not use `--environment` when it could expose secrets.
 
 8. Verify:
    - Nginx container health is healthy.
@@ -234,7 +247,8 @@ docker compose --env-file <protected-env-file> -f docker/production/docker-compo
 - Set filesystem permissions so only the operator can read it: mode `0600` (read/write owner only) and ownership by the deployment operator account. Do not make it group- or world-readable.
 - Restrict operator access: only the approved deployment operator may read or change the file. Do not print, paste, or log resolved secret values. Compose error messages that echo missing-variable hints are acceptable; resolved values are not.
 - Do not suggest committing a populated `.env.production`. The `.gitignore` must keep `.env*` files with real values out of the repository; only the `*.example` template is tracked.
-- Build, start, and inspection commands must all use the same pattern shown above (`build`, `up -d`, `config`, `ps`, `logs`).
+- Build, start, and inspection commands must all use the same pattern shown above (`build`, `up -d`, `config --quiet`, `ps`).
+- If `logs` is used for diagnosis, treat its output as sensitive: require redacted output, avoid printing secret values, and do not share raw logs containing credentials, tokens, connection strings, or signing-key material.
 
 The example template documents every required variable and its placeholder. Do not invent missing environment variables or credentials; add a variable only when the Compose file or application requires it.
 
