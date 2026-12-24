@@ -40,7 +40,10 @@ Never describe a proposed capability as implemented.
 | Storage capability | Separate signal | Reported as `not_configured` until a storage client exists. It never blocks core readiness. |
 
 Readiness sits outside the `/api/v1` global prefix. Nginx returns `404` for `/health/ready` on the public edge.
-`/health/ready` is used by the load balancer and monitoring.
+Readiness is consumed only by an authorized internal monitoring probe or infrastructure component over the approved private api-net path.
+External uptime probes must never request readiness.
+Public Nginx must continue returning `404` for `/health/ready`.
+Do not imply a load balancer is configured unless verified in the repository.
 
 ### 2.2 Nginx health
 
@@ -118,8 +121,24 @@ flowchart TB
     NOTIFY --> OP["Human operator"]
 
     EXT["External uptime probe (proposed)"] --> NG
-    EXT --> API
-    WATCH["Monitoring watchdog (proposed)"] -. "self-check" .-> ALERTS
+    COL -. "readiness via private api-net" .-> API
+    DOCKER["Docker Engine"] -. "container health status" .-> NG
+
+    subgraph WatchdogDomain["Watchdog failure domain (separate)"]
+        WD["Monitoring watchdog (proposed)"]
+        DM["Dead-man receiver (proposed)"]
+        WDNOTIFY["Watchdog notification route (proposed)"]
+    end
+
+    WD -. "self-check" .-> COL
+    WD -. "self-check" .-> METRICS
+    WD -. "self-check" .-> LOGS
+    WD -. "self-check" .-> ALERTS
+    WD -. "self-check" .-> NOTIFY
+    WD --> WDNOTIFY
+    WDNOTIFY --> OP
+    WD -. "heartbeat" .-> DM
+    DM --> WDNOTIFY
 ```
 
 ### 3.3 Component relationships
@@ -157,8 +176,9 @@ Do not modify Compose, Nginx, or application code for these boundaries; they are
   - Checks Web `/` through public Nginx HTTPS.
   - Checks API `/api/v1/health` through public Nginx HTTPS.
   - Never accesses the API origin directly.
-- Internal readiness probe (collector or approved load balancer):
+- Internal readiness probe (authorized internal monitoring probe or infrastructure component):
   - Checks `/health/ready` only through the explicitly approved private `api-net`.
+  - No load balancer is implied unless verified in the repository.
   - Never exposes readiness through public ingress.
   - Preserves Nginx public `404` behavior for `/health/ready`.
 - Nginx loopback health:
