@@ -1000,30 +1000,66 @@ This milestone is documentation only. It does not change `INF-004` status.
 - It defines a four-level alert severity model and an incident lifecycle.
 - It defines security and privacy controls for monitoring.
 - It defines 11 testable acceptance criteria for `INF-004`.
+- It now defines monitoring network boundaries: public probes through Nginx, internal readiness through
+  private `api-net`, and Docker health status for Nginx loopback health.
+- It now defines an independent watchdog with a separate notification route and a second dead-man mechanism.
+- It now classifies existing log evidence against missing instrumentation using verified source facts.
+- It now documents two-stage log redaction, including the verified `initData` gap in
+  `apps/api/src/logging/redaction.ts`.
+- It now defines PostgreSQL connectivity alert deduplication by stable logical fingerprint.
 
 ### 18.2 Status preservation
 
 - `INF-004` remains `OPEN`.
 - No implementation, provider configuration, alert test, or production verification exists.
 - `INF-004` may not be marked `PARTIALLY COMPLETE` or `COMPLETE` on documentation alone.
+- P0 statuses are unchanged.
 
-### 18.3 Remaining INF-004 acceptance work
+### 18.3 Actual source findings recorded
+
+- `RequestLoggingInterceptor` emits latency for successful requests; `AllExceptionsFilter` emits latency,
+  code, route, method, and status for failures.
+- OTP rejected and unknown outcomes become normalized exception codes; accepted OTP outcome is not
+  emitted as its own category event.
+- `AUTH_REFRESH_REUSE` is represented as a normalized exception code.
+- Web API client has no central telemetry event.
+- Nginx config has no explicit structured public access-log format.
+- No host, container, or PostgreSQL exporter exists.
+- `apps/api/src/logging/redaction.ts` does not explicitly classify `initData` as a sensitive key.
+- Readiness is excluded from the public prefix and Nginx returns `404` for `/health/ready`.
+- Nginx loopback health on `127.0.0.1:8081/healthz` is container-loopback-only.
+
+### 18.4 New acceptance requirements
+
+- Public probes must run through Nginx for Web `/` and API `/api/v1/health`; never direct API origin.
+- Internal readiness must run through approved private `api-net`; public `404` behavior is preserved.
+- Nginx loopback health must be observed through Docker Engine health status, not remote probing.
+- PostgreSQL connectivity must produce one deduplicated SEV-1 page per fingerprint.
+- 5xx and resource thresholds must produce alerts.
+- OTP failure alerts must contain no OTP values.
+- Notification, escalation, and recovery must be verified.
+- Independent watchdog must detect monitoring-plane failure and watchdog self-failure.
+- A controlled incident drill must be completed and documented.
+
+### 18.5 Remaining INF-004 acceptance work
 
 1. Instrument the API and web for metrics or define a metrics source.
-2. Implement centralized log collection with redaction.
+2. Implement centralized log collection with two-stage redaction.
 3. Implement host, container, and PostgreSQL monitoring.
 4. Implement uptime probes for public and internal endpoints.
-5. Implement alert rules with candidate thresholds.
-6. Implement alert routing, acknowledgement, escalation, and recovery notifications.
-7. Implement monitoring-system self-checks.
-8. Run controlled test incidents and collect evidence.
-9. Obtain owner approval for provider, channel, owners, retention, and thresholds.
+5. Implement PostgreSQL connectivity deduplication by fingerprint.
+6. Implement alert rules with candidate thresholds.
+7. Implement alert routing, acknowledgement, escalation, and recovery notifications.
+8. Implement the independent watchdog and its dead-man mechanism.
+9. Run controlled test incidents and collect evidence.
+10. Obtain owner approval for provider, channel, owners, retention, and thresholds.
 
-### 18.4 Evidence required to close INF-004
+### 18.6 Evidence required to close INF-004
 
 - Alert firing evidence for each acceptance criterion in `docs/infrastructure/MONITORING.md` §7.
 - Recovery notification evidence.
 - Escalation evidence.
 - Monitoring-system self-check evidence.
-- Redacted log review showing no secret leakage.
+- Redacted log review showing no secret leakage, including `initData` handling.
+- Independent watchdog and dead-man evidence.
 - Owner approval of thresholds and ownership.

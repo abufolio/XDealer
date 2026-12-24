@@ -148,6 +148,56 @@ flowchart TB
 5. Alert rules evaluate log-derived signals.
 6. Raw logs containing secrets or OTP values must never be forwarded.
 
+### 3.5 Monitoring network boundaries
+
+Probe placement is fixed by the existing deployment boundary. Monitoring must not bypass it.
+Do not modify Compose, Nginx, or application code for these boundaries; they are already in place.
+
+- External uptime probe (outside the host):
+  - Checks Web `/` through public Nginx HTTPS.
+  - Checks API `/api/v1/health` through public Nginx HTTPS.
+  - Never accesses the API origin directly.
+- Internal readiness probe (collector or approved load balancer):
+  - Checks `/health/ready` only through the explicitly approved private `api-net`.
+  - Never exposes readiness through public ingress.
+  - Preserves Nginx public `404` behavior for `/health/ready`.
+- Nginx loopback health:
+  - `127.0.0.1:8081/healthz` remains container-loopback-only.
+  - Observe it through Docker Engine container health status.
+  - Do not let a remote collector directly probe this loopback address.
+
+### 3.6 Independent watchdog
+
+The watchdog is an independent failure-domain component. It detects failure of the monitoring plane it
+observes. It must not rely exclusively on that plane.
+
+Watched components:
+
+1. Monitoring collector.
+2. Metrics storage.
+3. Log storage.
+4. Alert manager.
+5. Notification delivery.
+6. Watchdog itself.
+
+Design rules:
+
+- Run the watchdog in a separate failure domain from the monitoring plane where feasible (owner decision).
+- Use success heartbeats only after meaningful checks complete. A heartbeat is not a simple liveness ping.
+- Meaningful checks include, at minimum:
+  - Collector: fetch a known collector health or heartbeat endpoint.
+  - Metrics storage: query a known series or write and read a probe series.
+  - Log storage: write a synthetic log event and read it back.
+  - Alert manager: query alert manager health and active alert state.
+  - Notification delivery: verify the delivery endpoint or channel health through a separate route.
+- The watchdog must have a separate notification route. It must not depend solely on the monitored
+  notification channel.
+- Detect watchdog failure with a second independent dead-man mechanism:
+  - A separate dead-man service expects periodic heartbeats from the watchdog.
+  - If the watchdog stops heartbeating, the dead-man triggers an alert through its own route.
+- No monitoring provider is selected by this document. Endpoints, channels, and owners are placeholders.
+- Watchdog checks must not store or forward secrets.
+
 ## 4. Monitoring signals
 
 All thresholds below are **initial candidates**. They require load testing, baseline measurement, and owner
@@ -217,6 +267,25 @@ Never collect OTP values, passwords, access tokens, refresh tokens, signing keys
 
 Synthetic browser journey monitoring requires owner approval before implementation.
 
+### 4.6 Observability classification: existing evidence vs missing instrumentation
+
+This table records verified source facts. It does not invent baselines or claim instrumentation that does not exist.
+
+| Signal | Existing log evidence | Verified source fact | Missing instrumentation | Classification |
+|---|---|---|---|---|
+| API request latency percentiles | Partial: one log line per successful request with `latencyMs`; one log line per failure with `latencyMs` | `RequestLoggingInterceptor` emits latency for successful requests; `AllExceptionsFilter` emits latency, code, route, method, and status for failures | Metrics endpoint/exporter and percentile aggregation | Log evidence exists; metrics missing |
+| API traffic/status counts | Partial: status and code in request/failure logs | Same as above | Centralized aggregation and time-series metrics | Log evidence exists; metrics missing |
+| Public Nginx traffic/status counts | Missing: no explicit structured public access-log format | Nginx config has no explicit structured public access-log format | Structured access log plus aggregation | Missing instrumentation |
+| OTP accepted/rejected/unknown outcomes | Partial: rejected and unknown become normalized exception codes | `OTP_DELIVERY_REJECTED` and `OTP_DELIVERY_OUTCOME_UNKNOWN` are logged as exception codes | Accepted OTP outcome is not emitted as its own category event | Partial; accepted outcome missing |
+| Authentication failures | Partial: failed requests logged with code, route, method, status, latency | `AllExceptionsFilter` emits code, route, method, status, and latency | Hashed-identifier aggregation and metrics | Log evidence exists; metrics missing |
+| Rate-limit activations | Partial: `RATE_LIMITED` and `OTP_RATE_LIMIT_BACKEND_UNAVAILABLE` logged; Nginx returns 429 | Exception filter logs rate-limit failures; Nginx `limit_req` returns 429 | Aggregation and thresholds | Log evidence exists; metrics missing |
+| Refresh-token reuse | Partial: `AUTH_REFRESH_REUSE` represented as a normalized exception code | `AUTH_REFRESH_REUSE` is logged by the exception filter | Security-event aggregation and alerting | Log evidence exists; alerting missing |
+| Frontend-to-API failures | Missing | Web API client has no central telemetry event | Client-side telemetry and aggregation | Missing instrumentation |
+| PostgreSQL active connections vs application pool saturation | Missing | No host/container or PostgreSQL exporter exists | PostgreSQL exporter and API pool metrics | Missing instrumentation |
+| Query latency | Missing | No PostgreSQL exporter exists | PostgreSQL metrics | Missing instrumentation |
+| Container restarts | Missing | No Docker event collection exists | Docker event collection | Missing instrumentation |
+| Host CPU, memory, disk, network | Missing | No host/container exporter exists | Host and container exporter | Missing instrumentation |
+
 ## 5. Alert severity and escalation
 
 ### 5.1 Severity model
@@ -261,6 +330,29 @@ The following are owner/operator decisions and must not be invented here:
 - Acknowledgement target: `<acknowledgement-target>`
 - Escalation delay: `<escalation-delay>`
 
+### 5.5 PostgreSQL alert deduplication
+
+PostgreSQL connectivity failure is the primary dependency incident. Related signals must correlate to one
+incident instead of producing duplicate SEV-1 pages.
+
+- Stable logical fingerprint: `db-connectivity:<environment>:<logical-database-id>`.
+  The logical database id is a stable name, not a host, port, or secret.
+- Correlated signals:
+  - Internal readiness `503` with `database: "unavailable"`.
+  - PostgreSQL exporter failure.
+  - Dependent API failures (connection errors, 5xx, pool timeouts).
+- Do not emit duplicate SEV-1 pages for the same underlying outage. Group correlated signals by the
+  fingerprint within an incident window or cooldown (owner-defined duration).
+- An exporter failure alone is not proof of a PostgreSQL outage. If readiness passes and API traffic is
+  healthy, treat exporter failure as a monitoring-plane issue, not a database incident.
+- A database incident requires readiness failure plus corroborating dependency or exporter failure.
+- Recovery conditions:
+  - Readiness returns `200` with `status: "ready"`.
+  - Exporter recovers (if it was part of the incident).
+  - Dependent API error rate returns to normal.
+- Send one recovery notification when all recovery conditions hold. Do not reopen the incident unless a
+  new failure occurs.
+
 ## 6. Monitoring security and privacy
 
 ### 6.1 Credentials and access
@@ -300,23 +392,46 @@ The following are owner/operator decisions and must not be invented here:
 Monitoring must not become a secondary secret-exfiltration channel. Any new metric, log field, or alert
 payload must be reviewed for secret leakage before implementation.
 
+### 6.6 Two-stage log redaction
+
+Stage 1 — application source-level redaction before stdout:
+
+- The existing API Pino implementation performs redaction before the stream.
+- Implementation reference: `apps/api/src/logging/redaction.ts`.
+- No request bodies or query strings are logged.
+- No credentials or secret values are logged.
+- Verified gap: `apps/api/src/logging/redaction.ts` does not explicitly classify `initData` as a
+  sensitive key. The `SENSITIVE_KEY` pattern does not include `initData`.
+- `initData` remains prohibited from logs. Application code changes and regression tests are required
+  before any future logging of that field is allowed. This document does not make that change.
+- Web and Nginx logs do not have API Pino's protection. Do not claim they do.
+
+Stage 2 — collector schema allowlist and second redaction pass:
+
+- The collector applies a schema allowlist and a second redaction pass inside the trusted boundary.
+- Fail-closed forwarding: if redaction fails or the schema is unknown, the event is dropped or
+  quarantined. It is never forwarded raw.
+- Unsafe events are quarantined or dropped inside the trusted boundary.
+- Redaction-failure notifications must be safe and must not include raw payloads.
+- Monitoring must not become a secondary secret-exfiltration channel.
+
 ## 7. Acceptance criteria for INF-004
 
 No criterion is marked passed. Evidence is required for each.
 
 | # | Criterion | Test method | Expected result | Evidence required | Responsible party | Production access needed? |
 |---|---|---|---|---|---|---|
-| 1 | API liveness detects process availability | Stop or block the API process and probe `GET /api/v1/health` | Probe fails and alert fires | Alert record and probe log | Application engineering + Infrastructure operator | Yes for production |
-| 2 | API readiness detects required dependency availability | Make PostgreSQL unavailable and probe `GET /health/ready` | Returns `503` with `not_ready` and alert fires | Probe output and alert record | Application engineering + Infrastructure operator | Yes for production |
-| 3 | PostgreSQL outage creates the expected alert | Controlled database outage in an approved test environment | Alert fires within agreed time | Alert record and timeline | Infrastructure operator | Yes |
-| 4 | HTTP 5xx threshold creates an alert | Generate controlled 5xx responses | Alert fires after threshold | Alert record and request log | Application engineering + Infrastructure operator | Yes for production |
-| 5 | Resource threshold creates an alert | Apply controlled CPU or memory load | Alert fires after threshold | Alert record and metric graph | Infrastructure operator | Yes |
-| 6 | OTP delivery failure creates a safe alert without exposing OTP data | Trigger a controlled DevSMS failure | Alert fires; no OTP value in logs or alert | Alert record and redacted log review | Application engineering + Infrastructure operator | Yes for production |
-| 7 | Alerts reach the configured operator channel | Trigger a test alert | Notification received in the approved channel | Notification screenshot or record | Infrastructure operator | Yes |
-| 8 | Alert acknowledgement and escalation work | Leave a test alert unacknowledged | Escalation occurs after delay | Incident timeline | Operations owner | Yes |
-| 9 | Recovery notifications work | Restore the failed condition | Recovery notification sent | Notification record | Infrastructure operator | Yes |
-| 10 | Monitoring-system failure is itself detectable | Stop or isolate the monitoring collector | Watchdog or external probe reports failure | Watchdog alert record | Infrastructure operator | Yes |
-| 11 | A controlled test incident can be completed and documented | Run a full controlled incident drill | Detection, response, and resolution documented | Incident report | Operations owner | Yes |
+| 1 | Public probes through Nginx work | Run the external probe against public Nginx HTTPS for Web `/` and API `/api/v1/health`; confirm the API origin is never probed directly | Both probes return expected status through Nginx | Probe logs and probe configuration | Infrastructure operator | Yes |
+| 2 | Internal readiness works through the private network | Probe `/health/ready` through approved private `api-net`; confirm public Nginx returns `404` for `/health/ready` | Readiness returns `200` or `503` as appropriate; public edge returns `404` | Probe output and Nginx response | Infrastructure operator + Application engineering | Yes |
+| 3 | Nginx loopback health is observed through Docker health status | Inspect Docker Engine health status for the Nginx container; do not remote-probe `127.0.0.1:8081` | Health status reflects API liveness through `127.0.0.1:8081/healthz` | `docker inspect` health status output | Infrastructure operator | Yes |
+| 4 | PostgreSQL connectivity incident is deduplicated | Controlled database outage in an approved test environment | One SEV-1 page with fingerprint `db-connectivity:<environment>:<logical-database-id>`; correlated signals grouped; no duplicate pages | Alert records and incident timeline | Infrastructure operator + Application engineering | Yes |
+| 5 | HTTP 5xx threshold creates an alert | Generate controlled 5xx responses | Alert fires after threshold | Alert record and request log | Application engineering + Infrastructure operator | Yes for production |
+| 6 | Resource threshold creates an alert | Apply controlled CPU or memory load | Alert fires after threshold | Alert record and metric graph | Infrastructure operator | Yes |
+| 7 | OTP delivery failure creates a safe alert | Trigger a controlled DevSMS failure | Alert fires; no OTP value in logs or alert payload | Alert record and redacted log review | Application engineering + Infrastructure operator | Yes for production |
+| 8 | Notification delivery and escalation work | Trigger a test alert and leave it unacknowledged | Notification received in the approved channel; escalation occurs after delay | Notification record and incident timeline | Operations owner + Infrastructure operator | Yes |
+| 9 | Recovery notification works | Restore the failed condition | Recovery notification sent | Notification record | Infrastructure operator | Yes |
+| 10 | Independent watchdog detects plane failure and self-failure | Stop or isolate a monitoring component; then stop the watchdog | Watchdog reports component failure; dead-man reports watchdog failure | Watchdog alert record and dead-man alert record | Infrastructure operator | Yes |
+| 11 | A controlled test incident is completed and documented | Run a full controlled incident drill | Detection, response, and resolution documented | Incident report | Operations owner | Yes |
 
 ## 8. Owner decisions required
 
