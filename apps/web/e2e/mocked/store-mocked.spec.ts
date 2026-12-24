@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
   MOCK_DEALER_B_ID,
@@ -18,7 +18,7 @@ import {
   type MockHandler,
 } from '../support/mock-api';
 
-async function openStoreSearch(page: import('@playwright/test').Page): Promise<void> {
+async function openStoreSearch(page: Page): Promise<void> {
   await loginMocked(page);
   await page.getByRole('button', { name: /Store Co/ }).click();
   await page.waitForURL(new RegExp(`/store/${MOCK_STORE_ID}`));
@@ -27,7 +27,7 @@ async function openStoreSearch(page: import('@playwright/test').Page): Promise<v
 }
 
 async function openStoreOffers(
-  page: import('@playwright/test').Page,
+  page: Page,
   extraHandlers: Readonly<Record<string, MockHandler>> = {},
 ): Promise<void> {
   await installMockApi(page, {

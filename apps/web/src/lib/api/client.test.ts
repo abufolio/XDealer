@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ApiClient } from './client';
 import {
-  ApiClient,
   DEFAULT_API_BASE_URL,
   buildApiUrl,
   createApiClient,

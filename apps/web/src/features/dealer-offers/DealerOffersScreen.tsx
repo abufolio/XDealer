@@ -124,7 +124,6 @@ export function DealerOffersScreen({ companyId, client }: DealerOffersScreenProp
       });
 
     return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, companyId, hasSession, stateKey, reloadToken]);
 
   useEffect(() => {

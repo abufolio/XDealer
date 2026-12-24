@@ -130,7 +130,6 @@ export function StoreSearchScreen({ companyId, client }: StoreSearchScreenProps)
 
     return () => controller.abort();
     // `state` is derived from `searchKey`; `stateKey` keeps the dependency stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, companyId, hasSession, stateKey, reloadToken]);
 
   useEffect(() => {

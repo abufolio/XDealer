@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,6 @@ import type {
   StoreProductPublicView,
 } from '../../lib/api/store-search';
 import { clearLogoutFailure, clearLogoutIntent } from '../../lib/auth/session-intent';
-import { formatMoney } from '../../lib/format/money';
 import { LOCALE_STORAGE_KEY } from '../../lib/locale/types';
 import { getDictionary } from '../../messages';
 import { LocaleProvider } from '../../providers/LocaleProvider';

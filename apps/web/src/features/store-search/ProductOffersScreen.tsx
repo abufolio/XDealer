@@ -129,7 +129,6 @@ export function ProductOffersScreen({
 
     return () => controller.abort();
     // `offerState` is derived from `queryKey`; `offerStateKey` keeps it stable.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, companyId, productId, hasSession, offerStateKey, reloadToken]);
 
   useEffect(() => {
