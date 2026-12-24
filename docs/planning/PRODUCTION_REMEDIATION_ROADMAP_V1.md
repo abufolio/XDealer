@@ -955,3 +955,31 @@ Baseline: branch `main`, HEAD `8896f83c04efbe93f90d05a792c06bd1ae33600a`. All pr
 - PR #1 remains open and unmerged.
 - `REL-001` and `FE-002` are now COMPLETE based on hosted CI evidence.
 - All seven P0 findings remain open or NOT VERIFIED. Overall Production Readiness remains FAIL.
+
+## 17. P0 evidence acquisition matrix (2026-12-24)
+
+This matrix is a planning artifact. It is not proof that any finding is complete. No finding may be marked COMPLETE without the required evidence listed below. Responsible parties are role classes, not named individuals. No real person, approval, credential, or production value is assigned here.
+
+Authority classes used below: Owner decision (C), Infrastructure operator (D), Application engineering (A), Production-only verification (E).
+
+| Finding | Required evidence | Responsible party | Prerequisite | Verification method |
+|---|---|---|---|---|
+| SEC-001 | Measured real Nginx socket peer IP/CIDR; `TRUSTED_PROXY_CIDRS` set to that value only; forged-header smoke test in the production topology showing client identity and rate-limit identity cannot be spoofed | Owner decision + Infrastructure operator + Production-only verification | Production host access; approved Nginx deployment; no guessed or local CIDRs | Production proxy smoke test with forged `X-Forwarded-For` from an untrusted peer; inspect API `req.ip` and rate-limit identity |
+| SEC-002 | Host firewall rules; container port exposure review; external network scan showing the API port is not reachable; database reachable only from approved API hosts | Owner approval + Infrastructure operator + Production-only verification | Production host access; SEC-001 for proxy boundary alignment | External network scan from an approved external host; review of Docker networks and firewall configuration |
+| SEC-003 | One controlled production OTP request; redacted provider log showing an accepted delivery; user receipt of exactly one SMS | Owner approval + Infrastructure operator (credentials) + Application engineering (log review) + Production-only verification | Valid production DevSMS configuration and credentials; approved test phone number | Controlled live SMS test with one phone number; inspect redacted logs for secrets or OTP codes |
+| DB-001 | Approved schema freeze; migration review record; clean-database migration drill report; constraint and index verification | Owner decision (schema freeze) + Application engineering (migration review and drill) + Production-only verification for the production database | Owner approval for schema freeze and migration stage; disposable database for the drill | Apply all migrations to an empty PostgreSQL database; run tests; inspect constraints and indexes |
+| INF-001 | Valid production TLS certificate and key mounted; TLS handshake test; certificate validity and expiry monitoring | Owner approval + Infrastructure operator (mount files) + Production-only verification | Approved certificate; Nginx configuration; SEC-005 for browser verification | TLS handshake test against the production hostname; certificate chain and expiry check |
+| INF-003 | Approved RPO/RTO; approved backup destination and access model; successful restore drill report in a disposable database | Owner decision (RPO/RTO, destination, access model) + Infrastructure operator (backup and restore execution) + Application engineering (drill procedure) + Production-only verification | Owner-approved targets and access model; approved environment for the drill | Restore drill in a disposable database; verify data integrity and timing |
+| INF-004 | Alert-channel and monitoring ownership decisions; defined thresholds and escalation responsibilities; verified alert firing in an approved test environment | Owner decision (channel, ownership, thresholds) + Infrastructure operator (setup) + Application engineering (instrumentation) + Production-only verification | Owner decisions; approved test environment | Trigger test conditions and confirm alerts fire and route to the correct owners |
+
+### Dependencies between P0 findings
+
+- SEC-001 must complete before SEC-002.
+- SEC-005 and INF-001 must complete before browser and TLS verification.
+- SEC-003 must complete before live pilot authentication.
+- DB-001 must complete before DB-002, DB-003, and DB-004.
+- INF-003 and INF-004 must complete before operational readiness.
+- INF-005 acceptance depends on INF-001, SEC-001, SEC-002, SEC-005, and SEC-008 for a full production deployment.
+- OPS-002 acceptance depends on owner review and a tabletop exercise; it has no code or schema dependency.
+
+This matrix does not change any finding status. All seven P0 findings remain open or NOT VERIFIED. Overall Production Readiness remains FAIL.

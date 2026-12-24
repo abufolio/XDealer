@@ -5,7 +5,7 @@ strictly separated `[FROM_TZ §14.6]`.
 
 ## 0. Approved deployment decision (2026-12-21, ODR-D01)
 
-- **Selected variant:** Variant B — Docker Compose with Nginx and API containers.
+- **Selected variant:** Variant B — Docker Compose with Nginx, API, and Web containers.
 - **Trust-boundary assumptions (approved):**
   1. Docker host and Docker administrators are inside the trusted boundary.
   2. The dedicated API proxy network contains only Nginx and API.
@@ -137,16 +137,22 @@ Approved release outline (operator-owned; every step requires approval):
 5. Build images:
 
    ```bash
-   docker compose -f docker/production/docker-compose.yml build
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml build
    ```
 
 6. Start or update services:
 
    ```bash
-   docker compose -f docker/production/docker-compose.yml up -d
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml up -d
    ```
 
-7. Verify:
+7. Inspect the resolved configuration (optional, no secrets printed):
+
+   ```bash
+   docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml config
+   ```
+
+8. Verify:
    - Nginx container health is healthy.
    - `GET <API_BASE_URL>/api/v1/health` returns `200`.
    - Browser and API smoke tests pass.
@@ -205,11 +211,32 @@ The probe contract is explicit and covered by unit and HTTP tests (`REL-005`).
   probed by readiness.
 - Recovery is automatic: the probe becomes ready again when the next bounded database ping succeeds.
 
-## 7. Secrets
+## 7. Secrets and protected environment file
 
-- Injected via environment/secret store, not in the repository.
+- Injected via environment/secret store or a protected environment file, not in the repository.
 - Separate secrets per environment.
 - Rotation procedure documented `[PROPOSED]`.
+
+### 7.1 Compose interpolation environment
+
+Compose reads its interpolation variables (`${...}` in `docker/production/docker-compose.yml`) from an environment file supplied on the command line. The repository contains only the example template `docker/production/.env.production.example`. A populated environment file is never committed.
+
+Supported command pattern (use the same Compose file and environment-file flag for every operation):
+
+```bash
+docker compose --env-file <protected-env-file> -f docker/production/docker-compose.yml <command>
+```
+
+- `<protected-env-file>` is a placeholder path. Replace it with the real protected file path chosen by the operator. Never paste a real secret path into documentation, logs, or reports.
+- The actual environment file must remain outside Git. Do not commit a populated `.env.production` or any populated `.env` file.
+- Keep the example template and the deployable environment file distinct: `docker/production/.env.production.example` is a template with placeholders only; the deployable file is a protected copy created by the operator from that template.
+- Store the deployable file outside the repository tree when possible (for example under a protected operator directory such as `/secure/xdealer/`), readable only by the deployment operator.
+- Set filesystem permissions so only the operator can read it: mode `0600` (read/write owner only) and ownership by the deployment operator account. Do not make it group- or world-readable.
+- Restrict operator access: only the approved deployment operator may read or change the file. Do not print, paste, or log resolved secret values. Compose error messages that echo missing-variable hints are acceptable; resolved values are not.
+- Do not suggest committing a populated `.env.production`. The `.gitignore` must keep `.env*` files with real values out of the repository; only the `*.example` template is tracked.
+- Build, start, and inspection commands must all use the same pattern shown above (`build`, `up -d`, `config`, `ps`, `logs`).
+
+The example template documents every required variable and its placeholder. Do not invent missing environment variables or credentials; add a variable only when the Compose file or application requires it.
 
 ## 8. Domain and HTTPS
 

@@ -656,6 +656,7 @@ This addendum preserves the historical audit above and records later verificatio
 - P1 findings remain open except REL-001, REL-002, and FE-002, which are now COMPLETE.
 - P2 findings remain open except REL-004, REL-005, INF-002, and INF-006, which are COMPLETE.
 - OPS-002 now has a repository draft runbook (`docs/infrastructure/INCIDENT_RESPONSE.md`), but it remains PARTIALLY COMPLETE because owner review and a tabletop exercise are still required.
+- INF-005 now has a reconciled deployment document (`docs/infrastructure/DEPLOYMENT.md`), but it remains PARTIALLY COMPLETE because an approved non-production deployment dry run is still required.
 - No production infrastructure, provider, backup, monitoring, migration, or owner-decision item is marked verified without production evidence.
 
 ### Overall verdict
@@ -664,36 +665,48 @@ Overall Production Readiness remains FAIL. Hosted CI success for REL-001 and FE-
 
 ### Ranked next-wave engineering plan (repo-only, no owner/production/schema/secrets)
 
-1. OPS-002 (P1) — Incident response runbook draft.
-   - Risk: slow or inconsistent incident response.
-   - Scope: create `docs/infrastructure/INCIDENT_RESPONSE.md` covering SMS outage, database outage, auth failure, and rollback decision points. Use placeholders for owner-specific contacts and channels.
-   - Dependencies: none for a draft; owner review required before final.
-   - Acceptance: runbook covers detection, triage, containment, recovery, and communication steps.
-   - Validation: documentation review; link check; no code or schema change.
-   - Owner/operator approval: draft can be prepared now; final approval required.
+The documentation drafts for OPS-002 and INF-005 now exist. The remaining work below is acceptance and verification work, not drafting.
 
-2. INF-005 (P1) — Deployment and rollback runbook draft.
-   - Risk: failed deploy cannot be recovered quickly.
-   - Scope: create `docs/infrastructure/DEPLOYMENT.md` additions or a separate runbook with build, deploy, verify, and rollback steps using existing Compose and env conventions.
-   - Dependencies: none for a draft; production dry run remains blocked by host access.
-   - Acceptance: step-by-step deploy and rollback procedure with verification commands.
-   - Validation: documentation review; no production execution.
-   - Owner/operator approval: draft now; final approval and dry run later.
+1. OPS-002 (P1) — Incident response runbook acceptance.
+   - Status: PARTIALLY COMPLETE.
+   - Remaining acceptance work:
+     - Owner review of `docs/infrastructure/INCIDENT_RESPONSE.md`.
+     - Assign incident commander and escalation contacts through the owner process.
+     - Conduct a tabletop exercise.
+     - Record exercise results and unresolved gaps.
+   - Do not mark COMPLETE until the required evidence exists.
+   - Validation: documentation review; tabletop exercise record; no code or schema change.
+   - Owner/operator approval: required for final acceptance.
 
-3. INF-003 (P0) — Backup and restore runbook draft.
-   - Risk: data loss with no recovery path.
-   - Scope: document backup commands, restore steps, and a disposable-database restore drill procedure.
-   - Dependencies: owner RPO/RTO targets and production backup access for final verification.
-   - Acceptance: restore drill procedure can be executed in a disposable database.
-   - Validation: documentation review; disposable drill later.
+2. INF-005 (P1) — Deployment and rollback acceptance.
+   - Status: PARTIALLY COMPLETE.
+   - Remaining acceptance work:
+     - Review the deployment procedure with the infrastructure operator.
+     - Perform an approved non-production deployment dry run.
+     - Verify health checks and rollback decision points.
+     - Record the dry-run evidence.
+   - Do not claim production deployment verification.
+   - Validation: dry-run report; no production execution.
+   - Owner/operator approval: required for the dry run.
+
+3. INF-003 (P0) — Backup and restore verification.
+   - Status: OPEN.
+   - Remaining acceptance work:
+     - Confirm RPO/RTO with the owner.
+     - Select and approve the backup destination and access model.
+     - Execute a disposable restore drill when an approved environment exists.
+   - Keep OPEN until the required restore evidence exists.
+   - Validation: restore drill report; no production backup source until approved.
    - Owner/operator approval: required for targets and production backup source.
 
-4. INF-004 (P0) — Monitoring and alerting documentation draft.
-   - Risk: outages go unnoticed.
-   - Scope: document required uptime, log, error, database, and HTTP alerts with thresholds and ownership placeholders.
-   - Dependencies: alert channel decision (O-2) and production access for final verification.
-   - Acceptance: documented alert set with owner, threshold, and action.
-   - Validation: documentation review; no production configuration.
+4. INF-004 (P0) — Monitoring and alerting verification.
+   - Status: OPEN.
+   - Remaining acceptance work:
+     - Resolve the alert-channel and monitoring ownership decisions.
+     - Define operational thresholds and escalation responsibilities.
+     - Verify that required alerts actually fire in an approved test environment.
+   - Keep OPEN until evidence exists.
+   - Validation: alert test record; no production configuration in this step.
    - Owner/operator approval: required for channel and production setup.
 
 5. Optional CI hardening (non-finding): upload Playwright traces and reports as CI artifacts.
@@ -705,5 +718,3 @@ Overall Production Readiness remains FAIL. Hosted CI success for REL-001 and FE-
    - Owner/operator approval: no.
 
 No task in this wave changes schema, migrations, production systems, secrets, or provider behavior. Production Readiness remains FAIL until P0 items are verified.
-EOF
-echo done
