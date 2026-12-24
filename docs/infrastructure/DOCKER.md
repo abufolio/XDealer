@@ -65,9 +65,28 @@ volumes:
 - No `minio` if managed S3 is used.
 - PostgreSQL may be a managed service. Redis is added only if a later workload decision selects it.
 - Nginx handles TLS.
-- Resource limits (CPU/memory) set.
+- Nginx container health uses a loopback-only HTTP listener on `127.0.0.1:8081` at `/healthz`; it does not probe loopback HTTPS and does not use certificate-verification bypass flags.
+- Resource limits (CPU/memory) set. See “Production resource limits” below.
 - Restart policy `unless-stopped`.
 - Logging driver with rotation.
+
+### Production resource limits (INF-006)
+
+`docker/production/docker-compose.yml` sets baseline limits under `deploy.resources.limits`:
+
+| Service | CPU limit | Memory limit | Compose memory bytes |
+|---|---:|---:|---:|
+| `api` | 1.00 | 512 MiB | 536870912 |
+| `web` | 0.50 | 512 MiB | 536870912 |
+| `nginx` | 0.25 | 128 MiB | 134217728 |
+
+These values are pilot baselines. Measure the production host capacity before launch and
+review them there. Check the committed stack with `pnpm test:compose`. The check runs
+`docker compose config --format json` with placeholder-only values in a temporary private
+file, then checks all services and negative cases for missing or invalid limits. It also
+validates the Nginx healthcheck policy and runs a disposable local Docker topology to verify
+health status with a non-matching TLS certificate and when the API upstream is unavailable.
+It does not use real secrets or production infrastructure.
 
 ## 5. Local development
 
