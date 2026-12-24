@@ -145,6 +145,14 @@ Data that belongs in a database backup:
 
 - PostgreSQL database: users, sessions, refresh tokens, OTP codes and grants, rate-limit attempts, roles and permissions, companies, branches, stores, dealers, products, dealer offers, contact events, and audit logs.
 
+PostgreSQL global objects:
+
+- Database-level objects are covered by `pg_dump`: tables, indexes, constraints, sequences, functions, and views.
+- Global objects are not covered by a normal database dump: roles, role memberships, and tablespaces.
+- A valid restore requires matching ownership and grants.
+- Use a separate globals backup or an approved alternative recovery mechanism.
+- Do not assume production superuser access.
+
 Data that does not belong in a database backup:
 
 - Application configuration and secrets (protected environment file).
@@ -240,10 +248,16 @@ aws s3 cp "/backups/xdealer-${STAMP}.dump.gpg" "<backup-destination>/db/${STAMP}
 rm -f "/backups/xdealer-${STAMP}.dump" "/backups/xdealer-${STAMP}.dump.gpg"
 ```
 
-Notes on this outline:
+Plaintext handling guidance:
 
-- The temporary plaintext dump must be created with restrictive permissions and removed promptly.
+- The outline above writes a plaintext dump to disk before encryption. Treat this as plaintext exposure.
+- Prefer streaming encryption and decryption where technically appropriate, so plaintext is not written to disk.
+- `umask 077` only restricts file permissions. It does not encrypt or securely erase data.
+- If streaming is unavailable, write plaintext only to protected temporary storage with restrictive permissions.
+- Clean up temporary plaintext on both success and failure.
 - `rm` does not guarantee secure erasure.
+- Verify checksums or integrity for both the backup and the uploaded copy.
+- Handle incomplete uploads by validating size or checksum before accepting the backup.
 - Encryption recipient/identity is an owner/operator decision.
 - Backup destination is an owner/operator decision.
 - Retention values are proposed and unverified.
@@ -267,12 +281,36 @@ psql xdealer_restore -c "select count(*) from products;"
 # 5. Point a staging instance at it and smoke-test
 ```
 
+Plaintext handling guidance:
+
+- The outline above writes decrypted plaintext to `restore.dump`. Treat this as plaintext exposure.
+- Prefer streaming decryption and restore where technically appropriate.
+- If streaming is unavailable, write decrypted data only to protected temporary storage with restrictive permissions.
+- Clean up temporary plaintext on both success and failure.
+- `rm` does not guarantee secure erasure.
+
+PostgreSQL global objects and permissions:
+
+- `pg_dump` covers database-level objects such as tables, indexes, constraints, sequences, functions, and views.
+- Global roles, role memberships, and tablespaces are not included in a normal database dump.
+- A valid restore requires the target roles, ownership, and grants to exist or be recreated.
+- Use a separate globals backup (for example `pg_dumpall --globals-only`) or an approved alternative recovery mechanism.
+- Exporting role definitions can expose security-sensitive information. Handle it with least privilege and protected storage.
+- Do not assume production superuser access. The backup identity must have only the privileges needed for its scope.
+- Verify role ownership and permissions after restore.
+
 Restore connection parameters must also come from the protected execution environment. Do not put
 credentials in command arguments or logs.
 
 ## 11. Restore-drill acceptance criteria
 
 No criterion is marked passed. Evidence is required for each.
+
+Validation environments:
+
+- Criteria 1 through 11 can be validated first in a disposable or synthetic environment without production access.
+- Criteria 12 through 14 require production-source data and explicit operator authorization.
+- Passing a synthetic validation does not count as production recovery verification.
 
 | # | Criterion | Test method | Expected result | Evidence required | Responsible party | Production access needed? |
 |---|---|---|---|---|---|---|
@@ -281,7 +319,7 @@ No criterion is marked passed. Evidence is required for each.
 | 3 | Encryption and decryption are verified | Encrypt a test backup and decrypt it with the approved key process | Decrypted content matches the original | Decryption test record | Infrastructure operator | Yes |
 | 4 | Independent key recovery works | Retrieve the encryption key through the approved recovery process without the primary host | Key is recovered and decryption succeeds | Recovery test record | Operations owner + Infrastructure operator | Yes |
 | 5 | Restore into an isolated environment succeeds | Restore the backup into a new disposable database | Restore completes without errors | Restore log | Infrastructure operator + Application engineering | Yes for production source |
-| 6 | Database integrity is verified | Run schema, constraint, and row-count checks on the restored database | Schema matches expected migration state; critical row counts match source within expectation | Verification report | Application engineering | Yes for production source |
+| 6 | Database integrity is verified | Run schema, constraint, row-count, role ownership, and permission checks on the restored database | Schema matches expected migration state; critical row counts match source within expectation; role ownership and permissions are verified | Verification report | Application engineering | Yes for production source |
 | 7 | Application connectivity works | Start an application instance against the restored database | Application starts and connects successfully | Startup log | Application engineering | Yes for production source |
 | 8 | Authentication smoke test passes | Log in with a test account against the restored database | Login succeeds and session is created | Smoke-test record | Application engineering | Yes for production source |
 | 9 | Product catalog and offer search work | Run catalog and search queries against the restored database | Expected products and offers are returned | Smoke-test record | Application engineering | Yes for production source |

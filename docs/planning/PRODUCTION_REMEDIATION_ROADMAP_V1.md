@@ -402,14 +402,16 @@ Remaining work:
 ### 6.7 Backup and restore verification
 
 Current state:
-- Backup and recovery documentation exists.
-- No tested script or restore drill exists.
+- Backup and recovery architecture documentation exists.
+- Restore procedure outline exists.
+- No backup implementation or restore drill exists.
 
 Remaining work:
-- Create backup script.
-- Create restore runbook.
-- Run a restore drill in a disposable database.
-- Document results.
+- Architecture documentation: complete.
+- Owner decisions: pending (RPO, RTO, destination, identity, key custody).
+- Backup implementation: pending approved provider, destination, identity, and key custody.
+- Restore drill: pending actual backup implementation and operator access.
+- Production recovery verification: pending.
 
 ### 6.8 Trusted proxy and direct API-origin protection
 
