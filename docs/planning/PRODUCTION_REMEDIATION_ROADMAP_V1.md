@@ -1063,3 +1063,52 @@ This milestone is documentation only. It does not change `INF-004` status.
 - Redacted log review showing no secret leakage, including `initData` handling.
 - Independent watchdog and dead-man evidence.
 - Owner approval of thresholds and ownership.
+
+## 19. Backup and recovery architecture design milestone (2026-12-24)
+
+This milestone is documentation only. It does not change `INF-003` status.
+
+### 19.1 Scope
+
+- `docs/infrastructure/BACKUP_AND_RECOVERY.md` now defines a vendor-neutral backup and disaster recovery architecture.
+- It separates implemented, documented, proposed, and unverified capabilities.
+- It defines RPO and RTO and marks all current targets as unapproved assumptions.
+- It compares logical, physical, WAL/PITR, provider-managed, and hybrid backup strategies.
+- It defines backup security, encryption, key custody, restore workflow, failure scenarios, and restore-drill acceptance criteria.
+- It preserves the PGPASSFILE-based connection guidance and marks all commands as unverified.
+
+### 19.2 Verified current backup capabilities
+
+- PostgreSQL is external to the production Compose stack.
+- No backup script exists in the repository.
+- No production backup provider or destination is selected.
+- No successful restore drill has been demonstrated.
+- Production backup credentials and encryption keys are not configured by this task.
+- Prisma schema and migrations exist; `DB-001` blocks production migration execution.
+- Object storage is not implemented in source; it is reserved or proposed only.
+
+### 19.3 Remaining INF-003 implementation work
+
+1. Obtain owner approval for RPO, RTO, retention, and drill frequency.
+2. Select a PostgreSQL hosting model and confirm supported backup capabilities.
+3. Select a backup destination and access model.
+4. Implement a dedicated least-privilege backup identity.
+5. Implement protected PGPASSFILE handling and encryption.
+6. Implement backup creation and integrity verification.
+7. Implement independent key custody and recovery.
+8. Implement restore into an isolated database.
+9. Run a restore drill and measure actual RPO and RTO.
+10. Obtain owner sign-off on the drill report.
+
+### 19.4 Remaining INF-003 acceptance and evidence requirements
+
+- Approved RPO and RTO.
+- Approved backup destination and access model.
+- Successful restore drill in a disposable database.
+- Encryption and decryption verification.
+- Independent key recovery evidence.
+- Database, application, and smoke-test verification.
+- Actual RPO and RTO measurements.
+- Signed recovery report and owner approval.
+
+`INF-003` remains OPEN. No backup or restore operation has been executed.
