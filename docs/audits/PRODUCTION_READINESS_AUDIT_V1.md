@@ -653,8 +653,9 @@ This addendum preserves the historical audit above and records later verificatio
 ### Findings that remain open or not verified
 
 - All seven P0 findings remain open or NOT VERIFIED: SEC-001, SEC-002, SEC-003, DB-001, INF-001, INF-003, INF-004.
-- P1 findings remain open except REL-001 and FE-002, which are now COMPLETE.
-- P2 findings remain open except REL-002, REL-004, REL-005, INF-002, and INF-006, which are COMPLETE.
+- P1 findings remain open except REL-001, REL-002, and FE-002, which are now COMPLETE.
+- P2 findings remain open except REL-004, REL-005, INF-002, and INF-006, which are COMPLETE.
+- OPS-002 now has a repository draft runbook (`docs/infrastructure/INCIDENT_RESPONSE.md`), but it remains PARTIALLY COMPLETE because owner review and a tabletop exercise are still required.
 - No production infrastructure, provider, backup, monitoring, migration, or owner-decision item is marked verified without production evidence.
 
 ### Overall verdict
