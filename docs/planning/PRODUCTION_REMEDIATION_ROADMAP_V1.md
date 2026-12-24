@@ -441,14 +441,18 @@ Remaining work:
 
 Current state:
 - Monitoring documentation exists.
+- A vendor-neutral monitoring and alerting architecture is now documented in `docs/infrastructure/MONITORING.md`.
 - No implementation or verification exists.
 
 Remaining work:
-- Configure uptime monitoring.
-- Configure structured log collection.
-- Configure error tracking.
-- Configure database and HTTP alerts.
-- Test alert delivery.
+- Implement metrics instrumentation for the API and web.
+- Implement centralized log collection.
+- Implement error tracking.
+- Implement host, container, and PostgreSQL monitoring.
+- Implement alert rules, routing, escalation, and recovery notifications.
+- Test alert delivery in an approved environment.
+
+Status: `INF-004` remains `OPEN`. Documentation work is not implementation or verification.
 
 ### 6.11 Production deployment and rollback
 
@@ -983,3 +987,43 @@ Authority classes used below: Owner decision (C), Infrastructure operator (D), A
 - OPS-002 acceptance depends on owner review and a tabletop exercise; it has no code or schema dependency.
 
 This matrix does not change any finding status. All seven P0 findings remain open or NOT VERIFIED. Overall Production Readiness remains FAIL.
+
+## 18. Monitoring architecture design milestone (2026-12-24)
+
+This milestone is documentation only. It does not change `INF-004` status.
+
+### 18.1 Scope
+
+- `docs/infrastructure/MONITORING.md` now defines a vendor-neutral monitoring and alerting architecture.
+- It separates implemented and locally verified behavior from proposed architecture.
+- It defines a monitoring signal matrix for API/HTTP, PostgreSQL, authentication/security, infrastructure, and web.
+- It defines a four-level alert severity model and an incident lifecycle.
+- It defines security and privacy controls for monitoring.
+- It defines 11 testable acceptance criteria for `INF-004`.
+
+### 18.2 Status preservation
+
+- `INF-004` remains `OPEN`.
+- No implementation, provider configuration, alert test, or production verification exists.
+- `INF-004` may not be marked `PARTIALLY COMPLETE` or `COMPLETE` on documentation alone.
+
+### 18.3 Remaining INF-004 acceptance work
+
+1. Instrument the API and web for metrics or define a metrics source.
+2. Implement centralized log collection with redaction.
+3. Implement host, container, and PostgreSQL monitoring.
+4. Implement uptime probes for public and internal endpoints.
+5. Implement alert rules with candidate thresholds.
+6. Implement alert routing, acknowledgement, escalation, and recovery notifications.
+7. Implement monitoring-system self-checks.
+8. Run controlled test incidents and collect evidence.
+9. Obtain owner approval for provider, channel, owners, retention, and thresholds.
+
+### 18.4 Evidence required to close INF-004
+
+- Alert firing evidence for each acceptance criterion in `docs/infrastructure/MONITORING.md` §7.
+- Recovery notification evidence.
+- Escalation evidence.
+- Monitoring-system self-check evidence.
+- Redacted log review showing no secret leakage.
+- Owner approval of thresholds and ownership.
