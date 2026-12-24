@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
+import type { Prisma } from '../generated/prisma/client.js';
+import type { AuditService } from '../audit/audit.service.js';
 import { loadConfig } from '../config/env.js';
+import type { CredentialIssuanceService } from './credential-issuance.service.js';
+import type { OtpDeliveryProvider } from './otp-delivery.js';
+import type { OtpRateLimiter } from './otp-rate-limiter.js';
+import type { OtpRepository } from './otp.repository.js';
 import { OtpAuthService } from './otp.service.js';
-import { RateLimitedException } from '../common/rate-limit.exception.js';
 
 describe('OTP delivery outcomes', () => {
   beforeAll(() => {
@@ -20,17 +25,29 @@ describe('OTP delivery outcomes', () => {
 
   function makeService(delivery: { send: ReturnType<typeof vi.fn> }) {
     const deleteMock = vi.fn().mockResolvedValue({});
-    const tx = { $executeRaw: vi.fn().mockResolvedValue(0), otpCode: { delete: deleteMock } } as any;
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(0),
+      otpCode: { delete: deleteMock },
+    } as unknown as Prisma.TransactionClient;
     const repository = {
-      transaction: (operation: (tx: any) => Promise<any>) => operation(tx),
+      transaction: async <T>(
+        operation: (client: Prisma.TransactionClient) => Promise<T>,
+      ): Promise<T> => operation(tx),
       findLatestOtp: vi.fn().mockResolvedValue(null),
       supersedePreviousOtps: vi.fn().mockResolvedValue(undefined),
       createOtp: vi.fn().mockResolvedValue(undefined),
       otpCode: { delete: deleteMock },
-    } as any;
-    const audit = { record: vi.fn().mockResolvedValue({}) } as any;
-    const rateLimiter = { checkAndRecord: vi.fn().mockResolvedValue({ accepted: true }) } as any;
-    const service = new OtpAuthService(repository, {} as any, audit, () => new Date(), delivery as any, rateLimiter);
+    };
+    const audit = { record: vi.fn().mockResolvedValue({}) };
+    const rateLimiter = { checkAndRecord: vi.fn().mockResolvedValue({ accepted: true }) };
+    const service = new OtpAuthService(
+      repository as unknown as OtpRepository,
+      {} as unknown as CredentialIssuanceService,
+      audit as unknown as AuditService,
+      () => new Date(),
+      delivery as unknown as OtpDeliveryProvider,
+      rateLimiter as unknown as OtpRateLimiter,
+    );
     return { service, repository };
   }
 

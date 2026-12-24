@@ -19,8 +19,7 @@ import {
 } from '../generated/prisma/enums.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
-import { AuditRepository } from '../audit/audit.repository.js';
-import { AuditService } from '../audit/audit.service.js';
+import { createAuditService } from '../audit/audit.module.js';
 import { StoreContextResolver } from '../store-search/store-context.resolver.js';
 import { StoreSearchRepository } from '../store-search/store-search.repository.js';
 import { StoreSearchService } from '../store-search/store-search.service.js';
@@ -64,14 +63,15 @@ describe('company verification PostgreSQL integration', () => {
     const resolver = new StoreContextResolver(prisma as never);
     const repository = new StoreSearchRepository(prisma as never);
     searchService = new StoreSearchService(resolver, repository, () => NOW);
+    const audit = createAuditService();
     adminService = new AdminService(
       new AdminRepository(prisma as never),
-      new AuditService(new AuditRepository()),
+      audit,
       { authorize: () => ({ allowed: true }) } as never,
     );
     adminService2 = new AdminService(
       new AdminRepository(prisma as never),
-      new AuditService(new AuditRepository()),
+      audit,
       { authorize: () => ({ allowed: true }) } as never,
     );
   });
@@ -135,7 +135,7 @@ describe('company verification PostgreSQL integration', () => {
         category: 'Beverages',
         dimension: ProductDimension.volume,
         baseUnit: ProductBaseUnit.milliliter,
-        baseQuantity: '1500' as any,
+        baseQuantity: '1500',
         status: ProductStatus.active,
         updatedAt: new Date('2026-12-01T00:00:00.000Z'),
       },
@@ -146,7 +146,7 @@ describe('company verification PostgreSQL integration', () => {
         id: OFFER,
         companyId: DEALER_PENDING,
         productId: PRODUCT,
-        price: '12000.00' as any,
+        price: '12000.00',
         currency: 'UZS',
         sellingUnit: SellingUnit.piece,
         packQuantity: null,
@@ -161,27 +161,19 @@ describe('company verification PostgreSQL integration', () => {
 
   it('excludes a pending dealer before approval and includes it after approval', async () => {
     const before = await searchService.searchProducts(STORE_A, USER_STORE, {
-      q: null,
-      brand: null,
-      category: null,
-      barcode: null,
       sort: 'name',
       page: 1,
       limit: 20,
-    } as any);
+    });
     expect(before.meta.total).toBe(0);
 
     await adminService.approveCompany(ACTOR, DEALER_PENDING);
 
     const after = await searchService.searchProducts(STORE_A, USER_STORE, {
-      q: null,
-      brand: null,
-      category: null,
-      barcode: null,
       sort: 'name',
       page: 1,
       limit: 20,
-    } as any);
+    });
     expect(after.meta.total).toBe(1);
     expect(after.data[0]?.id).toBe(PRODUCT);
   });
@@ -191,14 +183,10 @@ describe('company verification PostgreSQL integration', () => {
     await adminService.suspendCompany(ACTOR, DEALER_PENDING, 'review');
 
     const result = await searchService.searchProducts(STORE_A, USER_STORE, {
-      q: null,
-      brand: null,
-      category: null,
-      barcode: null,
       sort: 'name',
       page: 1,
       limit: 20,
-    } as any);
+    });
     expect(result.meta.total).toBe(0);
   });
 

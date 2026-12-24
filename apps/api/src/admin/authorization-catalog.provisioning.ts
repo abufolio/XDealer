@@ -23,7 +23,6 @@ import {
 } from '../common/authorization.js';
 import { canonicalUuid } from '../common/uuid.js';
 import { AuditService } from '../audit/audit.service.js';
-import type { AuditRecordInput } from '../audit/audit.types.js';
 import { PROVISIONAL_ADMIN_AUDIT_ACTIONS } from './admin.audit.js';
 import { AdminRepository } from './admin.repository.js';
 

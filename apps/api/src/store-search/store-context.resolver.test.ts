@@ -137,8 +137,9 @@ describe('StoreContextResolver', () => {
 
   it('scopes membership lookup to the route company for multi-company users', async () => {
     const otherCompany = '44444444-4444-4444-8444-444444444444';
-    harness.prisma.companyMember.findFirst.mockImplementation(async ({ where }: any) =>
-      where.companyId === COMPANY_ID ? { id: 'member-1' } : null,
+    harness.prisma.companyMember.findFirst.mockImplementation(
+      async ({ where }: { where: { companyId?: string } }) =>
+        where.companyId === COMPANY_ID ? { id: 'member-1' } : null,
     );
 
     await harness.resolver.resolve(USER_ID, COMPANY_ID);

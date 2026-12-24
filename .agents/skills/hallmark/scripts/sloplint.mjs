@@ -1849,7 +1849,7 @@ function check39(ctx) {
   if (!hasInputs) return;
   const inputSel = /(^|[\s,>+~])(input|textarea|select)\b|__input|__field|\.(input|field)\b/;
   const widthOf = (v) => { const m = /(\d+(?:\.\d+)?)px/.exec(v); return m ? parseFloat(m[1]) : null; };
-  let baseW = null, baseWhere = null;
+  let baseW = null;
   for (const r of ctx.rules) {
     if (!inputSel.test(r.selector) || /:hover|:focus|:active|:disabled|\[|:checked/.test(r.selector)) {
       continue;
@@ -1857,7 +1857,7 @@ function check39(ctx) {
     for (const d of r.decls) {
       if (d.prop === 'border' || d.prop === 'border-width') {
         const w = widthOf(d.value);
-        if (w != null && baseW == null) { baseW = w; baseWhere = { file: r.file, line: d.line }; }
+        if (w != null && baseW == null) { baseW = w; }
       }
     }
   }
@@ -2110,7 +2110,6 @@ function check48(ctx) {
     while ((m = re.exec(doc.src))) {
       const lit = /#[0-9a-fA-F]{3,8}\b|oklch\([^)]*\)|rgba?\([^)]*\)|hsla?\([^)]*\)/.exec(m[1]);
       if (lit && parseColor(lit[0])) {
-        const isOklch = lit[0].toLowerCase().startsWith('oklch');
         const ev = `inline-style colour literal ${trunc(lit[0], 30)}`;
         report(48, 'FAIL', doc.file, doc.lineOf(m.index), ev, 'Lift the value into the token block');
       }

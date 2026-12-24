@@ -24,10 +24,7 @@ import {
 import { canonicalUuid } from '../common/uuid.js';
 import { CompaniesService } from '../companies/companies.service.js';
 import { CompanyMembersRepository } from './company-members.repository.js';
-import {
-  COMPANY_OWNER_MEMBERSHIP_PROVISIONER,
-  type CompanyOwnerMembershipProvisioner,
-} from './company-owner-membership-provisioner.js';
+import type { CompanyOwnerMembershipProvisioner } from './company-owner-membership-provisioner.js';
 import {
   DEFAULT_MEMBER_LIMIT,
   DEFAULT_MEMBER_PAGE,
@@ -105,7 +102,7 @@ export class CompanyMembersService implements CompanyOwnerMembershipProvisioner,
   }
 
   async provisionOwnerMembership(
-    tx: any,
+    tx: Prisma.TransactionClient,
     companyId: string,
     userId: string,
     companyType: CompanyType,

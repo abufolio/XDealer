@@ -157,7 +157,7 @@ describe('StoreSearchService unit', () => {
       expect.objectContaining({ page: 1, limit: 20 }),
     );
 
-    await service.searchProducts(COMPANY_ID, USER_ID, { limit: 1000 } as any);
+    await service.searchProducts(COMPANY_ID, USER_ID, { limit: 1000 });
     expect(repository.searchProducts).toHaveBeenLastCalledWith(
       expect.objectContaining({ limit: 100 }),
     );

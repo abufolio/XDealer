@@ -4,8 +4,9 @@ import { NotFoundException } from '@nestjs/common';
 import { BadRequestException } from '@nestjs/common';
 
 import { ProductDimension, ProductBaseUnit, ProductStatus } from '../generated/prisma/enums.js';
-import type { Product } from '../generated/prisma/client.js';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { Prisma, type Product } from '../generated/prisma/client.js';
+import type { AuditService } from '../audit/audit.service.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 import { ProductsService } from './products.service.js';
 import type { ListProductsQueryDto } from './dto/list-products-query.dto.js';
 
@@ -18,7 +19,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
     category: 'Beverages',
     dimension: ProductDimension.volume,
     baseUnit: ProductBaseUnit.milliliter,
-    baseQuantity: '1500.000' as any,
+    baseQuantity: new Prisma.Decimal('1500.000'),
     barcode: '123',
     packagingType: 'PET',
     description: 'desc',
@@ -26,7 +27,7 @@ function makeProduct(overrides: Partial<Product> = {}): Product {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     ...overrides,
-  } as Product;
+  };
 }
 
 function productToRow(product: Product) {
@@ -38,7 +39,7 @@ function productToRow(product: Product) {
     category: product.category,
     dimension: String(product.dimension),
     baseUnit: String(product.baseUnit),
-    baseQuantity: (product as any).baseQuantity?.toString?.() ?? product.baseQuantity,
+    baseQuantity: product.baseQuantity.toFixed(3),
     barcode: product.barcode,
     packagingType: product.packagingType,
     createdAt: product.createdAt,
@@ -63,9 +64,9 @@ function makePrisma() {
       update: vi.fn(),
     },
     $queryRaw: vi.fn(),
-    $transaction: vi.fn(async (cb: (t: any) => Promise<any>) => cb(tx)),
+    $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
     __tx: tx,
-  } as unknown as PrismaService;
+  };
 }
 
 function sqlOf(call: unknown[]): string {
@@ -95,11 +96,14 @@ describe('ProductsService', () => {
   beforeEach(() => {
     prisma = makePrisma();
     audit = { record: vi.fn().mockResolvedValue({}) };
-    service = new ProductsService(prisma, audit as any);
+    service = new ProductsService(
+      prisma as unknown as PrismaService,
+      audit as unknown as AuditService,
+    );
   });
 
   function mockList(products: Product[], count?: number) {
-    (prisma.$queryRaw as ReturnType<typeof vi.fn>)
+    prisma.$queryRaw
       .mockResolvedValueOnce([{ count: count ?? products.length }])
       .mockResolvedValueOnce(products.map(productToRow));
   }
@@ -111,7 +115,7 @@ describe('ProductsService', () => {
     const result = await service.listProducts({} as ListProductsQueryDto);
 
     expect(prisma.$queryRaw).toHaveBeenCalled();
-    const firstSql = sqlOf((prisma.$queryRaw as any).mock.calls[0]);
+    const firstSql = sqlOf(prisma.$queryRaw.mock.calls[0]!);
     expect(firstSql).toContain('FROM "products"');
     expect(firstSql).toContain('"status" = \'active\'');
     expect(result.meta).toEqual({ page: 1, limit: 20, total: 1, totalPages: 1 });
@@ -123,7 +127,7 @@ describe('ProductsService', () => {
 
     await service.listProducts({} as ListProductsQueryDto);
 
-    const firstSql = sqlOf((prisma.$queryRaw as any).mock.calls[0]);
+    const firstSql = sqlOf(prisma.$queryRaw.mock.calls[0]!);
     expect(firstSql).toContain('"status" = \'active\'');
   });
 
@@ -171,7 +175,7 @@ describe('ProductsService', () => {
 
     await service.listProducts({ q: 'Coke' } as ListProductsQueryDto);
 
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('ILIKE');
     const values = valuesOf(listCall);
@@ -184,7 +188,7 @@ describe('ProductsService', () => {
 
     await service.listProducts({ brand: 'Coca', category: 'Beverages' } as ListProductsQueryDto);
 
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('"brand" ILIKE');
     expect(sql).toContain('"category" ILIKE');
@@ -198,7 +202,7 @@ describe('ProductsService', () => {
 
     await service.listProducts({ barcode: '123' } as ListProductsQueryDto);
 
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('"barcode" =');
     const values = valuesOf(listCall);
@@ -227,7 +231,7 @@ describe('ProductsService', () => {
     const result = await service.listProducts({ q: 'Coke' } as ListProductsQueryDto);
 
     expect(result.data.map((item) => item.id)).toEqual([exact.id, prefix.id, contains.id]);
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('CASE WHEN');
     expect(sql).toContain('ORDER BY');
@@ -249,7 +253,7 @@ describe('ProductsService', () => {
     const result = await service.listProducts({} as ListProductsQueryDto);
 
     expect(result.data.map((item) => item.id)).toEqual([newer.id, older.id]);
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('"updated_at" DESC');
     expect(sql).toContain('"id" ASC');
@@ -258,7 +262,7 @@ describe('ProductsService', () => {
   it('applies explicit name sort override', async () => {
     mockList([], 0);
     await service.listProducts({ sort: 'name' } as ListProductsQueryDto);
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('"name_uz" ASC');
     expect(sql).toContain('"updated_at" DESC');
@@ -268,7 +272,7 @@ describe('ProductsService', () => {
   it('handles literal % _ and backslash in q', async () => {
     mockList([], 0);
     await service.listProducts({ q: '100%_\\' } as ListProductsQueryDto);
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const values = valuesOf(listCall);
     // contains pattern should escape wildcards
     const containsPattern = values.find((v) => typeof v === 'string' && String(v).includes('100'));
@@ -276,7 +280,7 @@ describe('ProductsService', () => {
   });
 
   it('preserves decimal output', async () => {
-    const product = makeProduct({ baseQuantity: '1234.567' as any });
+    const product = makeProduct({ baseQuantity: new Prisma.Decimal('1234.567') });
     mockList([product], 1);
     const result = await service.listProducts({} as ListProductsQueryDto);
     expect(result.data[0]!.baseQuantity).toBe('1234.567');
@@ -285,7 +289,7 @@ describe('ProductsService', () => {
   it('paginates with offset and limit in SQL', async () => {
     mockList([], 0);
     await service.listProducts({ page: 2, limit: 5 } as ListProductsQueryDto);
-    const listCall = (prisma.$queryRaw as any).mock.calls[1];
+    const listCall = prisma.$queryRaw.mock.calls[1]!;
     const sql = sqlOf(listCall);
     expect(sql).toContain('OFFSET');
     expect(sql).toContain('LIMIT');
@@ -295,8 +299,8 @@ describe('ProductsService', () => {
   });
 
   it('creates a product with valid domain state and audits', async () => {
-    const created = makeProduct({ nameUz: 'New Product', baseQuantity: '1' as any, dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece });
-    (prisma as any).__tx.product.create.mockResolvedValue(created);
+    const created = makeProduct({ nameUz: 'New Product', baseQuantity: new Prisma.Decimal('1'), dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece });
+    prisma.__tx.product.create.mockResolvedValue(created);
     (prisma.product.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);
 
     const result = await service.createProduct(
@@ -305,12 +309,12 @@ describe('ProductsService', () => {
         dimension: ProductDimension.count,
         baseUnit: ProductBaseUnit.piece,
         baseQuantity: '1',
-      } as any,
+      },
       '11111111-1111-4111-8111-111111111111',
     );
 
-    expect((prisma as any).$transaction).toHaveBeenCalled();
-    expect((prisma as any).__tx.product.create).toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.__tx.product.create).toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ action: 'catalog.product.created', entityType: 'Product' }),
@@ -321,7 +325,7 @@ describe('ProductsService', () => {
   it('rejects invalid dimension/base_unit combination on create', async () => {
     await expect(
       service.createProduct(
-        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.gram, baseQuantity: '1' } as any,
+        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.gram, baseQuantity: '1' },
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -330,7 +334,7 @@ describe('ProductsService', () => {
   it('rejects invalid count base_quantity on create', async () => {
     await expect(
       service.createProduct(
-        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '2' } as any,
+        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '2' },
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -340,15 +344,15 @@ describe('ProductsService', () => {
     const existing = makeProduct({ nameUz: 'Old', brand: 'B' });
     const updated = makeProduct({ nameUz: 'New', brand: 'B' });
     (prisma.product.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(existing);
-    (prisma as any).__tx.product.update.mockResolvedValue(updated);
+    prisma.__tx.product.update.mockResolvedValue(updated);
 
     const result = await service.updateProduct(
       existing.id,
-      { nameUz: 'New' } as any,
+      { nameUz: 'New' },
       '11111111-1111-4111-8111-111111111111',
     );
 
-    expect((prisma as any).__tx.product.update).toHaveBeenCalledWith(
+    expect(prisma.__tx.product.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { nameUz: 'New' } }),
     );
     expect(audit.record).toHaveBeenCalledWith(
@@ -362,27 +366,27 @@ describe('ProductsService', () => {
     const existing = makeProduct({ nameRu: 'RU', brand: 'B' });
     const updated = makeProduct({ nameRu: null, brand: 'B' });
     (prisma.product.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(existing);
-    (prisma as any).__tx.product.update.mockResolvedValue(updated);
+    prisma.__tx.product.update.mockResolvedValue(updated);
 
     await service.updateProduct(
       existing.id,
-      { nameRu: null } as any,
+      { nameRu: null },
       '11111111-1111-4111-8111-111111111111',
     );
 
-    expect((prisma as any).__tx.product.update).toHaveBeenCalledWith(
+    expect(prisma.__tx.product.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { nameRu: null } }),
     );
   });
 
   it('validates complete state on partial update', async () => {
-    const existing = makeProduct({ dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any });
+    const existing = makeProduct({ dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: new Prisma.Decimal('1') });
     (prisma.product.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(existing);
 
     await expect(
       service.updateProduct(
         existing.id,
-        { baseUnit: ProductBaseUnit.gram } as any,
+        { baseUnit: ProductBaseUnit.gram },
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -392,11 +396,11 @@ describe('ProductsService', () => {
     const existing = makeProduct();
     const archived = makeProduct({ status: ProductStatus.archived });
     (prisma.product.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(existing);
-    (prisma as any).__tx.product.update.mockResolvedValue(archived);
+    prisma.__tx.product.update.mockResolvedValue(archived);
 
-    const result = await service.archiveProduct(existing.id, '11111111-1111-4111-8111-111111111111');
+    await service.archiveProduct(existing.id, '11111111-1111-4111-8111-111111111111');
 
-    expect((prisma as any).__tx.product.update).toHaveBeenCalledWith(
+    expect(prisma.__tx.product.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'archived' } }),
     );
     expect(audit.record).toHaveBeenCalledWith(
@@ -416,24 +420,24 @@ describe('ProductsService', () => {
 
   it('rolls back create when audit fails', async () => {
     const created = makeProduct();
-    (prisma as any).__tx.product.create.mockResolvedValue(created);
-    (prisma as any).__tx.product.update.mockResolvedValue(created);
+    prisma.__tx.product.create.mockResolvedValue(created);
+    prisma.__tx.product.update.mockResolvedValue(created);
     audit.record.mockRejectedValueOnce(new Error('audit fail'));
 
     await expect(
       service.createProduct(
-        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' } as any,
+        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' },
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeTruthy();
   });
 
   it('preserves decimal on create response', async () => {
-    const created = makeProduct({ baseQuantity: '1234.567' as any });
-    (prisma as any).__tx.product.create.mockResolvedValue(created);
+    const created = makeProduct({ baseQuantity: new Prisma.Decimal('1234.567') });
+    prisma.__tx.product.create.mockResolvedValue(created);
 
     const result = await service.createProduct(
-      { nameUz: 'X', dimension: ProductDimension.mass, baseUnit: ProductBaseUnit.gram, baseQuantity: '1234.567' } as any,
+      { nameUz: 'X', dimension: ProductDimension.mass, baseUnit: ProductBaseUnit.gram, baseQuantity: '1234.567' },
       '11111111-1111-4111-8111-111111111111',
     );
     expect(result.data.baseQuantity).toBe('1234.567');

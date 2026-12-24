@@ -1,3 +1,5 @@
+import type { OtpDeliveryResult } from './otp-delivery.js';
+
 export interface DevSmsOtpDeliveryConfig {
   readonly apiToken: string;
   readonly serviceName: string;
@@ -15,7 +17,7 @@ export class DevSmsOtpDeliveryProvider {
     phone: string,
     code: string,
     idempotencyKey: string,
-  ): Promise<import('./otp-delivery.js').OtpDeliveryResult> {
+  ): Promise<OtpDeliveryResult> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 

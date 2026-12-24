@@ -7,8 +7,8 @@ import { PrismaClient } from '../generated/prisma/client.js';
 import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
 
-import { AuditRepository } from '../audit/audit.repository.js';
-import { AuditService } from '../audit/audit.service.js';
+import { createAuditService } from '../audit/audit.module.js';
+import type { AuditService } from '../audit/audit.service.js';
 import { AdminRepository } from './admin.repository.js';
 import { AuthorizationCatalogProvisioningService } from './authorization-catalog.provisioning.js';
 
@@ -33,7 +33,7 @@ describe('authorization catalog provisioning PostgreSQL integration', () => {
 
   beforeAll(async () => {
     prisma = makeClient();
-    audit = new AuditService(new AuditRepository());
+    audit = createAuditService();
     authorization = {
       authorize: vi.fn().mockResolvedValue({ allowed: true }),
     };

@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
-import { AuditActorType } from '../generated/prisma/enums.js';
+import { AuditActorType, ProductStatus } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Product } from '../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -263,13 +263,13 @@ export class ProductsService {
             nameRu: dto.nameRu ?? null,
             brand: dto.brand ?? null,
             category: dto.category ?? null,
-            dimension: dto.dimension as any,
-            baseUnit: dto.baseUnit as any,
+            dimension: dto.dimension,
+            baseUnit: dto.baseUnit,
             baseQuantity: new Prisma.Decimal(dto.baseQuantity),
             barcode: dto.barcode ?? null,
             packagingType: dto.packagingType ?? null,
             description: dto.description ?? null,
-            status: 'active' as any,
+            status: ProductStatus.active,
           },
         });
         await this.audit.record(tx, {
@@ -323,8 +323,8 @@ export class ProductsService {
     if (dto.nameRu !== undefined) updateData.nameRu = dto.nameRu;
     if (dto.brand !== undefined) updateData.brand = dto.brand;
     if (dto.category !== undefined) updateData.category = dto.category;
-    if (dto.dimension !== undefined) updateData.dimension = dto.dimension as any;
-    if (dto.baseUnit !== undefined) updateData.baseUnit = dto.baseUnit as any;
+    if (dto.dimension !== undefined) updateData.dimension = dto.dimension;
+    if (dto.baseUnit !== undefined) updateData.baseUnit = dto.baseUnit;
     if (dto.baseQuantity !== undefined) {
       updateData.baseQuantity = new Prisma.Decimal(dto.baseQuantity);
     }
@@ -388,7 +388,7 @@ export class ProductsService {
       return this.prisma.$transaction(async (tx) => {
         const updated = await tx.product.update({
           where: { id },
-          data: { status: 'archived' as any },
+          data: { status: ProductStatus.archived },
         });
         await this.audit.record(tx, {
           actorUserId,

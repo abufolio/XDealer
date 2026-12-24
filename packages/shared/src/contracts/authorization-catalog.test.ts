@@ -39,7 +39,8 @@ describe('canonical authorization catalog', () => {
         expect.objectContaining({ code: 'store', scope: 'company' }),
       ]),
     );
-    expect(AUTHORIZATION_ROLES.some((role) => role.code === 'store_user')).toBe(false);
+    const roleCodes: readonly string[] = AUTHORIZATION_ROLES.map((role) => role.code);
+    expect(roleCodes).not.toContain('store_user');
   });
 
   it('covers the approved current journey permissions', () => {

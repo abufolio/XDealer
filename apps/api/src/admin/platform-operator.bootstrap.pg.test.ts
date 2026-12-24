@@ -4,7 +4,6 @@ import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
-import { vi } from 'vitest';
 
 import { AdminRepository } from './admin.repository.js';
 import { PlatformOperatorBootstrapService } from './platform-operator.bootstrap.js';

@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { PlatformOperatorBootstrapService } from '../admin/platform-operator.bootstrap.js';
 import { createCliApplicationContext } from '../app.factory.js';

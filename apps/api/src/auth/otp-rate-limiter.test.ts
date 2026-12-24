@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadConfig, parseOtpRateLimitHmacKey } from '../config/env.js';
+import type { AppConfig } from '../config/env.js';
 import { canonicalizeClientIp } from '../common/trusted-proxy.js';
 import {
-  OTP_IP_LIMIT,
   OTP_PHONE_LIMIT,
-  OTP_RATE_LIMIT_WINDOW_MS,
   createOtpRateLimiter,
   hashOtpRateLimitIp,
   hashOtpRateLimitPhone,
@@ -126,7 +125,10 @@ describe('createOtpRateLimiter factory', () => {
     } as Record<string, string>);
     // Remove key by building a config missing it is not possible after validation,
     // so instead assert createOtpRateLimiter throws on a tampered config object.
-    const tampered = { ...config, otpRateLimit: { hmacKey: undefined, hmacKeyVersion: undefined } } as any;
+    const tampered = {
+      ...config,
+      otpRateLimit: { ...config.otpRateLimit, hmacKey: undefined, hmacKeyVersion: undefined },
+    } as unknown as AppConfig;
     expect(() => createOtpRateLimiter(tampered, {} as never)).toThrow();
   });
 });
@@ -248,7 +250,10 @@ describe('createOtpRateLimiter backend selection', () => {
         OTP_RATE_LIMIT_BACKEND: 'postgres',
       }),
     );
-    const tampered = { ...config, otpRateLimit: { ...config.otpRateLimit, hmacKey: undefined, hmacKeyVersion: undefined } } as any;
+    const tampered = {
+      ...config,
+      otpRateLimit: { ...config.otpRateLimit, hmacKey: undefined, hmacKeyVersion: undefined },
+    } as unknown as AppConfig;
     expect(() => createOtpRateLimiter(tampered, {} as never)).toThrow();
   });
 });
