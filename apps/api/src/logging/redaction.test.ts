@@ -130,6 +130,74 @@ describe('redactString', () => {
         'embedded initData redaction changed unrelated text',
       ).toBe(true);
     });
+
+    describe('Telegram WebAppInitData additional fields', () => {
+      const fakeReceiver = '987654321';
+      const fakeChat = '%7B%22id%22%3A-100123456789%2C%22type%22%3A%22channel%22%7D';
+      const fakeJoinRequestId = 'AAHfakeJoinRequestQueryId';
+      const fakeSignature = 'ZmFrZVNpZ25hdHVyZVZhbHVlMTIzNDU2Nzg5MA';
+      const fields = [
+        `receiver=${fakeReceiver}`,
+        `chat=${fakeChat}`,
+        `chat_join_request_query_id=${fakeJoinRequestId}`,
+      ];
+      const markers = [fakeReceiver, fakeChat, fakeJoinRequestId, fakeHash, fakeSignature];
+
+      it('redacts receivers, chat and join-request fields right after query_id', () => {
+        const raw =
+          `query_id=AAHfakeQueryId&${fields[0]}&${fields[1]}&${fields[2]}` +
+          `&auth_date=1700000000&hash=${fakeHash}&signature=${fakeSignature}`;
+        const result = redactString(`initData=${raw}`);
+
+        expectNoLeak(result, markers, 'additional fields after query_id');
+        expect(result === `initData=${REDACTED}`, 'initData not fully redacted').toBe(true);
+      });
+
+      it('redacts receivers, chat and join-request fields between user and auth_date', () => {
+        const raw =
+          `query_id=AAHfakeQueryId&user=${fakeUser}&${fields[0]}&${fields[1]}&${fields[2]}` +
+          `&auth_date=1700000000&hash=${fakeHash}&signature=${fakeSignature}`;
+        const result = redactString(`initData=${raw}`);
+
+        expectNoLeak(result, markers, 'additional fields between user and auth_date');
+        expect(result === `initData=${REDACTED}`, 'initData not fully redacted').toBe(true);
+      });
+
+      it.each([
+        [
+          'join-request field first',
+          `${fields[2]}&chat_instance=fakeChatInstance&${fields[1]}&hash=${fakeHash}&${fields[0]}`,
+        ],
+        [
+          'chat and signature before query_id',
+          `${fields[1]}&signature=${fakeSignature}&${fields[0]}&query_id=AAHfakeQueryId`,
+        ],
+        [
+          'receiver between hash and auth_date',
+          `hash=${fakeHash}&${fields[0]}&auth_date=1700000000&${fields[1]}&${fields[2]}`,
+        ],
+      ])('redacts valid parameter order: %s', (label, raw) => {
+        const result = redactString(`tgWebAppData=${raw}`);
+
+        expectNoLeak(result, markers, label);
+        expect(result === `tgWebAppData=${REDACTED}`, 'reordered initData not fully redacted').toBe(
+          true,
+        );
+      });
+
+      it('keeps unrelated text after additional initData fields', () => {
+        const raw =
+          `query_id=AAHfakeQueryId&${fields[0]}&${fields[1]}&${fields[2]}` +
+          `&hash=${fakeHash}&signature=${fakeSignature}`;
+        const result = redactString(`GET /session?initData=${raw}&route=/api/v1/health`);
+
+        expectNoLeak(result, markers, 'additional fields with trailing route');
+        expect(
+          result === 'GET /session?initData=[REDACTED]&route=/api/v1/health',
+          'trailing diagnostic text changed',
+        ).toBe(true);
+      });
+    });
   });
 });
 

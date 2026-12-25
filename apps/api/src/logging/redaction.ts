@@ -42,9 +42,14 @@ const FREE_TEXT_ASSIGNMENT = new RegExp(
 const TELEGRAM_INIT_DATA_KEY_SOURCE =
   'init[_-]?data|tg[_-]?web[_-]?app[_-]?data|web[_-]?app[_-]?data';
 
-/** Fields that belong to a Telegram initData query string. */
+/**
+ * Fields that belong to a Telegram initData query string.
+ * Keep this list synchronized with Telegram's WebAppInitData specification:
+ * query_id, user, receiver, chat, auth_date, hash, signature, chat_instance,
+ * chat_type, start_param, can_send_after, chat_join_request_query_id.
+ */
 const TELEGRAM_INIT_DATA_PARAM_SOURCE =
-  'query_id|user|auth_date|hash|signature|chat_instance|chat_type|start_param|can_send_after';
+  'query_id|user|receiver|chat|chat_join_request_query_id|auth_date|hash|signature|chat_instance|chat_type|start_param|can_send_after';
 
 /**
  * A raw initData value is itself a query string (`query_id=...&user=...&hash=...`).

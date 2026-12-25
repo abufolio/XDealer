@@ -281,6 +281,40 @@ describe('structured logging', () => {
     }
     expect(serialized.includes('InitData=[REDACTED]')).toBe(true);
   });
+
+  it('never serializes Telegram receiver, chat or join-request initData fields', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = '0123456789abcdef'.repeat(4);
+    const fakeSignature = 'ZmFrZVNpZ25hdHVyZVZhbHVlMTIzNDU2Nzg5MA';
+    const fakeReceiver = '987654321';
+    const fakeChat = '%7B%22id%22%3A-100123456789%2C%22type%22%3A%22channel%22%7D';
+    const fakeJoinRequestId = 'AAHfakeJoinRequestQueryId';
+    const rawQuery =
+      `query_id=AAHfakeQueryId&receiver=${fakeReceiver}&chat=${fakeChat}` +
+      `&chat_join_request_query_id=${fakeJoinRequestId}&auth_date=1700000000` +
+      `&hash=${fakeHash}&signature=${fakeSignature}`;
+    const markers = [
+      'AAHfakeQueryId',
+      fakeReceiver,
+      fakeChat,
+      fakeJoinRequestId,
+      fakeHash,
+      fakeSignature,
+    ];
+
+    log.warn(`telegram login rejected: InitData=${rawQuery} route=/api/v1/auth/otp`);
+    log.error(`join failed: TG_WEB_APP_DATA=${rawQuery}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'initData fragment leaked to serialized log').toBe(false);
+    }
+    expect(serialized.includes(REDACTED), 'redaction marker missing').toBe(true);
+    const first = parse(lines[0]);
+    expect(first['level']).toBe('warn');
+    expect(String(first['msg']).includes('route=/api/v1/auth/otp')).toBe(true);
+    expect(String(first['msg']).includes('InitData=[REDACTED]')).toBe(true);
+  });
 });
 
 describe('log level control', () => {
