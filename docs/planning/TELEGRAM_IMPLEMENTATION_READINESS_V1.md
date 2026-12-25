@@ -310,7 +310,7 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 
 ### 8.3 Validation results
 
-- Telegram foundation unit tests: 4 files, 29 tests, all passed.
+- Telegram foundation unit tests: 4 files, 42 tests, all passed (current after hardening).
 - API unit tests: 1102 tests passed, 0 failed.
 - API typecheck: passed.
 - API build: passed.
@@ -326,3 +326,114 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 - Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
 
 Phase 1 is not complete. Only the isolated foundation in this section is implemented.
+
+## 9. Phase 1A foundation hardening dispositions
+
+### 9.1 TG-001 and TG-002 — callback normalization
+
+Disposition: fixed in the isolated foundation.
+
+- Callback query identifiers are validated as non-empty strings with a maximum length of 256.
+- The normalized language callback payload now includes `callbackQueryId`.
+- Supported callbacks require an explicit validated private chat context.
+- A private chat ID is never inferred from the sender ID when message context is absent.
+- Inline-mode callbacks without message context are ignored.
+- Malformed supported callbacks are rejected.
+- Sender and chat identity consistency checks are preserved.
+
+### 9.2 TG-003 — webhook secret validation
+
+Disposition: fixed in the isolated foundation.
+
+- Configured and incoming secrets are checked against the official 1 to 256 character alphabet `A-Z`, `a-z`, `0-9`, `_`, `-`.
+- Empty, invalid, oversized, whitespace-containing and prohibited-character values are rejected.
+- Multiple header values and comma-joined duplicate values are rejected.
+- Constant-time comparison remains used for equal-length valid inputs.
+- The validator cannot detect duplicate raw header occurrences after normalization; the future HTTP ingress must detect them before calling the validator.
+
+### 9.3 TG-004 — canonical link token validation
+
+Disposition: fixed in the isolated foundation.
+
+- The token must be unpadded Base64URL, exactly 43 characters, and decode to exactly 32 bytes.
+- Decoded bytes are re-encoded and compared for canonical equality.
+- Padding and noncanonical encodings are rejected.
+- SHA-256 hashes the canonical encoded 43-character token text, not the decoded bytes.
+- This keeps hashing compatible with the proposed challenge creation contract.
+- Only `challengeTokenHash` is returned.
+
+### 9.4 TG-005 — command grammar
+
+Disposition: fixed in the isolated foundation.
+
+- Supported commands are accepted only in exact private-chat form.
+- Arbitrary `@username` suffixes are not silently stripped.
+- Suffixed commands are rejected as unsupported.
+- Leading or trailing whitespace, repeated internal whitespace, extra arguments and unsupported payloads are rejected.
+
+### 9.5 TG-006 and TG-008 — transport contracts
+
+Disposition: fixed in the isolated foundation.
+
+- `TelegramTransportResult` is a discriminated union.
+- Outcomes are `message_sent`, `callback_answered`, `rate_limited`, `rejected`, `permanent_failure` and `ambiguous`.
+- Each outcome permits only its appropriate fields.
+- Rate limiting requires a positive safe-integer retry delay.
+- Rejection and permanent failure use safe enumerated codes.
+- Ambiguous delivery uses a safe reason code.
+- Generic network errors, timeouts and 5xx responses are not automatically classified.
+- Unrestricted provider descriptions are not exposed.
+
+### 9.6 TG-007 — normalized event contracts
+
+Disposition: fixed in the isolated foundation.
+
+- `TelegramNormalizedEvent` is a discriminated union.
+- `updateType`, `eventType`, payload kind, command and schema version correspond.
+- A language callback cannot be constructed with a start-link payload.
+- `TELEGRAM_SCHEMA_VERSION` is used consistently.
+- Ambiguous top-level update combinations are rejected instead of selecting one arbitrarily.
+- Unnecessary aliases were removed; the public surface remains small.
+
+### 9.7 TG-009 — boundary validation blocker
+
+Disposition: documented environmental blocker; no code change.
+
+Command run:
+
+`pnpm check:boundaries`
+
+Result: failed with 48 `[no-unresolvable]` violations, all for web imports of `react` and `next`.
+
+Evidence:
+
+- `node_modules/react` and `node_modules/next` are absent at the repository root.
+- React and Next.js exist only under `node_modules/.pnpm`.
+- `apps/web/node_modules` is absent.
+- Manifest policy passed with 0 violations.
+- The failure reproduces on the unmodified branch and is not caused by Telegram files.
+- This is an incomplete or non-hoisted workspace installation layout in the current worktree, not an actual dependency violation or Telegram code defect.
+
+The full boundary check is not reported as PASS.
+
+### 9.8 Validation results
+
+- Telegram foundation unit tests: 4 files, 42 tests, all passed.
+- API unit tests: 1115 tests passed, 0 failed.
+- API typecheck: passed.
+- API build: passed.
+- Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
+- `git diff --check`: passed.
+- Boundary negative tests: passed.
+- Manifest checks: passed.
+- `pnpm check:boundaries`: failed due to the pre-existing environmental blocker described above.
+
+### 9.9 Phase 1A completion status
+
+Phase 1A isolated foundation hardening is complete.
+
+- No active Telegram module is registered.
+- No database, schema, migration or production change was made.
+- No dependency was installed.
+- No real secret or Telegram API request was used.
+- Full Phase 1 integration remains blocked by unresolved owner decisions and environmental prerequisites.

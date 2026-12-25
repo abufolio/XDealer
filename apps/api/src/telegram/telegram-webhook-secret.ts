@@ -2,6 +2,10 @@ import { timingSafeEqual } from 'node:crypto';
 
 import type { TelegramErrorCode, TelegramWebhookSecretResult } from './telegram.types.js';
 
+const TELEGRAM_WEBHOOK_SECRET_MIN_LENGTH = 1;
+const TELEGRAM_WEBHOOK_SECRET_MAX_LENGTH = 256;
+const TELEGRAM_WEBHOOK_SECRET_PATTERN = /^[A-Za-z0-9_-]+$/;
+
 function resultOk(): TelegramWebhookSecretResult {
   return { ok: true };
 }
@@ -10,11 +14,24 @@ function resultFailure(code: TelegramErrorCode): TelegramWebhookSecretResult {
   return { ok: false, code };
 }
 
+function isValidSecret(value: string): boolean {
+  return (
+    value.length >= TELEGRAM_WEBHOOK_SECRET_MIN_LENGTH &&
+    value.length <= TELEGRAM_WEBHOOK_SECRET_MAX_LENGTH &&
+    TELEGRAM_WEBHOOK_SECRET_PATTERN.test(value)
+  );
+}
+
+/**
+ * The future HTTP ingress must inspect raw header occurrences before framework
+ * normalization. This function receives an already normalized header value and
+ * cannot detect two raw `X-Telegram-Bot-Api-Secret-Token` headers by itself.
+ */
 export function validateTelegramWebhookSecret(
   configuredSecret: string | undefined,
   providedHeader: string | readonly string[] | undefined,
 ): TelegramWebhookSecretResult {
-  if (configuredSecret === undefined || configuredSecret === '') {
+  if (configuredSecret === undefined || !isValidSecret(configuredSecret)) {
     return resultFailure('TELEGRAM_WEBHOOK_SECRET_EMPTY');
   }
 
@@ -29,15 +46,12 @@ export function validateTelegramWebhookSecret(
     return validateTelegramWebhookSecret(configuredSecret, providedHeader[0]);
   }
 
-  if (typeof providedHeader !== 'string' || providedHeader === '') {
+  if (typeof providedHeader !== 'string' || !isValidSecret(providedHeader)) {
     return resultFailure('TELEGRAM_WEBHOOK_SECRET_MALFORMED');
   }
 
   const configuredBuffer = Buffer.from(configuredSecret, 'utf8');
   const providedBuffer = Buffer.from(providedHeader, 'utf8');
-  if (configuredBuffer.length === 0 || providedBuffer.length === 0) {
-    return resultFailure('TELEGRAM_WEBHOOK_SECRET_EMPTY');
-  }
   if (configuredBuffer.length !== providedBuffer.length) {
     return resultFailure('TELEGRAM_WEBHOOK_SECRET_INVALID');
   }

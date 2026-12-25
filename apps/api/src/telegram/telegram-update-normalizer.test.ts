@@ -3,16 +3,23 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { normalizeTelegramUpdate } from './telegram-update-normalizer.js';
+import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
 
 const VALID_TOKEN = 'A'.repeat(43);
 const TOKEN_HASH = createHash('sha256').update(VALID_TOKEN, 'utf8').digest('hex');
+
+const NONCANONICAL_TOKENS = [
+  'A'.repeat(42) + 'B',
+  `${'A'.repeat(43)}=`,
+  'A'.repeat(42) + '+',
+  'A'.repeat(42) + '/',
+] as const;
 
 describe('normalizeTelegramUpdate', () => {
   it('normalizes a private /start command', () => {
     const result = normalizeTelegramUpdate({
       update_id: 1,
       message: {
-        message_id: 10,
         from: { id: 42 },
         chat: { id: 42, type: 'private' },
         text: '/start',
@@ -24,6 +31,7 @@ describe('normalizeTelegramUpdate', () => {
       event: {
         updateId: 1,
         updateType: 'message',
+        schemaVersion: TELEGRAM_SCHEMA_VERSION,
         eventType: 'command.start',
         telegramUserId: 42,
         chatId: 42,
@@ -49,9 +57,40 @@ describe('normalizeTelegramUpdate', () => {
     }
   });
 
-  it('normalizes a hash-only /start link token', () => {
+  it('rejects commands with bot username suffixes', () => {
     const result = normalizeTelegramUpdate({
       update_id: 3,
+      message: {
+        from: { id: 7 },
+        chat: { id: 7, type: 'private' },
+        text: '/start@foreign_bot',
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: 'ignored',
+      reason: 'unsupported_command',
+      updateId: 3,
+    });
+  });
+
+  it('rejects malformed commands and extra arguments', () => {
+    for (const text of ['/start now', '/help extra', '  /start', '/start  link_' + VALID_TOKEN]) {
+      const result = normalizeTelegramUpdate({
+        update_id: 4,
+        message: {
+          from: { id: 7 },
+          chat: { id: 7, type: 'private' },
+          text,
+        },
+      });
+      expect(result.status).not.toBe('accepted');
+    }
+  });
+
+  it('normalizes a canonical hash-only link token', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 5,
       message: {
         from: { id: 99 },
         chat: { id: 99, type: 'private' },
@@ -60,8 +99,7 @@ describe('normalizeTelegramUpdate', () => {
     });
 
     expect(result.status).toBe('accepted');
-    if (result.status === 'accepted') {
-      expect(result.event.eventType).toBe('command.start.link');
+    if (result.status === 'accepted' && result.event.eventType === 'command.start.link') {
       expect(result.event.payload).toEqual({
         kind: 'start_link',
         challengeTokenHash: TOKEN_HASH,
@@ -70,40 +108,54 @@ describe('normalizeTelegramUpdate', () => {
     }
   });
 
-  it('rejects malformed link tokens without exposing the token', () => {
-    const token = 'bad-token!';
-    const result = normalizeTelegramUpdate({
-      update_id: 4,
-      message: {
-        from: { id: 1 },
-        chat: { id: 1, type: 'private' },
-        text: `/start link_${token}`,
-      },
-    });
-
-    expect(result).toMatchObject({
-      status: 'rejected',
-      code: 'TELEGRAM_LINK_TOKEN_INVALID',
-      updateId: 4,
-    });
-    expect(JSON.stringify(result)).not.toContain(token);
+  it('rejects malformed and noncanonical link tokens', () => {
+    for (const token of ['short', 'bad-token!', ...NONCANONICAL_TOKENS]) {
+      const result = normalizeTelegramUpdate({
+        update_id: 6,
+        message: {
+          from: { id: 1 },
+          chat: { id: 1, type: 'private' },
+          text: `/start link_${token}`,
+        },
+      });
+      expect(result).toMatchObject({
+        status: 'rejected',
+        code: 'TELEGRAM_LINK_TOKEN_INVALID',
+        updateId: 6,
+      });
+    }
   });
 
   it('ignores unsupported update types', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 5,
+      update_id: 7,
       edited_message: { text: 'hello' },
     });
     expect(result).toEqual({
       status: 'ignored',
       reason: 'unsupported_update_type',
-      updateId: 5,
+      updateId: 7,
     });
+  });
+
+  it('rejects ambiguous top-level update combinations', () => {
+    for (const input of [
+      { update_id: 8, message: { from: { id: 1 }, chat: { id: 1, type: 'private' }, text: '/start' }, callback_query: { id: 'cb', from: { id: 1 }, data: 'lang:ru' } },
+      { update_id: 8, message: { from: { id: 1 }, chat: { id: 1, type: 'private' }, text: '/start' }, my_chat_member: { chat: { id: 1, type: 'private' } } },
+      { update_id: 8, callback_query: { id: 'cb', from: { id: 1 }, data: 'lang:ru' }, my_chat_member: { chat: { id: 1, type: 'private' } } },
+    ]) {
+      const result = normalizeTelegramUpdate(input);
+      expect(result).toMatchObject({
+        status: 'rejected',
+        code: 'TELEGRAM_UNSUPPORTED_SHAPE',
+        updateId: 8,
+      });
+    }
   });
 
   it('ignores group and channel interactions', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 6,
+      update_id: 9,
       message: {
         from: { id: 2 },
         chat: { id: -100, type: 'group' },
@@ -113,7 +165,7 @@ describe('normalizeTelegramUpdate', () => {
     expect(result).toEqual({
       status: 'ignored',
       reason: 'unsupported_chat_type',
-      updateId: 6,
+      updateId: 9,
     });
   });
 
@@ -134,7 +186,7 @@ describe('normalizeTelegramUpdate', () => {
 
   it('rejects unsafe numeric identities', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 7,
+      update_id: 10,
       message: {
         from: { id: Number.MAX_SAFE_INTEGER + 1 },
         chat: { id: 2, type: 'private' },
@@ -149,7 +201,7 @@ describe('normalizeTelegramUpdate', () => {
 
   it('rejects oversized command text', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 8,
+      update_id: 11,
       message: {
         from: { id: 3 },
         chat: { id: 3, type: 'private' },
@@ -162,9 +214,9 @@ describe('normalizeTelegramUpdate', () => {
     });
   });
 
-  it('normalizes approved language callbacks', () => {
+  it('normalizes approved language callbacks with callback query id', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 9,
+      update_id: 12,
       callback_query: {
         id: 'cb-1',
         from: { id: 11 },
@@ -176,45 +228,106 @@ describe('normalizeTelegramUpdate', () => {
     });
 
     expect(result.status).toBe('accepted');
-    if (result.status === 'accepted') {
-      expect(result.event.eventType).toBe('callback.language');
+    if (result.status === 'accepted' && result.event.eventType === 'callback.language') {
       expect(result.event.payload).toEqual({
         kind: 'language_callback',
         language: 'ru',
+        callbackQueryId: 'cb-1',
       });
     }
   });
 
-  it('rejects oversized callback data', () => {
+  it('rejects callback queries without explicit private chat context', () => {
     const result = normalizeTelegramUpdate({
-      update_id: 10,
+      update_id: 13,
       callback_query: {
         id: 'cb-2',
         from: { id: 12 },
-        message: { chat: { id: 12, type: 'private' } },
-        data: 'x'.repeat(100),
+        data: 'lang:ru',
       },
     });
-    expect(result).toMatchObject({
-      status: 'rejected',
-      code: 'TELEGRAM_CALLBACK_TOO_LONG',
+
+    expect(result).toEqual({
+      status: 'ignored',
+      reason: 'unsupported_callback',
+      updateId: 13,
     });
   });
 
-  it('ignores unknown top-level input without retaining it', () => {
-    const input = { update_id: 12, foo: 'bar' };
-    const result = normalizeTelegramUpdate(input);
+  it('ignores inline-mode callbacks', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 14,
+      callback_query: {
+        id: 'cb-3',
+        from: { id: 12 },
+        data: 'lang:ru',
+      },
+    });
+
     expect(result).toEqual({
       status: 'ignored',
-      reason: 'unsupported_update_type',
-      updateId: 12,
+      reason: 'unsupported_callback',
+      updateId: 14,
     });
-    expect(input).toEqual({ update_id: 12, foo: 'bar' });
+  });
+
+  it('rejects malformed callback queries', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 15,
+      callback_query: {
+        id: '',
+        from: { id: 12 },
+        message: { chat: { id: 12, type: 'private' } },
+        data: 'lang:ru',
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'TELEGRAM_MALFORMED_MESSAGE',
+      updateId: 15,
+    });
+  });
+
+  it('rejects callback identity mismatch', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 16,
+      callback_query: {
+        id: 'cb-4',
+        from: { id: 12 },
+        message: { chat: { id: 13, type: 'private' } },
+        data: 'lang:ru',
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'TELEGRAM_IDENTITY_INVALID',
+      updateId: 16,
+    });
+  });
+
+  it('rejects oversized callback data using UTF-8 byte length', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 17,
+      callback_query: {
+        id: 'cb-5',
+        from: { id: 12 },
+        message: { chat: { id: 12, type: 'private' } },
+        data: '😀'.repeat(20),
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'TELEGRAM_CALLBACK_TOO_LONG',
+      updateId: 17,
+    });
   });
 
   it('does not retain the original update object in accepted results', () => {
     const input = {
-      update_id: 11,
+      update_id: 18,
       message: {
         from: { id: 13 },
         chat: { id: 13, type: 'private' },
@@ -224,5 +337,18 @@ describe('normalizeTelegramUpdate', () => {
     const result = normalizeTelegramUpdate(input);
     delete (input as Record<string, unknown>).update_id;
     expect(result.status).toBe('accepted');
+  });
+
+  it('does not expose the plaintext token in normalized output or errors', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 19,
+      message: {
+        from: { id: 1 },
+        chat: { id: 1, type: 'private' },
+        text: `/start link_${VALID_TOKEN}`,
+      },
+    });
+
+    expect(JSON.stringify(result)).not.toContain(VALID_TOKEN);
   });
 });

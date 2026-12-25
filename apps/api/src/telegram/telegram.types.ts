@@ -14,12 +14,7 @@ export type TelegramChatType = 'private' | 'group' | 'supergroup' | 'channel';
 
 export type TelegramUpdateType = 'message' | 'callback_query' | 'my_chat_member' | 'unknown';
 
-export type TelegramEventType =
-  | 'command.start'
-  | 'command.help'
-  | 'command.settings'
-  | 'command.start.link'
-  | 'callback.language';
+export type TelegramCommand = 'start' | 'help' | 'settings';
 
 export type TelegramErrorCode =
   | 'TELEGRAM_UPDATE_INVALID'
@@ -43,28 +38,67 @@ export type TelegramIgnoredReason =
   | 'unsupported_command'
   | 'unsupported_callback';
 
-export interface TelegramNormalizedEvent {
-  readonly updateId: number;
-  readonly updateType: 'message' | 'callback_query';
-  readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
-  readonly eventType: TelegramEventType;
-  readonly telegramUserId: number;
-  readonly chatId: number;
-  readonly payload: TelegramEventPayload;
-}
-
-export type TelegramEventPayload =
+export type TelegramNormalizedEvent =
   | {
-      readonly kind: 'command';
-      readonly command: 'start' | 'help' | 'settings';
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.start';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'command';
+        readonly command: 'start';
+      };
     }
   | {
-      readonly kind: 'start_link';
-      readonly challengeTokenHash: string;
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.help';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'command';
+        readonly command: 'help';
+      };
     }
   | {
-      readonly kind: 'language_callback';
-      readonly language: TelegramLocale;
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.settings';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'command';
+        readonly command: 'settings';
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.start.link';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'start_link';
+        readonly challengeTokenHash: string;
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'callback_query';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'callback.language';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'language_callback';
+        readonly language: TelegramLocale;
+        readonly callbackQueryId: string;
+      };
     };
 
 export interface TelegramIgnoredUpdate {
@@ -94,12 +128,45 @@ export type TelegramWebhookSecretResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: TelegramErrorCode };
 
-export type TelegramTransportOutcome =
-  | 'sent'
-  | 'rate_limited'
-  | 'rejected'
-  | 'failed'
-  | 'ambiguous';
+export type TelegramTransportErrorCode =
+  | 'invalid_request'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not_found'
+  | 'conflict'
+  | 'payload_too_large'
+  | 'unsupported';
+
+export type TelegramTransportAmbiguityCode =
+  | 'timeout'
+  | 'connection_reset'
+  | 'unknown_response'
+  | 'expired_lease';
+
+export type TelegramTransportResult =
+  | {
+      readonly outcome: 'message_sent';
+      readonly messageId: number;
+    }
+  | {
+      readonly outcome: 'callback_answered';
+    }
+  | {
+      readonly outcome: 'rate_limited';
+      readonly retryAfterSeconds: number;
+    }
+  | {
+      readonly outcome: 'rejected';
+      readonly code: TelegramTransportErrorCode;
+    }
+  | {
+      readonly outcome: 'permanent_failure';
+      readonly code: TelegramTransportErrorCode;
+    }
+  | {
+      readonly outcome: 'ambiguous';
+      readonly reasonCode: TelegramTransportAmbiguityCode;
+    };
 
 export interface TelegramSendMessageRequest {
   readonly chatId: number;
@@ -110,15 +177,6 @@ export interface TelegramAnswerCallbackQueryRequest {
   readonly callbackQueryId: string;
   readonly text?: string;
   readonly showAlert?: boolean;
-}
-
-export interface TelegramTransportResult {
-  readonly outcome: TelegramTransportOutcome;
-  readonly messageId?: number;
-  readonly retryAfterSeconds?: number;
-  readonly code?: string;
-  readonly description?: string;
-  readonly reason?: string;
 }
 
 export interface TelegramBotApiTransport {

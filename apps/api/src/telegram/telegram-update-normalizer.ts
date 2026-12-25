@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
 import type {
   TelegramErrorCode,
   TelegramIgnoredReason,
@@ -9,7 +10,9 @@ import type {
 } from './telegram.types.js';
 
 const MAX_COMMAND_TEXT_LENGTH = 256;
-const MAX_CALLBACK_DATA_LENGTH = 64;
+const MAX_CALLBACK_DATA_BYTES = 64;
+const MAX_CALLBACK_QUERY_ID_LENGTH = 256;
+const LINK_TOKEN_LENGTH = 43;
 const LINK_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const LANGUAGE_CALLBACK_PATTERN = /^lang:(uz-Latn|ru)$/;
@@ -85,12 +88,33 @@ function normalizeLanguage(locale: string): TelegramLocale {
   return locale === 'ru' ? 'ru' : 'uz-Latn';
 }
 
-function hashLinkToken(token: string): string {
-  return createHash('sha256').update(token, 'utf8').digest('hex');
+/**
+ * The proposed challenge token is 32 random bytes encoded as unpadded
+ * Base64URL (43 characters). SHA-256 hashes the canonical encoded token text,
+ * not the decoded bytes, so challenge creation and consumption use the same
+ * transmitted token string.
+ */
+function isCanonicalLinkToken(token: string): boolean {
+  if (token.length !== LINK_TOKEN_LENGTH || !LINK_TOKEN_PATTERN.test(token)) {
+    return false;
+  }
+
+  let decoded: Buffer;
+  try {
+    decoded = Buffer.from(token, 'base64url');
+  } catch {
+    return false;
+  }
+
+  if (decoded.length !== 32) {
+    return false;
+  }
+
+  return decoded.toString('base64url') === token;
 }
 
-function parseCommandPart(text: string): string[] {
-  return text.trim().split(/\s+/u);
+function hashLinkToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
 function normalizePrivateMessage(
@@ -110,7 +134,6 @@ function normalizePrivateMessage(
     return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
   }
   if (userId !== chat.id) {
-    // A private chat update must originate from the same Telegram user.
     return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
   }
 
@@ -122,16 +145,20 @@ function normalizePrivateMessage(
     return rejected('TELEGRAM_COMMAND_TOO_LONG', updateId);
   }
 
-  const parts = parseCommandPart(text);
-  const command = parts[0] ?? '';
-  const baseCommand = command.split('@', 1)[0] ?? '';
+  const trimmed = text.trim();
+  if (trimmed === '' || trimmed !== text || /\s{2,}/u.test(trimmed)) {
+    return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+  }
 
-  if (baseCommand === '/start') {
+  const parts = trimmed.split(/\s+/u);
+  const command = parts[0] ?? '';
+
+  if (command === '/start') {
     if (parts.length === 1) {
       return accepted({
         updateId,
         updateType: 'message',
-        schemaVersion: 1,
+        schemaVersion: TELEGRAM_SCHEMA_VERSION,
         eventType: 'command.start',
         telegramUserId: userId,
         chatId: chat.id,
@@ -145,13 +172,13 @@ function normalizePrivateMessage(
         return ignored('unsupported_command', updateId);
       }
       const token = payload.slice('link_'.length);
-      if (!LINK_TOKEN_PATTERN.test(token)) {
+      if (!isCanonicalLinkToken(token)) {
         return rejected('TELEGRAM_LINK_TOKEN_INVALID', updateId);
       }
       return accepted({
         updateId,
         updateType: 'message',
-        schemaVersion: 1,
+        schemaVersion: TELEGRAM_SCHEMA_VERSION,
         eventType: 'command.start.link',
         telegramUserId: userId,
         chatId: chat.id,
@@ -165,11 +192,11 @@ function normalizePrivateMessage(
     return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
   }
 
-  if (baseCommand === '/help' && parts.length === 1) {
+  if (command === '/help' && parts.length === 1) {
     return accepted({
       updateId,
       updateType: 'message',
-      schemaVersion: 1,
+      schemaVersion: TELEGRAM_SCHEMA_VERSION,
       eventType: 'command.help',
       telegramUserId: userId,
       chatId: chat.id,
@@ -177,11 +204,11 @@ function normalizePrivateMessage(
     });
   }
 
-  if (baseCommand === '/settings' && parts.length === 1) {
+  if (command === '/settings' && parts.length === 1) {
     return accepted({
       updateId,
       updateType: 'message',
-      schemaVersion: 1,
+      schemaVersion: TELEGRAM_SCHEMA_VERSION,
       eventType: 'command.settings',
       telegramUserId: userId,
       chatId: chat.id,
@@ -189,7 +216,7 @@ function normalizePrivateMessage(
     });
   }
 
-  if (text.startsWith('/')) {
+  if (command.startsWith('/')) {
     return ignored('unsupported_command', updateId);
   }
 
@@ -200,6 +227,15 @@ function normalizeCallbackQuery(
   updateId: number,
   callbackQuery: Record<string, unknown>,
 ): TelegramNormalizationResult {
+  const callbackQueryId = readText(callbackQuery.id);
+  if (
+    callbackQueryId === undefined ||
+    callbackQueryId === '' ||
+    callbackQueryId.length > MAX_CALLBACK_QUERY_ID_LENGTH
+  ) {
+    return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+  }
+
   const fromId = readUser(callbackQuery.from);
   if (fromId === undefined) {
     return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
@@ -209,27 +245,27 @@ function normalizeCallbackQuery(
   if (data === undefined) {
     return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
   }
-  if (data.length > MAX_CALLBACK_DATA_LENGTH) {
+  if (Buffer.byteLength(data, 'utf8') > MAX_CALLBACK_DATA_BYTES) {
     return rejected('TELEGRAM_CALLBACK_TOO_LONG', updateId);
   }
 
   const message = callbackQuery.message;
-  let chatId = fromId;
-  if (message !== undefined) {
-    if (!isRecord(message)) {
-      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
-    }
-    const chat = readChat(message.chat);
-    if (chat === undefined) {
-      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
-    }
-    if (chat.type !== 'private') {
-      return ignored('unsupported_chat_type', updateId);
-    }
-    chatId = chat.id;
-    if (chatId !== fromId) {
-      return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
-    }
+  if (message === undefined) {
+    return ignored('unsupported_callback', updateId);
+  }
+  if (!isRecord(message)) {
+    return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+  }
+
+  const chat = readChat(message.chat);
+  if (chat === undefined) {
+    return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+  }
+  if (chat.type !== 'private') {
+    return ignored('unsupported_chat_type', updateId);
+  }
+  if (chat.id !== fromId) {
+    return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
   }
 
   const languageMatch = LANGUAGE_CALLBACK_PATTERN.exec(data);
@@ -238,13 +274,14 @@ function normalizeCallbackQuery(
     return accepted({
       updateId,
       updateType: 'callback_query',
-      schemaVersion: 1,
+      schemaVersion: TELEGRAM_SCHEMA_VERSION,
       eventType: 'callback.language',
       telegramUserId: fromId,
-      chatId,
+      chatId: chat.id,
       payload: {
         kind: 'language_callback',
         language,
+        callbackQueryId,
       },
     });
   }
@@ -266,7 +303,8 @@ export function normalizeTelegramUpdate(input: unknown): TelegramNormalizationRe
   const hasCallback = Object.prototype.hasOwnProperty.call(input, 'callback_query');
   const hasChatMember = Object.prototype.hasOwnProperty.call(input, 'my_chat_member');
 
-  if (hasMessage && hasCallback) {
+  const supportedUpdateCount = Number(hasMessage) + Number(hasCallback) + Number(hasChatMember);
+  if (supportedUpdateCount > 1) {
     return rejected('TELEGRAM_UNSUPPORTED_SHAPE', updateId);
   }
 
@@ -292,6 +330,3 @@ export function normalizeTelegramUpdate(input: unknown): TelegramNormalizationRe
 
   return ignored('unsupported_update_type', updateId);
 }
-
-export const normalizeUpdate = normalizeTelegramUpdate;
-export const parseTelegramUpdate = normalizeTelegramUpdate;
