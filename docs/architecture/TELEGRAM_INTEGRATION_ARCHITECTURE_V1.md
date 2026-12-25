@@ -57,7 +57,7 @@ Relevant verified behavior only:
 |---|---|---|
 | Bot authorization | All Bot API calls use HTTPS `https://api.telegram.org/bot<token>/METHOD_NAME`; the token controls the bot and must be kept secure. | Token is backend-only; never sent to the browser. |
 | Updates and `update_id` | An `Update` has a unique integer `update_id` that increases sequentially; Telegram notes it is useful with webhooks to ignore repeated updates or restore order. Updates are kept no longer than 24 hours. | Durable inbox keyed by `update_id`; order is not assumed. |
-| Webhook | `setWebhook` sends HTTPS POST with a JSON `Update`. Non-2xx responses cause repeated requests and eventual give-up; `Retry-After` can set retry delay; repeated `410 Gone` for more than 23 hours can auto-remove the webhook. `secret_token` (1–256 chars, `A-Z a-z 0-9 _ -`) makes every request carry `X-Telegram-Bot-Api-Secret-Token`. Webhook and `getUpdates` are mutually exclusive. | Header-only secret, retry handling, no secret in URL; webhook in deployed use. |
+| Webhook | `setWebhook` sends HTTPS POST with a JSON `Update`. Non-2xx responses cause repeated requests and eventual give-up; the documented contract does not specify the retry schedule or whether `Retry-After` is honored, so it must not be relied on; repeated `410 Gone` for more than 23 hours can auto-remove the webhook. `secret_token` (1–256 chars, `A-Z a-z 0-9 _ -`) makes every request carry `X-Telegram-Bot-Api-Secret-Token`. Webhook and `getUpdates` are mutually exclusive. | Header-only secret, retry handling, no secret in URL; webhook in deployed use. |
 | Mini App `initData` | `Telegram.WebApp.initData` is the raw string to validate on the server. `initDataUnsafe` is explicitly marked as data that must not be trusted. | Server validates raw `initData`; `initDataUnsafe` is never used for identity. |
 | `initData` signing and canonicalization | The data-check-string contains all received fields except `hash`, sorted alphabetically, as `key=<value>` lines joined by LF. The secret key is HMAC-SHA-256 of the bot token keyed by `WebAppData`; the hash is HMAC-SHA-256 of the data-check-string with that secret key. Parsing `user` is safe only after the hash is valid; `auth_date` freshness must be checked separately. The signed content is the canonical data-check-string, not the raw query-string order. | Canonical `data_check_string`, HMAC first, canonical replay fingerprint, freshness check. |
 | Third-party signature | Optional Ed25519 `signature` verification with Telegram public keys, data-check-string prefixed by `bot_id:WebAppData`, plus `auth_date` freshness. | Optional defense-in-depth; never replaces first-party HMAC. |
@@ -567,62 +567,81 @@ Configure `allowed_updates` in `setWebhook` to reduce noise and keep the attack 
 
 Group/channel chats are not supported in MVP. The bot rejects or ignores non-private updates without processing content.
 
-### 9.3 Idempotency, leases, retries, and crash recovery
+### 9.3 Selected inbound webhook processing model and retry guarantees
 
-`update_id` is the inbound idempotency key. Telegram delivers at least once when webhook requests fail or time out, may deliver duplicates, and may deliver out of order; it keeps updates for at most 24 hours. Inbound recovery must work from a durable row plus a Telegram retry of the update, not from process memory.
+**Selected model for the XDealer MVP: Model B — durable normalized inbox.** The webhook validates the secret, parses and normalizes the Update into a minimal typed event envelope, commits the acceptance row (idempotent by `update_id`) and only then returns `200`. Processing of accepted events runs through a PostgreSQL-backed in-process poller with lease, bounded retries and cleanup. No raw Update JSON or unrestricted message text is persisted, and no new external queue, Redis or container is added.
 
-**Recommended MVP processing model `[PROPOSED]`: inline processing with a durable PostgreSQL inbox and lease.** The webhook validates the secret, parses the Update, inserts or claims the `telegram_webhook_updates` row under a lease, and runs the bounded handler in the same request. No raw Update JSON or message content is persisted. The handler returns `200` only after a terminal DB transition (`processed`, `ignored`, or terminal `failed`). If the process dies before returning `200`, Telegram retries the same Update and the retry carries the payload again. Long work and notification sending are never done in the webhook handler.
+Comparison of the two candidate models:
 
-Proposed row fields (full table in §12.5): `status` in `received`, `processing`, `processed`, `ignored`, `failed`; `attempt_count`; `lease_owner`; `lease_expires_at`; `next_attempt_at`; `last_error_code`; `processed_at`; `received_at`. Proposed constants: lease 30 s, handler budget below 2 s, maximum 5 attempts, exponential backoff.
+| Criterion | Model A — inline processing | Model B — durable normalized inbox (selected) |
+|---|---|---|
+| Raw payload persistence | None | None (only a validated minimal typed envelope) |
+| Request handling | Short synchronous handler in the inbound request | Acceptance commits the event; processing in a poller |
+| Failure recovery | Relies on Telegram redelivery with an unspecified schedule | Deterministic internal retries with lease and bounded backoff |
+| Idempotency | `update_id` dedupe in memory/DB | Atomic `update_id` claim plus normalized envelope |
+| Privacy | No raw payload | No raw payload; only approved schemas; tokens hashed before persistence |
+| Operational cost | Lower code, but retry timing and delivery loss depend on Telegram | Small poller in the existing API process; cleanup job |
+| Delivery loss risk | Higher: a crash can strand work until Telegram retries, with uncertain timing | Lower: accepted work is durably queued and processed internally |
 
-Atomic transitions (conditional SQL in short transactions; never read-modify-write without a predicate):
+Trade-offs, security implications, failure recovery and operational cost:
 
-1. **Insert / duplicate check:** `INSERT ... ON CONFLICT (update_id) DO NOTHING RETURNING ...`. If inserted, the row is `received` and may be claimed. If a row exists:
-   - `processed`, `ignored`, or terminal `failed` → return `200` with no handler work.
-   - `processing` with `lease_expires_at > now()` → return `503` with `Retry-After` = remaining lease seconds. Do not start a second handler.
-   - `received` with `next_attempt_at > now()` → return `503` with `Retry-After` = remaining backoff seconds.
-   - `received` ready, or `processing` with expired lease → attempt atomic reclaim (next step).
-2. **Lease claim/reclaim:** conditional `UPDATE` setting `status='processing'`, `lease_owner=<new>`, `lease_expires_at=now()+lease`, `attempt_count=attempt_count+1` `WHERE update_id=? AND ((status='received' AND (next_attempt_at IS NULL OR next_attempt_at <= now())) OR (status='processing' AND lease_expires_at <= now())) RETURNING ...`. A row lock (`SELECT ... FOR UPDATE` in the transaction) or equivalent predicate makes exactly one caller win. Before claiming, if `attempt_count >= max_attempts`, move atomically to terminal `failed`, set `processed_at`, release the lease, return `200` so Telegram stops retrying, and emit an alert/metric.
-3. **Finalize:** `UPDATE ... SET status='processed'|'ignored'|'failed', processed_at=now(), lease_owner=NULL, lease_expires_at=NULL WHERE update_id=? AND status='processing' AND lease_owner=? AND lease_expires_at > now()`. The `lease_owner` predicate is a fencing check: a stale worker whose lease was reclaimed cannot overwrite a newer result. If the update affects zero rows, the worker lost the lease and stops without further state writes.
-4. **Transient failure:** the lease owner records a safe `last_error_code`; if `attempt_count >= max_attempts`, it finalizes `failed` and returns `200`; otherwise it sets `status='received'`, clears the lease, sets `next_attempt_at = now() + backoff`, and returns `503` with `Retry-After`. Telegram retries later; early retries are rejected with `503` until backoff passes.
-5. **State idempotency:** handlers are state-based (`/start` upserts chat state; language change sets the chosen value; link challenge consumption is atomic; `/settings` re-renders state). Re-running an update converges to the same DB state; unique constraints and conditional updates prevent duplicate business rows.
+- Model A is simpler but makes crash recovery and retry timing depend on Telegram, whose retry schedule is not documented. Delivery loss is harder to reason about.
+- Model B costs a small poller and cleanup job, but uses the PostgreSQL instance that is already required, adds no infrastructure, and gives deterministic recovery, idempotency and a clear privacy boundary. For a B2B platform where contact notifications and account linking must not be lost, Model B is the better fit.
+- Security: the normalized envelope stores only approved command/callback schemas and hashes challenge tokens before persistence. Raw Update JSON, message text, names and phone numbers are never stored or logged.
+- Failure recovery: accepted events survive process restarts; leases and fencing prevent double finalize; bounded retries with a terminal `failed` state prevent infinite retry storms.
+- Operational cost: one in-process poller and one bounded cleanup job inside `apps/api`; no new container, queue or cache (`ODR-A01`).
+
+Normalized event envelope (persisted in `telegram_webhook_updates`):
+
+- `update_id` (idempotency key), `update_type` (approved type only), `schema_version`, `event_type` (approved command/callback schema), `telegram_user_id` and `chat_id` when present, `payload` (validated minimal envelope; for `start.link` only `challenge_token_hash`, never the plaintext token).
+- State and lease fields: `status`, `attempt_count`, `lease_owner`, `lease_expires_at`, `next_attempt_at`, `received_at`, `processed_at`, `last_error_code` (safe code only).
+- Retention: processed/ignored/failed markers 7 days (proposal); bounded cleanup required.
+
+Acceptance endpoint behavior (Telegram-facing):
+
+1. Validate the secret header in constant time; missing or wrong → `401`, no processing.
+2. Parse and validate the body (size cap, JSON shape, `update_id`, approved update type). Malformed body → `400`.
+3. Normalize the Update into the typed envelope. Unsupported type → record `ignored`, return `200` to avoid retry loops.
+4. Idempotent insert: `INSERT ... ON CONFLICT (update_id) DO NOTHING`. If a row exists:
+   - terminal (`processed`, `ignored`, `failed`) → return `200`, no work.
+   - `processing` with an active lease → return `503` (Telegram retries on its own schedule).
+   - `received` with `next_attempt_at > now()` → return `503`.
+   - ready or stale → attempt claim.
+5. Commit the acceptance row before returning `200`. Accepted work is never stranded in a non-terminal row.
+6. Duplicate `update_id` that is already terminal returns `200` without creating another event.
+
+A `503` (or any non-2xx) causes Telegram to retry, but Telegram's retry timing is not specified and is not controllable. The application may include a `Retry-After` header as an HTTP courtesy, but Telegram's handling of it is not part of the documented contract and must not be relied on. The application's own retry scheduling (`next_attempt_at`, lease expiry, backoff) is internal to the inbox poller and governs when a queued event is (re)processed by our worker, not Telegram's delivery retries.
+
+Lease, retry and crash recovery (application-controlled, internal):
+
+- Lease claim/reclaim: conditional `UPDATE` setting `status='processing'`, `lease_owner`, `lease_expires_at = now() + lease`, `attempt_count = attempt_count + 1`, with a predicate that allows claim only from `received` (ready or due) or `processing` with an expired lease. A row lock or equivalent predicate makes exactly one caller win.
+- Before claiming, if `attempt_count >= max_attempts`, move atomically to terminal `failed`, set `processed_at`, release the lease, return `200` so Telegram stops retrying, and emit an alert/metric.
+- Finalize: `UPDATE ... SET status='processed'|'ignored'|'failed', processed_at=now(), lease_owner=NULL, lease_expires_at=NULL WHERE update_id=? AND status='processing' AND lease_owner=? AND lease_expires_at > now()`. The `lease_owner` predicate is a fencing check: a stale worker whose lease was reclaimed cannot overwrite a newer result. If the update affects zero rows, the worker lost the lease and stops without further state writes.
+- Transient failure: the lease owner records a safe `last_error_code`; if `attempt_count >= max_attempts`, it finalizes `failed` and the poller stops retrying; otherwise it sets `status='received'`, clears the lease, sets `next_attempt_at = now() + backoff`, and the poller retries after `next_attempt_at`.
+- Proposed constants: lease 30 s, handler budget below 2 s, maximum 5 attempts, bounded exponential backoff.
 
 Crash and concurrency cases:
 
 | Case | Result |
 |---|---|
-| Crash after insert `received` before sending `200` | Telegram gets no `200` and retries. The retry sees `received` (or an expired `processing` lease), reclaims it, and processes it. |
-| Crash after lease claim, before side effect | The lease expires. Telegram retries because no `200` was sent. The retry reclaims the stale `processing` row after expiry and processes it. |
-| Crash after DB side effect, before finalize | The retry reclaims after lease expiry; state-based handlers converge; DB transitions happen once. An already-sent Telegram reply can be sent again (see §9.4). |
+| Crash after acceptance commit, before `200` | Telegram gets no `200` and retries; the retry sees the committed row and returns `200` with no work. |
+| Crash after lease claim, before side effect | The lease expires. The poller reclaims the stale `processing` row after expiry and processes it. |
+| Crash after DB side effect, before finalize | The poller reclaims after lease expiry; state-based handlers converge; DB transitions happen at most once per idempotency key. An already-sent Telegram reply can be sent again (see §9.4). |
 | Crash after finalize `processed`, before sending `200` | The retry sees `processed` and returns `200` with no side effect. |
-| Duplicate arrives while the first request holds an active lease | It gets `503` with `Retry-After`; no second handler runs. If the first completes, a later retry gets `200`; if the first crashes, a retry after lease expiry reclaims it. |
+| Duplicate arrives while the first request holds an active lease | It gets `503`; no second handler runs. If the first completes, a later retry gets `200`; if the first crashes, a retry after lease expiry reclaims it. |
 | Worker pauses past lease expiry and another worker reclaims | The stale worker's finalize affects zero rows because of the `lease_owner` predicate; it stops. A reply already in flight may still reach Telegram (external ambiguity). |
 | Attempt count reaches maximum | Terminal `failed`, `last_error_code` set, `200` returned to stop Telegram retry storms, alert/metric emitted. No automatic infinite retry; no raw payload stored for offline replay. |
-| Telegram never retries after a `200` | Correct: `200` is returned only after a terminal transition. Accepted work is never stranded in a non-terminal row. |
 
-Trade-off: because raw Updates are not stored, crash recovery depends on Telegram retrying an Update for which we did not return `200`. This is safe for the MVP and avoids persisting personal message content. If the team later wants accepted asynchronous inbox work, it requires an approved payload-storage proposal (encrypted, minimal, short retention) and a separate security decision; this design does not assume one.
-
-Telegram retry behavior handled as follows:
-
-| Situation | Handler response | Telegram effect | System behavior |
-|---|---|---|---|
-| Invalid/missing secret | 401 | Should not occur for genuine Telegram calls; attacker gets no processing. | Log safe metric; rate-limit/protect at edge if needed. |
-| Malformed body or unsupported shape | 400 | Telegram may retry the same malformed update. | No processing; log type/ID only. Unsupported types are excluded by `allowed_updates`; if received, record `ignored` and return `200` to avoid retry loops. |
-| Duplicate `update_id` already terminal (`processed`, `ignored`, `failed`) | 200 | Telegram stops retrying. | No-op; terminal `failed` is not auto-revived by a duplicate delivery. |
-| Duplicate `update_id` while first is `processing` with active lease | 503 + `Retry-After` | Telegram retries later. | No second handler. First completes or lease expires and retry reclaims. |
-| Command processing fails transiently with attempts remaining | 503 + `Retry-After` | Telegram retries. | State set to `received` with backoff; next retry after `next_attempt_at`. |
-| Attempts exhausted | 200 | Telegram stops retrying. | Terminal `failed` with safe error code; alert/metric; DB state stays idempotent. |
-| Crash before `200` | No response | Telegram retries. | Expired lease reclaimed; at-least-once attempt; DB transitions once. |
-| Crash after Telegram reply before finalize | No response | Telegram retries. | Retry may send duplicate bot reply; DB transitions converge once (§9.4). |
+State idempotency: handlers are state-based (`/start` upserts chat state; language change sets the chosen value; link challenge consumption is atomic; `/settings` re-renders state). Re-running an update converges to the same DB state; unique constraints and conditional updates prevent duplicate business rows.
 
 Logging and abuse: log `update_id`, update type, processing status, attempt count, duration, safe error code, `request_id`. Never log raw update, message text, user names, phone numbers, tokens, secret headers or `initData`. The webhook is not CORS-relevant (server-to-server). If a generic Nginx per-IP rule is added later, this path needs an explicit exception or a separate rule (owner/technical decision).
 
-### 9.4 External Telegram delivery versus exactly-once database transitions
+### 9.4 External Telegram delivery versus atomic database transitions
 
-- **Exactly-once database state transitions `[PROPOSED]`:** terminal inbox transition, replay marker claim, challenge consumption, link write, notification intent dedupe and delivery state changes use unique constraints, transactions and conditional updates. For a given operation the database effect happens at most once, even when requests are duplicated or workers race.
+- **Atomic database state transitions `[PROPOSED]`:** terminal inbox transition, replay marker claim, challenge consumption, link write, notification intent dedupe and delivery state changes use unique constraints, transactions and conditional updates. For a given operation the database effect happens at most once per idempotency key, even when requests are duplicated or workers race. This is database atomicity; it does not mean the whole operation is guaranteed to complete successfully.
 - **External Bot API delivery is not covered by that guarantee.** Telegram Bot API `sendMessage` has no idempotency key. A timeout, connection reset, or process crash after the request may leave the backend unsure whether Telegram accepted and delivered the message. Telegram retries inbound webhook delivery, not our outbound message. No claim of exactly-once Telegram message delivery is made without a Telegram-provided idempotency mechanism.
 - **Chosen MVP delivery trade-off `[PROPOSED]`:**
-  - Interactive bot replies (webhook handlers): at-least-once attempts. A crash or timeout after Telegram accepted a reply but before the row is finalized can produce one duplicate reply after retry. DB state transitions remain exactly once. User-visible effect: a user may occasionally see the same bot reply twice after a rare crash; no duplicate account link, challenge consumption or role change occurs.
+  - Interactive bot replies (webhook handlers): at-least-once attempts. A crash or timeout after Telegram accepted a reply but before the row is finalized can produce one duplicate reply after retry. DB state transitions remain at most once per idempotency key. User-visible effect: a user may occasionally see the same bot reply twice after a rare crash; no duplicate account link, challenge consumption or role change occurs.
   - Notification messages: at-most-once after a send attempt starts. The notification poller atomically moves a delivery to `sending` with a lease, then calls Telegram. A definite pre-acceptance failure (for example `429` with `retry_after`, DNS failure, connection refused) can be retried. A process crash or network timeout after the request may have reached Telegram is recorded as terminal `unknown` and is not sent again automatically. User-visible effect: a dealer can miss one Telegram notification in a rare crash/timeout; the notification intent remains in the database, and users get no duplicate spam. The owner may change this to at-least-once later and accept duplicate notifications; that is a separate decision (ODT-16).
 - No owner or operator should describe this system as delivering Telegram messages exactly once.
 
@@ -1051,9 +1070,9 @@ Existing schema is not modified by this task. Everything below is a proposal for
 
 ### 12.5 Proposed `telegram_webhook_updates`
 
-- **Purpose:** Durable idempotency, lease and bounded retry state for Telegram updates keyed by `update_id`.
+- **Purpose:** Durable idempotency, lease and bounded retry state for Telegram updates keyed by `update_id`. Only a validated, minimal, typed event envelope is persisted; raw Telegram Update JSON and unrestricted message text are never stored. Approved command and callback schemas only.
 - **Owner:** `TelegramModule`.
-- **Fields (proposal):** `update_id bigint PK`, `update_type varchar(32) NOT NULL`, `status varchar(16) NOT NULL` (`received`, `processing`, `processed`, `ignored`, `failed`), `attempt_count smallint NOT NULL DEFAULT 0`, `lease_owner varchar(64) NULL`, `lease_expires_at timestamptz NULL`, `next_attempt_at timestamptz NULL`, `received_at timestamptz NOT NULL DEFAULT now()`, `processed_at timestamptz NULL`, `last_error_code varchar(64) NULL` (safe code only).
+- **Fields (proposal):** `update_id bigint PK`, `update_type varchar(32) NOT NULL` (approved type only), `schema_version smallint NOT NULL` (envelope schema version), `event_type varchar(32) NOT NULL` (approved command/callback schema, e.g. `command.start`, `command.help`, `callback.language`, `start.link`), `telegram_user_id bigint NULL` (numeric sender when present in the validated update), `chat_id bigint NULL`, `payload jsonb NOT NULL` (validated minimal envelope; never raw Update JSON or unrestricted message text; for `start.link` stores only `challenge_token_hash` char(64), never the plaintext token), `status varchar(16) NOT NULL` (`received`, `processing`, `processed`, `ignored`, `failed`), `attempt_count smallint NOT NULL DEFAULT 0`, `lease_owner varchar(64) NULL`, `lease_expires_at timestamptz NULL`, `next_attempt_at timestamptz NULL`, `received_at timestamptz NOT NULL DEFAULT now()`, `processed_at timestamptz NULL`, `last_error_code varchar(64) NULL` (safe code only).
 - **Uniqueness:** `update_id` primary key guarantees one row and one atomic claim. Partial index `(status, next_attempt_at)` for ready rows; partial index `(status, lease_expires_at)` for stale lease recovery.
 - **Sensitive fields:** the raw Update JSON, message text, names, phone numbers and payment data are not stored. Inline processing uses the authenticated inbound request payload (§9.3); the row stores state metadata only. A future payload-storage model needs a separate approved encrypted/short-retention design.
 - **Lease and retry rules:** lease expiry 30 s proposal; claim/reclaim increments `attempt_count`; conditional finalize includes `lease_owner` and unexpired lease; maximum 5 attempts proposal; terminal `failed` is not automatically revived by duplicate delivery.
@@ -1146,13 +1165,13 @@ Existing schema is not modified by this task. Everything below is a proposal for
 ### ADR-4 — Webhook processing strategy: header secret, durable `update_id` idempotency, bounded async processing
 
 - **Status:** Proposed.
-- **Context:** Telegram sends HTTPS POST updates, retries on non-2xx, provides `X-Telegram-Bot-Api-Secret-Token`, and allows `Retry-After`. The existing API has one instance and no queue. Old draft docs proposed a secret path and synchronous handling.
+- **Context:** Telegram sends HTTPS POST updates, retries on non-2xx and gives up after a reasonable number of attempts, provides `X-Telegram-Bot-Api-Secret-Token`; the documented contract does not specify retry timing or `Retry-After` handling. The existing API has one instance and no queue. Old draft docs proposed a secret path and synchronous handling.
 - **Options:**
   1. Header-only secret + durable PostgreSQL inbox (`update_id`) with lease + short inline handling from the inbound request (no raw payload stored).
   2. Secret in URL path + inline handling.
   3. Long polling only.
   4. External queue/worker service.
-- **Recommendation:** Option 1, refined in §9.3–§9.4: `POST /api/v1/telegram/webhook`, constant-time secret header, durable `update_id` row with lease, inline bounded processing from the inbound request (no raw payload stored), `200` only after a terminal DB transition, `503` + `Retry-After` for transient failure or in-flight duplicate, stale lease reclaim, bounded attempts, and terminal `failed`. Exactly-once database transitions are required; external Telegram message delivery is explicitly not exactly-once (§9.4). No secret in URL. No new queue service in MVP (`ODR-A01`); a future extraction/queue needs a separate ADR.
+- **Recommendation:** Option 1, refined in §9.3–§9.4: `POST /api/v1/telegram/webhook`, constant-time secret header, durable `update_id` row with lease, inline bounded processing is replaced by the durable normalized inbox in §9.3: acceptance commits the event, `200` only after a terminal DB transition, `503` for transient failure or in-flight duplicate (Telegram retries on its own schedule), stale lease reclaim, bounded attempts, and terminal `failed`. Atomic database transitions are required (at most once per idempotency key); external Telegram message delivery is explicitly not exactly-once (§9.4). No secret in URL. No new queue service in MVP (`ODR-A01`); a future extraction/queue needs a separate ADR.
 - **Rationale:** Reliable idempotency across restarts, safe handling of Telegram retries/duplicates, no secret leakage in access logs, minimal infrastructure.
 - **Consequences:** Adds inbox table with lease columns and cleanup job; raw update payload is not persisted, so crash recovery relies on Telegram retry after non-2xx; stale lease reclaim and fencing prevent double finalize; interactive replies can duplicate after crash-after-send; strict logging/no raw payload storage; webhook path must be excluded from any future generic per-IP edge limit.
 - **Unresolved owner decisions:** Rate-limit policy for webhook (existing open item); confirm 30 s lease, 5-attempt cap and inline model vs standalone worker; secret rotation procedure ownership; whether a future encrypted payload store is ever needed.
@@ -1168,7 +1187,7 @@ Existing schema is not modified by this task. Everything below is a proposal for
   4. No notifications (not acceptable for the requested capability).
 - **Recommendation:** Option 1 for events that exist now: new dealer contact request and important dealer account moderation events. Controllers/handlers never send Telegram messages directly. Delivery only to linked, opted-in users who have started the bot. Dedupe by business event + recipient + channel. Leased `sending`, retry with backoff and Telegram `retry_after` for definite pre-acceptance failures, permanent failures stored, and ambiguous crash/timeout recorded as terminal `unknown` without auto-resend (at-most-once chosen, §9.4, ODT-16). No marketing/broadcast; no price freshness notifications until a freshness job exists.
 - **Rationale:** Prevents lost/phantom notifications, gives audit of delivery state, supports retries and opt-out, keeps bot adapter thin and consistent with no-new-infra constraint.
-- **Consequences:** Adds tables, a poller, template catalog in uz-Latn/ru, privacy rules for payloads and opt-in UI; in-process poller shares API resources; a crash/timeout after a send attempt may lose one Telegram notification (terminal `unknown`, no duplicate spam); DB transitions stay exactly once; owner confirms trade-off ODT-16.
+- **Consequences:** Adds tables, a poller, template catalog in uz-Latn/ru, privacy rules for payloads and opt-in UI; in-process poller shares API resources; a crash/timeout after a send attempt may lose one Telegram notification (terminal `unknown`, no duplicate spam); DB transitions happen at most once per idempotency key; owner confirms trade-off ODT-16.
 - **Unresolved owner decisions:** Recipient rules per event (proposal: contact request → active dealer company members with `analytics:dealer`; moderation events → company primary user/dealer_owner members); what content may appear in Telegram messages (proposal: no store personal data); opt-in defaults; retention; whether pending notifications are in-app too; confirm at-most-once vs at-least-once notification delivery (ODT-16).
 
 ### ADR-6 — Telegram identity data retention and minimization
@@ -1211,7 +1230,7 @@ Threats are listed against the actual assets and trust boundaries of this design
 | Raw `initData` or secret leakage | Logging request bodies, URLs, errors, analytics, or unredacted logs | Leak PII and authentication material | Body-only transport, no URL/query, no persistence, no logging; dedicated `initData`/`tgWebAppData` redaction + tests (must be ported from unmerged work to baseline) | `origin/main` currently lacks dedicated `initData` redaction; fail-closed logger exists |
 | Webhook spoofing | Attacker posts fake Update to the public webhook path | Fake commands/links, resource abuse | Mandatory constant-time `X-Telegram-Bot-Api-Secret-Token` check; missing/wrong → `401` no processing; stable path without secret; body size cap | Secret rotation runbook and monitoring required |
 | Webhook secret in URL / access logs | Old draft pattern placed secret in path | Secret leak via Nginx/proxy logs | Secret only in header; no path/query secret | Reconcile old `TELEGRAM_ARCHITECTURE.md`/`TELEGRAM.md` before implementation |
-| Duplicate or out-of-order updates | Telegram retries, redelivery, at-least-once behavior; duplicate arrives while first handler is processing | Duplicate messages/state or wrong order effects | Durable `update_id` row with lease; duplicate in-flight gets 503 + `Retry-After`; stale lease reclaim; owner-fenced finalize; state-based idempotent handlers; no ordering assumptions; bounded retries | External bot reply can duplicate after crash-after-send; not exactly-once message delivery |
+| Duplicate or out-of-order updates | Telegram retries, redelivery, at-least-once behavior; duplicate arrives while first handler is processing | Duplicate messages/state or wrong order effects | Durable `update_id` row with lease; duplicate in-flight gets 503; stale lease reclaim; owner-fenced finalize; state-based idempotent handlers; no ordering assumptions; bounded retries | External bot reply can duplicate after crash-after-send; not exactly-once message delivery |
 | Link challenge brute force/replay/tampering | Guessing token, reusing consumed deep link, modifying token | Link attacker's XDealer account to victim Telegram or vice versa | 256-bit random token, SHA-256 hash storage, 10-min TTL, atomic single-use consume, authenticated creator binding, Telegram ID from verified webhook/`initData` | User must initiate from an authenticated session; support policy for conflicts unresolved |
 | Account-linking CSRF/confusion | Cross-site request creates challenge, or victim opens attacker's link | Wrong account linked | Challenge creation requires Bearer-authenticated API call (existing transport); token bound to requester `user_id`; explicit unlink before replacement; conflict refusal | If cookie transport is introduced later, CSRF protection must cover link/unlink endpoints |
 | Telegram ID bound to another user | Attacker or user tries to link a Telegram account already linked to someone else | Account enumeration / denial | Unique `users.telegram_id`; `409 TELEGRAM_ALREADY_LINKED`/generic bot conflict; no auto-transfer or merge | Manual support verification policy is an owner decision |
@@ -1230,7 +1249,7 @@ Threats are listed against the actual assets and trust boundaries of this design
 | Unsupported/group updates | Bot added to a group receives group traffic | Privacy exposure / noise | MVP processes only private chat `message`/`callback_query`; `allowed_updates` limited; non-private ignored | Re-evaluate if group features are ever requested |
 | Old Telegram draft contradictions | Implementer follows grammY/secret-path/broad-notification notes | Insecure or unimplemented behavior | This V1 doc records deviations; phase 0 reconciliation task; explicit non-goals | Existing docs remain unchanged until separate task |
 | Reply keyboard launch has empty `initData` | User opens Mini App from reply keyboard, `initData` empty, client assumes Telegram identity or blocks login | Auth bypass or lockout | Official launch compatibility table (§10.4); empty/missing never authenticates; safe OTP fallback; reply keyboard not used for authenticated launch | Must be covered in web tests and manual Telegram checks |
-| External message delivery ambiguity | Timeout or crash after Bot API accepted message | Duplicate reply or lost notification | DB transitions exactly once; interactive replies at-least-once with duplicate risk; notifications at-most-once with `unknown` terminal state; no exactly-once claim (§9.4) | Owner confirms trade-off (ODT-16) |
+| External message delivery ambiguity | Timeout or crash after Bot API accepted message | Duplicate reply or lost notification | DB transitions at most once per idempotency key; interactive replies at-least-once with duplicate risk; notifications at-most-once with `unknown` terminal state; no exactly-once message claim (§9.4) | Owner confirms trade-off (ODT-16) |
 
 ## 15. Failure scenarios
 
@@ -1253,8 +1272,8 @@ Threats are listed against the actual assets and trust boundaries of this design
 | Webhook duplicate `update_id` | `200`, no duplicate side effects. | Durable unique claim. |
 | Webhook out-of-order updates | No order assumptions; handlers state-based/idempotent. | `update_id` claim; no per-update ordering dependency. |
 | Webhook processing slow/crash | Handler bounded; no 200 before terminal; Telegram retries; expired processing lease reclaimed with attempt increment; terminal failed after cap. | Lease/fencing state machine (§9.3), attempt cap, safe logs. |
-| Duplicate update arrives while first still processing | `503` + `Retry-After`; no second handler; first completes or lease expires and retry reclaims. | Active lease check and atomic claim. |
-| Crash after Telegram bot reply but before finalize | Retry can send duplicate bot reply; DB state transitions still once. | At-least-once interactive replies; exactly-once DB (§9.4). |
+| Duplicate update arrives while first still processing | `503`; no second handler; first completes or lease expires and retry reclaims. | Active lease check and atomic claim. |
+| Crash after Telegram bot reply but before finalize | Retry can send duplicate bot reply; DB state transitions still at most once per idempotency key. | At-least-once interactive replies; atomic DB transitions (§9.4). |
 | Telegram Bot API 5xx/network failure on send | Delivery marked retry with exponential backoff; max attempts. | Outbox state machine. |
 | Telegram 429 (flood control) | Respect `parameters.retry_after`; schedule next attempt. | Pacing per chat; no broadcast bursts. |
 | User blocked bot or deleted chat | Mark delivery permanently undeliverable; mark chat unreachable; stop future sends until `/start` re-enables. | `403`/chat-not-found handling. |
@@ -1284,7 +1303,7 @@ No tests are added in this task. The implementation phases must add:
 - Link challenge: creation hashes token; TTL; atomic single-use; concurrent consume has exactly one winner; conflict with other user's `telegram_id`; same-user replacement rejection; blocked/deleted user rejection; no raw token in logs.
 - Telegram session exchange: linked user gets normal token envelope with `authMethod='telegram'`; unlinked gets `409 TELEGRAM_LINK_REQUIRED`; blocked user rejected; replay rejected; response headers `no-store`; no role/permission changes in DB.
 - Unlink: clears `telegram_id`, revokes only `auth_method='telegram'` sessions and their refresh tokens in one transaction, leaves OTP sessions valid; idempotent behavior; foreign ownership impossible.
-- Webhook/inbox: missing/wrong secret rejected constant-time; valid secret accepted; malformed JSON rejected; unsupported type ignored; duplicate terminal `update_id` returns 200 no-op; duplicate while first holds active lease returns 503 + `Retry-After` and starts no second handler; expired processing lease reclaimed atomically; stale worker finalize affects zero rows; attempt cap produces terminal `failed` and 200; crash before finalize converges; non-private chat ignored; body size limit; safe log output contains no raw update/token/initData.
+- Webhook/inbox: missing/wrong secret rejected constant-time; valid secret accepted; malformed JSON rejected; unsupported type ignored; duplicate terminal `update_id` returns 200 no-op; duplicate while first holds active lease returns 503 and starts no second handler; expired processing lease reclaimed atomically; stale worker finalize affects zero rows; attempt cap produces terminal `failed` and 200; crash before finalize converges; non-private chat ignored; body size limit; safe log output contains no raw update/token/initData.
 - Bot handlers: `/start` welcome, `/help`, `/settings`, language switch, link payload handling, conflict messages, callback query answers, idempotent replay.
 - Notifications: intent creation in same transaction as contact/moderation; dedupe key; eligibility checks (linked, started, opted in, not blocked); template rendering in `uz-Latn` and `ru` with no missing keys; retry/backoff/`retry_after` handling; permanent failures; payload privacy (no store phone/name unless approved).
 
