@@ -18,7 +18,8 @@
     "check:manifests": "node scripts/manifest-policy.mjs",
     "test:e2e": "pnpm --filter @xdealer/web test:e2e",
     "test:e2e:mock": "pnpm --filter @xdealer/web test:e2e:mock",
-    "test:e2e:integration": "pnpm --filter @xdealer/web test:e2e:integration"
+    "test:e2e:integration": "pnpm --filter @xdealer/web test:e2e:integration",
+    "relay:test": "node scripts/relay-test-client.mjs"
   },
   "devDependencies": {
     "dependency-cruiser": "18.9.1",
