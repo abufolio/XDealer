@@ -1,23 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  MockTelegramBotApiTransport,
-} from './telegram-bot-api.transport.js';
+import { MockTelegramBotApiTransport } from './telegram-bot-api.transport.js';
 
 describe('MockTelegramBotApiTransport', () => {
-  it('returns queued success', async () => {
+  it('returns a sent message result', async () => {
     const transport = new MockTelegramBotApiTransport().enqueueResult({
-      outcome: 'sent',
+      outcome: 'message_sent',
       messageId: 42,
     });
 
     const result = await transport.sendMessage({ chatId: 1, text: 'hello' });
 
-    expect(result).toEqual({ outcome: 'sent', messageId: 42 });
+    expect(result).toEqual({ outcome: 'message_sent', messageId: 42 });
     expect(transport.calls).toHaveLength(1);
   });
 
-  it('simulates rate limiting', async () => {
+  it('returns a callback answered result', async () => {
+    const transport = new MockTelegramBotApiTransport().enqueueResult({
+      outcome: 'callback_answered',
+    });
+
+    await expect(
+      transport.answerCallbackQuery({ callbackQueryId: 'cb-1' }),
+    ).resolves.toEqual({ outcome: 'callback_answered' });
+  });
+
+  it('simulates rate limiting with a validated retry delay', async () => {
     const transport = new MockTelegramBotApiTransport().enqueueResult({
       outcome: 'rate_limited',
       retryAfterSeconds: 30,
@@ -25,13 +33,35 @@ describe('MockTelegramBotApiTransport', () => {
 
     await expect(
       transport.sendMessage({ chatId: 1, text: 'hello' }),
-    ).resolves.toMatchObject({ outcome: 'rate_limited', retryAfterSeconds: 30 });
+    ).resolves.toEqual({ outcome: 'rate_limited', retryAfterSeconds: 30 });
   });
 
-  it('keeps ambiguous delivery distinct from rejected delivery', async () => {
+  it('simulates definite rejection', async () => {
+    const transport = new MockTelegramBotApiTransport().enqueueResult({
+      outcome: 'rejected',
+      code: 'invalid_request',
+    });
+
+    await expect(
+      transport.sendMessage({ chatId: 1, text: 'hello' }),
+    ).resolves.toEqual({ outcome: 'rejected', code: 'invalid_request' });
+  });
+
+  it('simulates permanent failure', async () => {
+    const transport = new MockTelegramBotApiTransport().enqueueResult({
+      outcome: 'permanent_failure',
+      code: 'unsupported',
+    });
+
+    await expect(
+      transport.answerCallbackQuery({ callbackQueryId: 'cb-2' }),
+    ).resolves.toEqual({ outcome: 'permanent_failure', code: 'unsupported' });
+  });
+
+  it('keeps ambiguous delivery distinct from rejection', async () => {
     const transport = new MockTelegramBotApiTransport()
-      .enqueueResult({ outcome: 'rejected', code: 'bad_request' })
-      .enqueueResult({ outcome: 'ambiguous', reason: 'timeout' });
+      .enqueueResult({ outcome: 'rejected', code: 'invalid_request' })
+      .enqueueResult({ outcome: 'ambiguous', reasonCode: 'timeout' });
 
     const first = await transport.sendMessage({ chatId: 1, text: 'a' });
     const second = await transport.sendMessage({ chatId: 1, text: 'b' });
@@ -40,22 +70,19 @@ describe('MockTelegramBotApiTransport', () => {
     expect(second.outcome).toBe('ambiguous');
   });
 
-  it('simulates permanent failure', async () => {
-    const transport = new MockTelegramBotApiTransport().enqueueResult({
-      outcome: 'failed',
-      code: 'network_error',
-    });
-
-    await expect(
-      transport.answerCallbackQuery({ callbackQueryId: 'cb-1' }),
-    ).resolves.toMatchObject({ outcome: 'failed', code: 'network_error' });
-  });
-
-  it('uses a default success when no outcome is queued', async () => {
+  it('uses a default sent result when no outcome is queued', async () => {
     const transport = new MockTelegramBotApiTransport();
 
     await expect(
       transport.sendMessage({ chatId: 2, text: 'default' }),
-    ).resolves.toMatchObject({ outcome: 'sent' });
+    ).resolves.toEqual({ outcome: 'message_sent', messageId: 1 });
+  });
+
+  it('rejects invalid queued results', () => {
+    const transport = new MockTelegramBotApiTransport();
+
+    expect(() =>
+      transport.enqueueResult({ outcome: 'rate_limited', retryAfterSeconds: 0 } as never),
+    ).toThrow();
   });
 });
