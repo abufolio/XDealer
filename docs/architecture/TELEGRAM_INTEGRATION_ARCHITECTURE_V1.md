@@ -612,7 +612,7 @@ Acceptance failures may return non-2xx, and Telegram then retries acceptance on 
 Lease, retry and crash recovery (application-controlled, internal):
 
 - Lease claim/reclaim: conditional `UPDATE` setting `status='processing'`, `lease_owner`, `lease_expires_at = now() + lease`, `attempt_count = attempt_count + 1`, with a predicate that allows claim only from `received` (ready or due) or `processing` with an expired lease. A row lock or equivalent predicate makes exactly one caller win.
-- Before claiming, if `attempt_count >= max_attempts`, move atomically to terminal `failed`, set `processed_at`, release the lease, return `200` so Telegram stops retrying, and emit an alert/metric.
+- Before claiming, if `attempt_count >= max_attempts`, move atomically to terminal `failed`, set `processed_at`, and release the lease. This is poller-internal state; it does not generate a webhook HTTP response. Emit an alert/metric.
 - Finalize: `UPDATE ... SET status='processed'|'ignored'|'failed', processed_at=now(), lease_owner=NULL, lease_expires_at=NULL WHERE update_id=? AND status='processing' AND lease_owner=? AND lease_expires_at > now()`. The `lease_owner` predicate is a fencing check: a stale worker whose lease was reclaimed cannot overwrite a newer result. If the update affects zero rows, the worker lost the lease and stops without further state writes.
 - Transient failure: the lease owner records a safe `last_error_code`; if `attempt_count >= max_attempts`, it finalizes `failed` and the poller stops retrying; otherwise it sets `status='received'`, clears the lease, sets `next_attempt_at = now() + backoff`, and the poller retries after `next_attempt_at`.
 - Proposed constants: lease 30 s, handler budget below 2 s, maximum 5 attempts, bounded exponential backoff.
@@ -740,16 +740,20 @@ sequenceDiagram
     participant U as Telegram user
     participant TG as Telegram
     participant API as API TelegramModule
-    participant Auth as AuthModule
     participant DB as PostgreSQL
+    participant P as Inbox poller
+    participant Auth as AuthModule
 
     U->>TG: Open bot chat, press Start (/start)
-    TG->>API: POST /api/v1/telegram/webhook (Update, secret header)
-    API->>API: Validate secret header, parse and normalize update, commit durable acceptance (claim update_id)
-    API->>DB: Upsert telegram_chats (telegram_user_id, chat_id, language hint, bot_started_at)
-    API->>Auth: Look up linked user for from.id (read only)
-    Auth-->>API: Not linked (null)
-    API->>TG: sendMessage welcome (uz-Latn or ru) + buttons [Open XDealer] [Help] [Settings]
+    TG->>API: Webhook ingress: POST /api/v1/telegram/webhook (Update, secret header)
+    API->>API: Validate secret, parse and normalize Update
+    API->>DB: Commit durable acceptance (received, keyed by update_id)
+    API-->>TG: HTTP 200
+    P->>DB: Claim accepted row (received -> processing, lease)
+    P->>DB: Upsert telegram_chats (telegram_user_id, chat_id, language hint, bot_started_at)
+    P->>Auth: Look up linked user for from.id (read only)
+    Auth-->>P: Not linked (null)
+    P->>TG: sendMessage welcome (uz-Latn or ru) + buttons [Open XDealer] [Help] [Settings]
     TG-->>U: Welcome + Mini App launch button
     Note over U,API: No XDealer account is created. No permissions are granted.
 ```
@@ -768,6 +772,7 @@ sequenceDiagram
     participant U2 as User in Telegram
     participant TG as Telegram
     participant Bot as API TelegramModule
+    participant P as Inbox poller
 
     U->>W: Already logged in (OTP), opens Telegram link setting
     W->>API: POST /users/me/telegram/link/challenge (Bearer)
@@ -776,19 +781,23 @@ sequenceDiagram
     API-->>W: deepLink t.me/<bot>?start=link_<token>, expiresIn
     W-->>U: Show link
     U2->>TG: Tap link → bot chat /start link_<token>
-    TG->>Bot: Webhook Update (secret header) from.id = numeric Telegram ID
-    Bot->>Bot: Validate secret, claim update_id, extract raw token and from.id; hash raw token in transient ingress memory
-    Bot->>API: AuthModule consumeLinkChallengeByHash(tokenHash, from.id)
+    TG->>Bot: Webhook ingress: POST /api/v1/telegram/webhook (Update, secret header)
+    Bot->>Bot: Validate secret, parse and normalize; hash raw token in transient ingress memory
+    Bot->>DB: Commit durable acceptance (received, keyed by update_id; payload stores only challenge_token_hash)
+    Bot-->>TG: HTTP 200
+    P->>DB: Claim accepted row (received -> processing, lease)
+    P->>P: Read stored challenge_token_hash only
+    P->>API: AuthModule consumeLinkChallengeByHash(tokenHash, from.id)
     API->>DB: Atomic consume by token_hash (unused, unexpired) + check conflicts + set users.telegram_id
     alt Linked successfully
-        API-->>Bot: linked userId
-        Bot->>TG: sendMessage localized success + Open XDealer button
+        API-->>P: linked userId
+        P->>TG: sendMessage localized success + Open XDealer button
     else Telegram already linked to another user
-        API-->>Bot: TELEGRAM_ALREADY_LINKED
-        Bot->>TG: sendMessage localized conflict (no other-account details)
+        API-->>P: TELEGRAM_ALREADY_LINKED
+        P->>TG: sendMessage localized conflict (no other-account details)
     else Token expired/used/unknown
-        API-->>Bot: generic invalid
-        Bot->>TG: sendMessage localized reopen-from-web-linking message
+        API-->>P: generic invalid
+        P->>TG: sendMessage localized reopen-from-web-linking message
     end
 ```
 
@@ -955,8 +964,8 @@ sequenceDiagram
             Worker->>DB: Mark retry with next_attempt_at = now + retry_after
         else 403 blocked / 400 chat not found
             Worker->>DB: Mark permanently undeliverable; mark chat unreachable
-        else 5xx/network
-            Worker->>DB: Retry with exponential backoff up to max attempts
+        else ambiguous transport failure (timeout, connection reset, 5xx)
+            Worker->>DB: Mark terminal unknown; no automatic resend
         end
     else Not eligible (unlinked, not started, blocked, opted out)
         Worker->>DB: Mark skipped/not_eligible; no Telegram call
@@ -1268,10 +1277,10 @@ Threats are listed against the actual assets and trust boundaries of this design
 | Webhook wrong/missing secret | `401`, no processing, no detail. | Constant-time header compare; edge protection. |
 | Webhook duplicate `update_id` | `200`, no duplicate side effects. | Durable unique claim. |
 | Webhook out-of-order updates | No order assumptions; handlers state-based/idempotent. | `update_id` claim; no per-update ordering dependency. |
-| Webhook processing slow/crash | Handler bounded; no 200 before terminal; Telegram retries; expired processing lease reclaimed with attempt increment; terminal failed after cap. | Lease/fencing state machine (§9.3), attempt cap, safe logs. |
+| Webhook processing slow/crash | Webhook acknowledgement occurs after durable acceptance, independently of worker completion; Telegram retries acceptance only on acceptance failure; expired processing lease reclaimed with attempt increment; terminal failed after cap. | Lease/fencing state machine (§9.3), attempt cap, safe logs. |
 | Duplicate update arrives while first still processing | `200`; no second handler; the poller continues processing the accepted row. | Authenticated duplicate of a durably accepted row. |
 | Crash after Telegram bot reply but before finalize | Retry can send duplicate bot reply; DB state transitions still at most once per idempotency key. | At-least-once interactive replies; atomic DB transitions (§9.4). |
-| Telegram Bot API 5xx/network failure on send | Delivery marked retry with exponential backoff; max attempts. | Outbox state machine. |
+| Telegram Bot API ambiguous transport failure on send (timeout, connection reset, 5xx) | Delivery marked terminal `unknown`; not reclaimed for automatic resend. | Definite pre-acceptance failures such as 429 with `retry_after`, DNS failure or connection refused may retry with backoff. |
 | Telegram 429 (flood control) | Respect `parameters.retry_after`; schedule next attempt. | Pacing per chat; no broadcast bursts. |
 | User blocked bot or deleted chat | Mark delivery permanently undeliverable; mark chat unreachable; stop future sends until `/start` re-enables. | `403`/chat-not-found handling. |
 | Notification recipient unlinked/not started/opted out | Delivery skipped/not eligible; no Telegram call. | Eligibility check at send time, not only at intent time. |
@@ -1300,7 +1309,7 @@ No tests are added in this task. The implementation phases must add:
 - Link challenge: creation hashes token; TTL; atomic single-use; concurrent consume has exactly one winner; conflict with other user's `telegram_id`; same-user replacement rejection; blocked/deleted user rejection; no raw token in logs.
 - Telegram session exchange: linked user gets normal token envelope with `authMethod='telegram'`; unlinked gets `409 TELEGRAM_LINK_REQUIRED`; blocked user rejected; replay rejected; response headers `no-store`; no role/permission changes in DB.
 - Unlink: clears `telegram_id`, revokes only `auth_method='telegram'` sessions and their refresh tokens in one transaction, leaves OTP sessions valid; idempotent behavior; foreign ownership impossible.
-- Webhook/inbox: missing/wrong secret rejected constant-time; valid secret accepted; malformed JSON rejected; unsupported type ignored; authenticated duplicate `update_id` returns 200 no-op for every durably accepted status; expired processing lease reclaimed atomically; stale worker finalize affects zero rows; attempt cap produces terminal `failed` and 200; crash before finalize converges; non-private chat ignored; body size limit; safe log output contains no raw update/token/initData.
+- Webhook/inbox: missing/wrong secret rejected constant-time; valid secret accepted; malformed JSON rejected; unsupported type ignored; authenticated duplicate `update_id` returns 200 no-op for every durably accepted status; expired processing lease reclaimed atomically; stale worker finalize affects zero rows; attempt cap produces terminal `failed` (poller-internal); crash before finalize converges; non-private chat ignored; body size limit; safe log output contains no raw update/token/initData.
 - Bot handlers: `/start` welcome, `/help`, `/settings`, language switch, link payload handling, conflict messages, callback query answers, idempotent replay.
 - Notifications: intent creation in same transaction as contact/moderation; dedupe key; eligibility checks (linked, started, opted in, not blocked); template rendering in `uz-Latn` and `ru` with no missing keys; retry/backoff/`retry_after` handling; permanent failures; expired sending lease becomes terminal `unknown` without automatic resend; payload privacy (no store phone/name unless approved).
 
