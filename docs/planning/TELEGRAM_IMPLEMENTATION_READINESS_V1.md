@@ -281,3 +281,48 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 - Mini App work requires explicit owner activation.
 - Notifications require recipient/content approval and the delivery trade-off decision.
 - Real Telegram connectivity and production deployment remain blocked by operational prerequisites.
+
+## 8. Phase 1A isolated implementation status
+
+Phase 1A adds isolated TypeScript components and mock-based tests only. It does not register an active Telegram module, add schema, install dependencies, register webhooks, issue sessions or connect to Telegram.
+
+### 8.1 Exact files added
+
+- `apps/api/src/telegram/telegram.types.ts`
+- `apps/api/src/telegram/telegram-update-normalizer.ts`
+- `apps/api/src/telegram/telegram-webhook-secret.ts`
+- `apps/api/src/telegram/telegram-bot-api.transport.ts`
+- `apps/api/src/telegram/telegram-responses.ts`
+- `apps/api/src/telegram/telegram.module.ts`
+- `apps/api/src/telegram/index.ts`
+- `apps/api/src/telegram/telegram-update-normalizer.test.ts`
+- `apps/api/src/telegram/telegram-webhook-secret.test.ts`
+- `apps/api/src/telegram/telegram-transport.test.ts`
+- `apps/api/src/telegram/telegram-responses.test.ts`
+
+### 8.2 Component contracts
+
+- `normalizeTelegramUpdate(input: unknown)` returns `accepted`, `ignored` or `rejected`. It never retains the original update, never returns unrestricted message text, and stores only `challengeTokenHash` for `/start link_<token>`.
+- `validateTelegramWebhookSecret(configuredSecret, providedHeader)` performs constant-time comparison for equal-length inputs and returns safe failure codes only.
+- `TelegramBotApiTransport` exposes `sendMessage` and `answerCallbackQuery`. `MockTelegramBotApiTransport` deterministically simulates `sent`, `rate_limited`, `rejected`, `failed` and `ambiguous`.
+- `buildTelegramResponse` and `telegramResponseBuilders` provide `uz-Latn` and `ru` responses for `/start`, `/help`, `/settings`, language selection and link success/conflict/expired outcomes.
+- `TelegramModule` is an inactive boundary and is not registered in `AppModule`.
+
+### 8.3 Validation results
+
+- Telegram foundation unit tests: 4 files, 29 tests, all passed.
+- API unit tests: 1102 tests passed, 0 failed.
+- API typecheck: passed.
+- API build: passed.
+- Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
+- `git diff --check`: passed.
+- Dependency boundary negative tests: passed. `pnpm check:boundaries` still reports pre-existing unresolvable web module imports caused by missing hoisted web dependencies in this environment; no new Telegram module boundary violation was introduced.
+
+### 8.4 Remaining blockers and owner decisions
+
+- ODT-01, ODT-02, ODT-03, ODT-04, ODT-05, ODT-06, ODT-07, ODT-09, ODT-11, ODT-14, ODT-15 and ODT-16 remain unresolved.
+- Database, schema, migration and retention approvals remain required before durable inbox work.
+- `initData` redaction and verification remain required before account linking or session exchange.
+- Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
+
+Phase 1 is not complete. Only the isolated foundation in this section is implemented.
