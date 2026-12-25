@@ -30,6 +30,31 @@ Phase 1B is limited to:
 - Graceful shutdown.
 - Mock-based integration testing.
 
+## 1A. Phase 1B scope limit (proposed, not approved)
+
+The first Telegram schema milestone is limited to two tables only:
+
+- `telegram_chats`
+- `telegram_webhook_updates`
+
+No existing table modification is required for Phase 1B. The existing
+`users.telegram_id`, `users.preferred_language`, `user_sessions.auth_method`,
+`dealers.telegram_username`, `contact_events.channel` and `audit_logs` are
+reused as-is. The migration is additive (new tables only) and does not lock
+existing application tables.
+
+Notification, link challenge and replay tables remain in later phases.
+
+## 1B. Remaining owner decisions and dependencies
+
+| Item | Status | Notes |
+|---|---|---|
+| ODT-03 | Unresolved | Schema and migration approval. |
+| ODT-11 | Partially confirmed | Bot username `@X_DealerBot`, Project Owner ownership, one bot for dev/pilot and deferred test bot are confirmed. Token custody, rotation and operational connectivity remain open. |
+| Retention approval | Open | 30-day terminal inbox, 24-hour challenges, 10-minute replay markers are proposed, not approved. |
+| Technical prerequisites | Partially satisfied | DB-001 owner-accepted 2026-12-25 (closed). Migration review, clean migration drill and PostgreSQL concurrency tests remain open. DB-002, DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
+| Implementation dependencies | Open | ODT-02 architecture, ODT-05 poller model, ODT-06 webhook secret, ODT-12 native fetch, ODT-13 safe logging, ODT-14 redaction source. |
+
 ## 2. Required owner decisions
 
 | ID | Requirement |
@@ -46,7 +71,7 @@ ODT-04 and ODT-16 are required before notification delivery, but not before the 
 
 | ID | Requirement |
 |---|---|
-| DB-001 | Close or explicitly accept the existing production readiness gate. |
+| DB-001 | Closed (owner-accepted 2026-12-25). Migration replay verified; Database Freeze remains NO-GO. |
 | Migration review | Review proposed Telegram tables and indexes. |
 | Clean migration drill | Run a clean migration from baseline. |
 | Retention approval | Approve retention values for inbox, replay and challenge data. |

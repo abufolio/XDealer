@@ -285,46 +285,46 @@ Evidence:
 
 ## 5. Database findings
 
-### DB-001 — Database is not frozen and migrations are unverified in production
+### DB-001 — Database migration replay verified and owner-accepted (CLOSED)
 
 - Severity: P0
-- Evidence: `apps/api/prisma/schema.prisma` header states schema is not frozen; `apps/api/prisma/migrations` contains three migrations.
-- Actual behavior: Migrations have been applied to disposable databases during tests, but production migration reproducibility is not verified.
+- Evidence: `apps/api/prisma/schema.prisma` header states schema is not frozen; `apps/api/prisma/migrations` contains three migrations. Isolated disposable PostgreSQL 16 drill (report: `docs/database/DB_001_CLEAN_MIGRATION_DRILL_REPORT_V1.md`) applied all three migrations cleanly to an empty database; all inventory counts matched; `pnpm test:pg` passed (12 files, 130 tests); second deployment was a no-op. Owner acceptance recorded 2026-12-25.
+- Actual behavior: Migration reproducibility is verified and owner-accepted. Database Freeze remains NO-GO and is separate from migration replay.
 - Expected behavior: A reviewed migration set applies cleanly to an empty production database.
 - Failure scenario: Production deployment fails during migration.
-- Business impact: No safe production launch.
-- Remediation: Complete migration review and run a clean-database migration drill.
-- Required verification: Disposable migration drill.
-- Owner approval: yes.
+- Business impact: No Database Freeze or production deployment authorization granted by this closure.
+- Remediation: Complete (owner-accepted 2026-12-25). Database Freeze decision remains separate and NO-GO.
+- Required verification: Disposable migration drill (completed and owner-accepted).
+- Owner approval: yes (recorded 2026-12-25).
 - Schema migration: yes.
 - External operator action: no.
 
-### DB-002 — Custom CHECK constraints are not in the schema or migrations
+### DB-002 — Custom CHECK constraints are partially implemented in migrations
 
 - Severity: P1
-- Evidence: `apps/api/prisma/schema.prisma` final section lists CHECK constraints as custom SQL only; no migration creates them.
-- Actual behavior: Constraints such as positive price, currency, and revoke pairs are not enforced by PostgreSQL.
-- Expected behavior: Documented CHECK constraints exist in the database.
-- Failure scenario: Invalid business data can be inserted.
+- Evidence: `apps/api/prisma/schema.prisma` final section lists 14 CHECK constraints as custom SQL only. The first migration (`20261221102741_add_mvp_business_models`) creates 8 of them for `products` and `dealer_offers`; the third migration (`20261223120000_add_otp_rate_limit_attempts`) creates 3 for `otp_rate_limit_attempts`. The remaining 6 (users deleted_at/status, user_roles and user_permissions revoke pairs, user_permissions no-self-grant, companies dealer STIR, audit_logs actor type) are not created by any migration.
+- Actual behavior: 11 of 17 documented CHECK constraints are enforced in PostgreSQL by the existing migrations; 6 identity/audit/company constraints are not enforced. Compatibility review completed (docs/database/DB_002_CHECK_CONSTRAINT_COMPATIBILITY_REVIEW_V1.md): all six are compatible with current application write paths; no application correction required. The audit statement "no migration creates them" is outdated.
+- Expected behavior: All documented CHECK constraints exist in the database.
+- Failure scenario: Invalid business data can be inserted for the 6 unconstrained identity/audit/company cases.
 - Business impact: Data integrity failures.
-- Remediation: Add reviewed custom SQL in the migration stage.
-- Required verification: Constraint violation tests.
-- Owner approval: yes.
+- Remediation: Add the 6 missing CHECK constraints as reviewed custom SQL in a future migration stage, after DB-001 closure (now owner-accepted) and owner approval of the migration plan. Preflight queries required before migration.
+- Required verification: Preflight data checks, constraint violation tests for each constraint, disposable migration replay.
+- Owner approval: yes (compatibility review authorized 2026-12-25).
 - Schema migration: yes.
 - External operator action: no.
 
-### DB-003 — Partial unique indexes are unverified
+### DB-003 — Partial unique indexes verified (migration replay confirmed)
 
 - Severity: P1
-- Evidence: `apps/api/prisma/schema.prisma` uses `where: raw(...)` partial unique indexes; notes say migration replay is unverified.
-- Actual behavior: Prisma generates partial indexes, but database replay and round-trip behavior have not been verified.
-- Expected behavior: Partial indexes exist with the documented names.
+- Evidence: `apps/api/prisma/schema.prisma` uses `where: raw(...)` partial unique indexes; the first migration creates 5 partial unique indexes (`users_phone_active_unique`, `user_roles_active_unique`, `user_permissions_global_unique`, `user_permissions_company_unique`, `dealer_offers_company_product_active_unique`). Disposable PostgreSQL verification (`test:pg`) inspected all 5 index names and predicates. DB-001 migration replay (2026-12-25, owner-accepted) confirmed all 5 indexes exist with exact names, columns and predicates in a freshly migrated database; duplicate rejection and Prisma P2002 index-name exposure verified.
+- Actual behavior: Partial unique indexes are implemented in migration SQL, verified by name and predicate in a disposable PostgreSQL 16 database, and migration replay is confirmed. PostgreSQL 23505 and Prisma P2002 behavior with exact index-name exposure is recorded.
+- Expected behavior: Partial indexes exist with the documented names and predicates.
 - Failure scenario: Unique-constraint retry logic fails because constraint names differ.
-- Business impact: Duplicate OTP or permission rows.
-- Remediation: Run migration and constraint-name verification in PostgreSQL.
-- Required verification: `test:pg` plus direct index inspection.
+- Business impact: Duplicate permission or offer rows.
+- Remediation: Complete. No further action required.
+- Required verification: `test:pg` plus direct index inspection (done); migration replay (DB-001, done).
 - Owner approval: no.
-- Schema migration: yes.
+- Schema migration: yes (replay verification only; no schema change).
 - External operator action: no.
 
 ### DB-004 — Audit append-only is application-level only

@@ -18,7 +18,37 @@ Unresolved:
 
 Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
 
-DB-001 remains open. No production-readiness gate is waived.
+DB-001 is technically closed (owner-accepted 2026-12-25); Database Freeze remains NO-GO.
+DB-003 is complete (migration replay confirmed under DB-001).
+DB-002 compatibility review is authorized (read-only; no migration created).
+No production-readiness gate is waived.
+
+## Confirmed operational decisions (partial; ODT-11 remains unresolved)
+
+Recorded on 2026-12-25 by the Project Owner. These confirm only the bot
+identity and topology. They do not approve token custody, rotation or
+operational connectivity.
+
+Confirmed:
+
+- Bot username: `@X_DealerBot`.
+- Bot ownership: Project Owner.
+- One Telegram bot for the current development and initial pilot period.
+- A separate test bot is deferred.
+
+ODT-11 stays in the unresolved list. Token custody, rotation procedure and
+operational connectivity remain open and block real Telegram use.
+
+## Proposed operational safeguards (not approved)
+
+Documented as proposals only. None is approved or implemented.
+
+- Backend-only secret storage.
+- No credentials in source control.
+- No credentials in AI conversations.
+- Token rotation procedure.
+- Owner-only Telegram ID allowlist during initial live testing.
+- No public activation before readiness review.
 
 ## Decision categories
 

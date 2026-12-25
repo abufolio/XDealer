@@ -238,7 +238,7 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 
 ### Database integration prerequisites
 
-- `DB-001` must close or be explicitly accepted.
+- `DB-001` is owner-accepted (closed 2026-12-25).
 - Migration review and clean migration drill.
 - PG concurrency tests for inbox, replay and challenge claims.
 - Retention values approved (`Q-06`).
@@ -317,6 +317,7 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 - Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
 - `git diff --check`: passed.
 - Dependency boundary negative tests: passed. `pnpm check:boundaries` still reports pre-existing unresolvable web module imports caused by missing hoisted web dependencies in this environment; no new Telegram module boundary violation was introduced.
+- Reconciliation (2026-12-25, merged main `60d1ebfdc680052efd575a363c730053004f7a72`): `apps/web/node_modules` now contains `react` and `next`; `pnpm check:boundaries` passes with 0 violations (354 modules, 1471 dependencies). The earlier 48 `[no-unresolvable]` web imports do not reproduce on merged main and were worktree-specific (missing `apps/web/node_modules`), not a Telegram code defect.
 
 ### 8.4 Remaining blockers and owner decisions
 
@@ -328,7 +329,7 @@ Owner approvals recorded on 2026-12-25:
 - `initData` redaction and verification remain required before account linking or session exchange.
 - Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
 - Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
-- DB-001 remains open and no production-readiness gate is waived.
+- DB-001 is owner-accepted (closed 2026-12-25); Database Freeze remains NO-GO. No production-readiness gate is waived.
 
 Phase 1 is not complete. Only the isolated foundation in this section is implemented.
 
@@ -421,6 +422,8 @@ Evidence:
 
 The full boundary check is not reported as PASS.
 
+Reconciliation (2026-12-25, merged main `60d1ebfdc680052efd575a363c730053004f7a72`): on merged main `apps/web/node_modules` contains `react` and `next`; `pnpm check:boundaries` passes with 0 violations. The 48 web imports do not reproduce. The earlier failure was worktree-specific.
+
 ### 9.8 Validation results
 
 - Telegram foundation unit tests: 4 files, 47 tests, all passed.
@@ -431,7 +434,7 @@ The full boundary check is not reported as PASS.
 - `git diff --check`: passed.
 - Boundary negative tests: passed.
 - Manifest checks: passed.
-- `pnpm check:boundaries`: failed due to the pre-existing environmental blocker described above.
+- `pnpm check:boundaries`: failed due to the pre-existing environmental blocker described above (reconciled on merged main: passes with 0 violations).
 
 ### 9.9 Phase 1A completion status
 

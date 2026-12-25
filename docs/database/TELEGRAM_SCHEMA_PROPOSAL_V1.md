@@ -3,7 +3,7 @@
 - **Status:** Documentation only. No schema, migration or database change is authorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Purpose:** Propose the minimum durable PostgreSQL model required by the approved Telegram architecture.
-- **Approval boundary:** ODT-02 is approved. ODT-03, DB-001 and migration authorization remain unresolved.
+- **Approval boundary:** ODT-02 is approved. ODT-03 and migration authorization remain unresolved. DB-001 is owner-accepted (closed 2026-12-25); Database Freeze remains NO-GO.
 
 ## 1. Actual database inventory
 
@@ -49,7 +49,7 @@
 
 ### 1.5 DB-001 status
 
-DB-001 remains open. Migrations have been applied to disposable databases during tests, but production migration reproducibility is not verified. No Telegram table may be treated as approved until DB-001 closes or is explicitly accepted.
+DB-001 is owner-accepted (closed 2026-12-25): migration replay verified in an isolated disposable PostgreSQL 16 database. No Telegram table may be treated as approved until ODT-03 and migration authorization are resolved. Database Freeze remains NO-GO.
 
 ### 1.6 Discrepancies with Telegram architecture proposals
 
@@ -75,6 +75,14 @@ DB-001 remains open. Migrations have been applied to disposable databases during
 | `telegram_notification_deliveries` | Phase 5 | Yes |
 
 Notification tables must stay outside the first Phase 1B migration unless a concrete dependency proves otherwise.
+
+## 2A. Phase 1B scope confirmation
+
+The first Telegram schema milestone is limited to `telegram_chats` and
+`telegram_webhook_updates` (section 2). No existing table modification is
+required. `users.telegram_id`, `users.preferred_language`,
+`user_sessions.auth_method`, `dealers.telegram_username`,
+`contact_events.channel` and `audit_logs` are reused as-is.
 
 ## 3. `telegram_chats`
 
@@ -436,7 +444,7 @@ TTL, eligibility expiry and physical deletion are separate concepts. Eligibility
 ## 12. Blockers
 
 - ODT-03 remains unresolved.
-- DB-001 remains open.
+- DB-001 is owner-accepted (closed 2026-12-25).
 - Migration review and clean migration drill are required.
 - Retention values are proposed, not approved.
 - Prisma partial index and constraint-name behavior remain unverified.
