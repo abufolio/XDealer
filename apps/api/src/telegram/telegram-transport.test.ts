@@ -78,6 +78,25 @@ describe('MockTelegramBotApiTransport', () => {
     ).resolves.toEqual({ outcome: 'message_sent', messageId: 1 });
   });
 
+  it('uses a callback answered default for callback queries', async () => {
+    const transport = new MockTelegramBotApiTransport();
+
+    await expect(
+      transport.answerCallbackQuery({ callbackQueryId: 'cb-default' }),
+    ).resolves.toEqual({ outcome: 'callback_answered' });
+  });
+
+  it('prevents incompatible successful results by method', async () => {
+    const transport = new MockTelegramBotApiTransport().enqueueResult({
+      outcome: 'message_sent',
+      messageId: 7,
+    });
+
+    await expect(
+      transport.answerCallbackQuery({ callbackQueryId: 'cb-incompatible' }),
+    ).rejects.toThrow();
+  });
+
   it('rejects invalid queued results', () => {
     const transport = new MockTelegramBotApiTransport();
 

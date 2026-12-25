@@ -88,4 +88,27 @@ describe('validateTelegramWebhookSecret', () => {
   it('accepts a single header value', () => {
     expect(validateTelegramWebhookSecret(VALID_SECRET, [VALID_SECRET])).toEqual({ ok: true });
   });
+
+  it('rejects trailing and embedded line terminators and control characters', () => {
+    expect(validateTelegramWebhookSecret(`${VALID_SECRET}\n`, VALID_SECRET)).toMatchObject({
+      ok: false,
+      code: 'TELEGRAM_WEBHOOK_SECRET_EMPTY',
+    });
+    expect(validateTelegramWebhookSecret(VALID_SECRET, `${VALID_SECRET}\n`)).toMatchObject({
+      ok: false,
+      code: 'TELEGRAM_WEBHOOK_SECRET_MALFORMED',
+    });
+    expect(validateTelegramWebhookSecret(VALID_SECRET, `${VALID_SECRET}\r\n`)).toMatchObject({
+      ok: false,
+      code: 'TELEGRAM_WEBHOOK_SECRET_MALFORMED',
+    });
+    expect(validateTelegramWebhookSecret(`${VALID_SECRET}\u2028`, VALID_SECRET)).toMatchObject({
+      ok: false,
+      code: 'TELEGRAM_WEBHOOK_SECRET_EMPTY',
+    });
+    expect(validateTelegramWebhookSecret(VALID_SECRET, `${VALID_SECRET}\t`)).toMatchObject({
+      ok: false,
+      code: 'TELEGRAM_WEBHOOK_SECRET_MALFORMED',
+    });
+  });
 });

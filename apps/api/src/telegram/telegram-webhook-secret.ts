@@ -4,7 +4,36 @@ import type { TelegramErrorCode, TelegramWebhookSecretResult } from './telegram.
 
 const TELEGRAM_WEBHOOK_SECRET_MIN_LENGTH = 1;
 const TELEGRAM_WEBHOOK_SECRET_MAX_LENGTH = 256;
-const TELEGRAM_WEBHOOK_SECRET_PATTERN = /^[A-Za-z0-9_-]+$/;
+
+function isAllowedSecretCharacter(character: string): boolean {
+  const codePoint = character.codePointAt(0);
+  if (codePoint === undefined) {
+    return false;
+  }
+  return (
+    (codePoint >= 0x30 && codePoint <= 0x39) ||
+    (codePoint >= 0x41 && codePoint <= 0x5a) ||
+    (codePoint >= 0x61 && codePoint <= 0x7a) ||
+    codePoint === 0x5f ||
+    codePoint === 0x2d
+  );
+}
+
+function isValidSecret(value: string): boolean {
+  if (
+    value.length < TELEGRAM_WEBHOOK_SECRET_MIN_LENGTH ||
+    value.length > TELEGRAM_WEBHOOK_SECRET_MAX_LENGTH
+  ) {
+    return false;
+  }
+
+  for (const character of value) {
+    if (!isAllowedSecretCharacter(character)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function resultOk(): TelegramWebhookSecretResult {
   return { ok: true };
@@ -14,13 +43,6 @@ function resultFailure(code: TelegramErrorCode): TelegramWebhookSecretResult {
   return { ok: false, code };
 }
 
-function isValidSecret(value: string): boolean {
-  return (
-    value.length >= TELEGRAM_WEBHOOK_SECRET_MIN_LENGTH &&
-    value.length <= TELEGRAM_WEBHOOK_SECRET_MAX_LENGTH &&
-    TELEGRAM_WEBHOOK_SECRET_PATTERN.test(value)
-  );
-}
 
 /**
  * The future HTTP ingress must inspect raw header occurrences before framework

@@ -310,8 +310,8 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 
 ### 8.3 Validation results
 
-- Telegram foundation unit tests: 4 files, 42 tests, all passed (current after hardening).
-- API unit tests: 1102 tests passed, 0 failed.
+- Telegram foundation unit tests: 4 files, 47 tests, all passed (current after closure corrections).
+- API unit tests: 1120 tests passed, 0 failed.
 - API typecheck: passed.
 - API build: passed.
 - Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
@@ -418,8 +418,8 @@ The full boundary check is not reported as PASS.
 
 ### 9.8 Validation results
 
-- Telegram foundation unit tests: 4 files, 42 tests, all passed.
-- API unit tests: 1115 tests passed, 0 failed.
+- Telegram foundation unit tests: 4 files, 47 tests, all passed.
+- API unit tests: 1120 tests passed, 0 failed.
 - API typecheck: passed.
 - API build: passed.
 - Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
@@ -437,3 +437,68 @@ Phase 1A isolated foundation hardening is complete.
 - No dependency was installed.
 - No real secret or Telegram API request was used.
 - Full Phase 1 integration remains blocked by unresolved owner decisions and environmental prerequisites.
+
+## 10. Phase 1A closure corrections
+
+### 10.1 Secret validation closure
+
+- The permitted alphabet is now enforced character by character.
+- The validator no longer relies on `$` semantics for a final line terminator.
+- Trailing LF, CRLF, Unicode line separators, tabs, whitespace and control characters are rejected for both configured secrets and incoming headers.
+- Configured invalid values return `TELEGRAM_WEBHOOK_SECRET_EMPTY`.
+- Incoming invalid values return `TELEGRAM_WEBHOOK_SECRET_MALFORMED`.
+
+### 10.2 Mock transport closure
+
+- `sendMessage` defaults to `message_sent`.
+- `answerCallbackQuery` defaults to `callback_answered`.
+- A method cannot return the other method's successful result.
+- Invalid queued results still fail construction.
+- Regression tests cover both defaults and incompatible queued results.
+
+### 10.3 Exact command grammar closure
+
+- Link commands require an ASCII space separator.
+- Tabs, newlines and other Unicode whitespace separators are rejected.
+- Ordinary unsupported messages remain `ignored` with `unsupported_command` or `unsupported_message`.
+- Malformed supported commands remain `rejected` with `TELEGRAM_MALFORMED_MESSAGE`.
+- Extra arguments and non-link payloads to supported commands are rejected.
+
+### 10.4 Boundary validation closure
+
+Disposition: TG-009 remains open.
+
+- `pnpm check:boundaries`: failed with 48 `[no-unresolvable]` violations.
+- All 48 violations are web imports of `react` and `next`.
+- Manifest policy: 0 violations.
+- `apps/web/node_modules`: absent.
+- Root `node_modules/react` and `node_modules/next`: absent.
+- React 19.3.1 and Next.js 16.5.1 exist under `node_modules/.pnpm`.
+- No Telegram file is involved in any boundary violation.
+- No dependency, manifest, lockfile, boundary rule or web code was changed.
+
+### 10.5 Phase 1A closure validation
+
+- Telegram foundation unit tests: 4 files, 47 tests, all passed.
+- API unit tests: 1120 tests passed, 0 failed.
+- API typecheck: passed.
+- API build: passed.
+- Targeted lint for `apps/api/src/telegram`: passed, 0 errors.
+- Boundary negative tests: passed.
+- Manifest checks: passed.
+- `git diff --check`: passed.
+- `pnpm check:boundaries`: failed due to the pre-existing environmental blocker documented in section 9.7 and 10.4.
+
+### 10.6 Phase 1B gate conditions
+
+Phase 1B is not implemented. It may start only after:
+
+- ODT-02 architecture approval.
+- ODT-03 schema and migration approval.
+- DB-001 closure or explicit acceptance.
+- Migration review and clean migration drill.
+- Approved retention values.
+- ODT-14 `initData` redaction source decision and implementation.
+- ODT-11 BotFather and token custody readiness for any real Telegram operation.
+
+No schema, migration, database operation, dependency installation, active module registration, real secret, Telegram API request, webhook registration, Mini App integration, notification implementation or production change was made.

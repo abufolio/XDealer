@@ -48,7 +48,10 @@ function isValidTransportResult(result: TelegramTransportResult): boolean {
 
 export class MockTelegramBotApiTransport implements TelegramBotApiTransport {
   readonly #queuedResults: TelegramTransportResult[] = [];
-  #defaultResult: TelegramTransportResult = { outcome: 'message_sent', messageId: 1 };
+  readonly #defaultResults: Readonly<Record<'sendMessage' | 'answerCallbackQuery', TelegramTransportResult>> = {
+    sendMessage: { outcome: 'message_sent', messageId: 1 },
+    answerCallbackQuery: { outcome: 'callback_answered' },
+  };
   readonly calls: Array<{
     readonly method: 'sendMessage' | 'answerCallbackQuery';
     readonly request: TelegramSendMessageRequest | TelegramAnswerCallbackQueryRequest;
@@ -66,25 +69,31 @@ export class MockTelegramBotApiTransport implements TelegramBotApiTransport {
     if (!isValidTransportResult(result)) {
       throw new Error('Invalid Telegram transport result.');
     }
-    this.#defaultResult = result;
-    return this;
+    throw new Error('Method-specific default results are fixed for sendMessage and answerCallbackQuery.');
   }
 
   async sendMessage(request: TelegramSendMessageRequest): Promise<TelegramTransportResult> {
     this.calls.push({ method: 'sendMessage', request });
-    return this.#nextResult();
+    return this.#nextResult('sendMessage');
   }
 
   async answerCallbackQuery(
     request: TelegramAnswerCallbackQueryRequest,
   ): Promise<TelegramTransportResult> {
     this.calls.push({ method: 'answerCallbackQuery', request });
-    return this.#nextResult();
+    return this.#nextResult('answerCallbackQuery');
   }
 
-  #nextResult(): TelegramTransportResult {
+  #nextResult(method: 'sendMessage' | 'answerCallbackQuery'): TelegramTransportResult {
     const queued = this.#queuedResults.shift();
-    return queued === undefined ? this.#defaultResult : queued;
+    const result = queued === undefined ? this.#defaultResults[method] : queued;
+    if (
+      (method === 'sendMessage' && result.outcome === 'callback_answered') ||
+      (method === 'answerCallbackQuery' && result.outcome === 'message_sent')
+    ) {
+      throw new Error('Incompatible Telegram transport result for method.');
+    }
+    return result;
   }
 }
 
