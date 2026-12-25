@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 
-import { AuditActorType } from '../generated/prisma/enums.js';
+import { AuditActorType, OfferStatus } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company, DealerOffer, Product } from '../generated/prisma/client.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -142,14 +142,18 @@ export class DealerOffersService {
     }
   }
 
-  private async assertMembership(companyId: string, actorUserId: string, tx?: any): Promise<void> {
+  private async assertMembership(
+    companyId: string,
+    actorUserId: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
     const membership = await this.repository.findActiveMembership(companyId, actorUserId, tx);
     if (membership === null) {
       throw new ForbiddenException();
     }
   }
 
-  private async loadCompany(companyId: string, tx?: any): Promise<Company> {
+  private async loadCompany(companyId: string, tx?: Prisma.TransactionClient): Promise<Company> {
     const company = await this.repository.findCompanyById(companyId, tx);
     if (company === null || company.deletedAt !== null) {
       throw new NotFoundException();
@@ -286,15 +290,15 @@ export class DealerOffersService {
           id: randomUUID(),
           companyId,
           productId,
-          price: price as any,
+          price,
           currency: 'UZS',
-          sellingUnit: sellingUnit as any,
+          sellingUnit,
           packQuantity,
           minOrderQty,
-          availabilityStatus: availabilityStatus as any,
+          availabilityStatus,
           priceValidUntil,
           lastConfirmedAt: now,
-          status: 'active' as any,
+          status: OfferStatus.active,
           createdBy: actorUserId,
           updatedBy: actorUserId,
         });
@@ -360,7 +364,7 @@ export class DealerOffersService {
         }
 
         const nextPrice = dto.price === undefined ? existing.price.toString() : parsePrice(dto.price).toString();
-        const nextSellingUnit = dto.sellingUnit === undefined ? String(existing.sellingUnit) : dto.sellingUnit;
+        const nextSellingUnit = dto.sellingUnit === undefined ? existing.sellingUnit : dto.sellingUnit;
         let nextPackQuantity: number | null;
         if (dto.packQuantity === undefined) {
           nextPackQuantity = existing.packQuantity;
@@ -377,17 +381,17 @@ export class DealerOffersService {
         const nextMinOrderQty =
           dto.minOrderQty === undefined ? existing.minOrderQty : parseMinOrderQty(dto.minOrderQty);
         const nextAvailability =
-          dto.availabilityStatus === undefined ? String(existing.availabilityStatus) : dto.availabilityStatus;
+          dto.availabilityStatus === undefined ? existing.availabilityStatus : dto.availabilityStatus;
         const nextPriceValidUntil =
           dto.priceValidUntil === undefined ? existing.priceValidUntil : parseDate(dto.priceValidUntil);
 
         const now = this.now();
         const updated = await this.repository.updateOffer(tx, offerId, {
-          price: new Prisma.Decimal(nextPrice) as any,
-          sellingUnit: nextSellingUnit as any,
+          price: new Prisma.Decimal(nextPrice),
+          sellingUnit: nextSellingUnit,
           packQuantity: nextPackQuantity,
           minOrderQty: nextMinOrderQty,
-          availabilityStatus: nextAvailability as any,
+          availabilityStatus: nextAvailability,
           priceValidUntil: nextPriceValidUntil,
           lastConfirmedAt: now,
           updatedBy: actorUserId,
@@ -450,7 +454,7 @@ export class DealerOffersService {
         }
 
         const updated = await this.repository.updateOffer(tx, offerId, {
-          status: 'archived' as any,
+          status: OfferStatus.archived,
           updatedBy: actorUserId,
         });
 

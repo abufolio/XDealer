@@ -7,7 +7,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 
-import { AuditActorType } from '../generated/prisma/enums.js';
 import { CompanyStatus } from '../generated/prisma/enums.js';
 import type { AuthorizationProvider } from '../common/authorization.js';
 import type { AdminRepository } from './admin.repository.js';

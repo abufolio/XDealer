@@ -137,35 +137,44 @@ describe('refresh-token PostgreSQL integration', () => {
     await expect(service.rotateRefreshToken(rotated.refreshToken)).rejects.toBeTruthy();
   });
 
-  it('prevents the same refresh token from being consumed twice under concurrency', async () => {
+  it('allows exactly one of two concurrent rotations and reports reuse for the other', async () => {
     const userId = '11111111-1111-4111-8111-111111111111';
-    const results: string[] = [];
     for (let i = 0; i < 20; i++) {
       await prisma.$executeRawUnsafe('TRUNCATE TABLE "refresh_tokens", "user_sessions", "users" CASCADE');
       await seedUser(userId);
       const issued = await service.issueForVerifiedIdentity({ userId, authMethod: 'password' });
 
-      let successes = 0;
       const outcomes = await Promise.allSettled([
         serviceA.rotateRefreshToken(issued.refreshToken),
         serviceB.rotateRefreshToken(issued.refreshToken),
       ]);
-      for (const outcome of outcomes) {
-        if (outcome.status === 'fulfilled') {
-          successes += 1;
-        } else {
-          results.push(String((outcome.reason as { code?: string })?.code ?? outcome.reason));
-        }
-      }
-      expect(successes).toBeLessThanOrEqual(1);
+
+      const successes = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+      const failures = outcomes.filter((outcome) => outcome.status === 'rejected');
+      expect(successes).toHaveLength(1);
+      expect(failures).toHaveLength(1);
+
+      const success = successes[0] as PromiseFulfilledResult<{ refreshToken: string }>;
+      const failure = failures[0] as PromiseRejectedResult;
+      expect(success.value.refreshToken).not.toBe(issued.refreshToken);
+
+      const error = failure.reason as { status?: number; getResponse?: () => unknown };
+      expect(error.status).toBe(401);
+      expect(error.getResponse?.()).toMatchObject({ code: 'AUTH_REFRESH_REUSE' });
+
+      const oldRow = await prisma.refreshToken.findUnique({
+        where: { tokenHash: hashRefreshToken(issued.refreshToken) },
+      });
+      expect(oldRow).not.toBeNull();
+      expect(oldRow?.replacedBy).toEqual(expect.any(String));
 
       const session = await prisma.userSession.findFirst({ where: { userId } });
       const activeTokens = await prisma.refreshToken.count({ where: { userId, revokedAt: null } });
       expect(activeTokens).toBe(0);
-      // Session is revoked by reuse detection when a duplicate is observed.
-      expect(session?.revokedAt).not.toBeNull();
+      // Reuse detection revokes the whole session family when a duplicate is observed.
+      expect(session).not.toBeNull();
+      expect(session?.revokedAt).toEqual(expect.any(Date));
     }
-    expect(results.length).toBeGreaterThan(0);
   });
 
   it('rolls back refresh consumption when a later step fails', async () => {

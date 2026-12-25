@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
-import { Alert, Badge, Button, Dialog, ErrorState, LoadingIndicator } from '../../components/ui';
+import { Alert, Badge, Button, Dialog, ErrorState } from '../../components/ui';
 import type { ApiClient } from '../../lib/api/client';
 import { isApiError, ApiError } from '../../lib/api/errors';
 import { initiateContact, type ContactInitiationView } from '../../lib/api/contact';

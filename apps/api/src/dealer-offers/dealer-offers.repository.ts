@@ -1,14 +1,15 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import type { Company, CompanyMember, DealerOffer, Prisma, Product } from '../generated/prisma/client.js';
 import { Prisma as PrismaNamespace } from '../generated/prisma/client.js';
+import type { AvailabilityStatus, OfferStatus } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export interface DealerOfferListQuery {
   readonly page: number;
   readonly limit: number;
-  readonly status?: string;
-  readonly availabilityStatus?: string;
+  readonly status?: OfferStatus;
+  readonly availabilityStatus?: AvailabilityStatus;
   readonly productId?: string;
 }
 
@@ -119,10 +120,10 @@ export class DealerOffersRepository {
   ): Promise<DealerOfferPage> {
     const where: Prisma.DealerOfferWhereInput = { companyId };
     if (query.status !== undefined) {
-      where.status = query.status as any;
+      where.status = query.status;
     }
     if (query.availabilityStatus !== undefined) {
-      where.availabilityStatus = query.availabilityStatus as any;
+      where.availabilityStatus = query.availabilityStatus;
     }
     if (query.productId !== undefined) {
       where.productId = query.productId;

@@ -47,7 +47,7 @@ describe('products PostgreSQL integration', () => {
           category: 'Beverages',
           dimension: ProductDimension.volume,
           baseUnit: ProductBaseUnit.milliliter,
-          baseQuantity: '1.5' as any,
+          baseQuantity: '1.5',
           status: ProductStatus.active,
           updatedAt: new Date('2026-01-01T00:00:00.000Z'),
         },
@@ -58,7 +58,7 @@ describe('products PostgreSQL integration', () => {
           category: 'Beverages',
           dimension: ProductDimension.volume,
           baseUnit: ProductBaseUnit.milliliter,
-          baseQuantity: '1.5' as any,
+          baseQuantity: '1.5',
           status: ProductStatus.active,
           updatedAt: new Date('2026-01-03T00:00:00.000Z'),
         },
@@ -69,7 +69,7 @@ describe('products PostgreSQL integration', () => {
           category: 'Beverages',
           dimension: ProductDimension.volume,
           baseUnit: ProductBaseUnit.milliliter,
-          baseQuantity: '1.5' as any,
+          baseQuantity: '1.5',
           status: ProductStatus.active,
           updatedAt: new Date('2026-01-02T00:00:00.000Z'),
         },
@@ -80,14 +80,14 @@ describe('products PostgreSQL integration', () => {
           category: 'Beverages',
           dimension: ProductDimension.volume,
           baseUnit: ProductBaseUnit.milliliter,
-          baseQuantity: '1.5' as any,
+          baseQuantity: '1.5',
           status: ProductStatus.archived,
           updatedAt: new Date('2026-01-04T00:00:00.000Z'),
         },
       ],
     });
 
-    const result = await service.listProducts({ q: 'Coke' } as any);
+    const result = await service.listProducts({ q: 'Coke' });
     expect(result.data.map((i) => i.id)).toEqual([
       '11111111-1111-4111-8111-111111111111',
       '22222222-2222-4222-8222-222222222222',
@@ -104,7 +104,7 @@ describe('products PostgreSQL integration', () => {
           nameUz: 'Same',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
           updatedAt: new Date('2026-01-01T00:00:00.000Z'),
         },
@@ -113,13 +113,13 @@ describe('products PostgreSQL integration', () => {
           nameUz: 'Same',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
           updatedAt: new Date('2026-01-02T00:00:00.000Z'),
         },
       ],
     });
-    const result = await service.listProducts({} as any);
+    const result = await service.listProducts({});
     expect(result.data.map((i) => i.id)).toEqual([
       '22222222-2222-4222-8222-222222222222',
       '11111111-1111-4111-8111-111111111111',
@@ -135,7 +135,7 @@ describe('products PostgreSQL integration', () => {
           nameUz: 'Same',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
           updatedAt: sameDate,
         },
@@ -144,13 +144,13 @@ describe('products PostgreSQL integration', () => {
           nameUz: 'Same',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
           updatedAt: sameDate,
         },
       ],
     });
-    const result = await service.listProducts({} as any);
+    const result = await service.listProducts({});
     expect(result.data.map((i) => i.id)).toEqual([
       '11111111-1111-4111-8111-111111111111',
       '22222222-2222-4222-8222-222222222222',
@@ -160,25 +160,25 @@ describe('products PostgreSQL integration', () => {
   it('explicit name sort overrides relevance', async () => {
     await prisma.product.createMany({
       data: [
-        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'Zebra', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
-        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'Apple', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
+        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'Zebra', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
+        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'Apple', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
       ],
     });
-    const result = await service.listProducts({ sort: 'name' } as any);
+    const result = await service.listProducts({ sort: 'name' });
     expect(result.data.map((i) => i.nameUz)).toEqual(['Apple', 'Zebra']);
   });
 
   it('filters by brand and category independently', async () => {
     await prisma.product.createMany({
       data: [
-        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'P1', brand: 'Acme', category: 'Cat1', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
-        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'P2', brand: 'Other', category: 'Cat1', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
-        { id: '33333333-3333-4333-8333-333333333333', nameUz: 'P3', brand: 'Acme', category: 'Cat2', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
+        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'P1', brand: 'Acme', category: 'Cat1', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
+        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'P2', brand: 'Other', category: 'Cat1', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
+        { id: '33333333-3333-4333-8333-333333333333', nameUz: 'P3', brand: 'Acme', category: 'Cat2', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
       ],
     });
-    const r1 = await service.listProducts({ brand: 'Acme' } as any);
+    const r1 = await service.listProducts({ brand: 'Acme' });
     expect(r1.meta.total).toBe(2);
-    const r2 = await service.listProducts({ brand: 'Acme', category: 'Cat1' } as any);
+    const r2 = await service.listProducts({ brand: 'Acme', category: 'Cat1' });
     expect(r2.meta.total).toBe(1);
     expect(r2.data[0]!.id).toBe('11111111-1111-4111-8111-111111111111');
   });
@@ -186,11 +186,11 @@ describe('products PostgreSQL integration', () => {
   it('matches barcode exactly', async () => {
     await prisma.product.createMany({
       data: [
-        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'P1', barcode: '123', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
-        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'P2', barcode: '1234', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
+        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'P1', barcode: '123', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
+        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'P2', barcode: '1234', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
       ],
     });
-    const result = await service.listProducts({ barcode: '123' } as any);
+    const result = await service.listProducts({ barcode: '123' });
     expect(result.meta.total).toBe(1);
     expect(result.data[0]!.id).toBe('11111111-1111-4111-8111-111111111111');
   });
@@ -198,25 +198,15 @@ describe('products PostgreSQL integration', () => {
   it('excludes archived products', async () => {
     await prisma.product.createMany({
       data: [
-        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'Coke', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.active },
-        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'Coke', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1' as any, status: ProductStatus.archived },
+        { id: '11111111-1111-4111-8111-111111111111', nameUz: 'Coke', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.active },
+        { id: '22222222-2222-4222-8222-222222222222', nameUz: 'Coke', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', status: ProductStatus.archived },
       ],
     });
-    const result = await service.listProducts({ q: 'Coke' } as any);
+    const result = await service.listProducts({ q: 'Coke' });
     expect(result.meta.total).toBe(1);
   });
 
   it('paginates with correct boundaries and count', async () => {
-    const data = Array.from({ length: 5 }, (_, i) => ({
-      id: `${i + 1}1111111-1111-4111-8111-111111111111`.slice(0, 36),
-      nameUz: `Product ${String(i).padStart(2, '0')}`,
-      dimension: ProductDimension.count,
-      baseUnit: ProductBaseUnit.piece,
-      baseQuantity: '1' as any,
-      status: ProductStatus.active,
-      updatedAt: new Date(Date.now() + i * 1000),
-    }));
-    // ids must be valid uuids; use fixed list instead
     await prisma.$executeRawUnsafe('TRUNCATE TABLE "products" CASCADE');
     const ids = [
       '11111111-1111-4111-8111-111111111111',
@@ -231,18 +221,18 @@ describe('products PostgreSQL integration', () => {
         nameUz: `Product ${String(i).padStart(2, '0')}`,
         dimension: ProductDimension.count,
         baseUnit: ProductBaseUnit.piece,
-        baseQuantity: '1' as any,
+        baseQuantity: '1',
         status: ProductStatus.active,
         updatedAt: new Date('2026-01-01T00:00:00.000Z'),
       })),
     });
 
-    const p1 = await service.listProducts({ page: 1, limit: 2 } as any);
+    const p1 = await service.listProducts({ page: 1, limit: 2 });
     expect(p1.data.length).toBe(2);
     expect(p1.meta.total).toBe(5);
     expect(p1.meta.totalPages).toBe(3);
 
-    const p3 = await service.listProducts({ page: 3, limit: 2 } as any);
+    const p3 = await service.listProducts({ page: 3, limit: 2 });
     expect(p3.data.length).toBe(1);
   });
 
@@ -254,7 +244,7 @@ describe('products PostgreSQL integration', () => {
           nameUz: '100%_\\',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
         },
         {
@@ -262,12 +252,12 @@ describe('products PostgreSQL integration', () => {
           nameUz: '100X',
           dimension: ProductDimension.count,
           baseUnit: ProductBaseUnit.piece,
-          baseQuantity: '1' as any,
+          baseQuantity: '1',
           status: ProductStatus.active,
         },
       ],
     });
-    const result = await service.listProducts({ q: '100%_\\' } as any);
+    const result = await service.listProducts({ q: '100%_\\' });
     expect(result.meta.total).toBe(1);
     expect(result.data[0]!.id).toBe('11111111-1111-4111-8111-111111111111');
   });
@@ -279,11 +269,11 @@ describe('products PostgreSQL integration', () => {
         nameUz: 'Dec',
         dimension: ProductDimension.mass,
         baseUnit: ProductBaseUnit.gram,
-        baseQuantity: '1234.567' as any,
+        baseQuantity: '1234.567',
         status: ProductStatus.active,
       },
     });
-    const result = await service.listProducts({} as any);
+    const result = await service.listProducts({});
     expect(result.data[0]!.baseQuantity).toBe('1234.567');
   });
 
@@ -295,7 +285,7 @@ describe('products PostgreSQL integration', () => {
         baseUnit: ProductBaseUnit.piece,
         baseQuantity: '1',
         brand: 'B',
-      } as any,
+      },
       '11111111-1111-4111-8111-111111111111',
     );
     expect(result.data.nameUz).toBe('Created');
@@ -307,7 +297,7 @@ describe('products PostgreSQL integration', () => {
   it('rejects invalid create domain state without inserting', async () => {
     await expect(
       service.createProduct(
-        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.gram, baseQuantity: '1' } as any,
+        { nameUz: 'X', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.gram, baseQuantity: '1' },
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeTruthy();
@@ -323,13 +313,13 @@ describe('products PostgreSQL integration', () => {
         brand: 'BrandX',
         dimension: ProductDimension.count,
         baseUnit: ProductBaseUnit.piece,
-        baseQuantity: '1' as any,
+        baseQuantity: '1',
         status: ProductStatus.active,
       },
     });
     const result = await service.updateProduct(
       '11111111-1111-4111-8111-111111111111',
-      { nameUz: 'New' } as any,
+      { nameUz: 'New' },
       '11111111-1111-4111-8111-111111111111',
     );
     expect(result.data.nameUz).toBe('New');
@@ -344,13 +334,13 @@ describe('products PostgreSQL integration', () => {
         brand: 'BrandX',
         dimension: ProductDimension.count,
         baseUnit: ProductBaseUnit.piece,
-        baseQuantity: '1' as any,
+        baseQuantity: '1',
         status: ProductStatus.active,
       },
     });
     const result = await service.updateProduct(
       '11111111-1111-4111-8111-111111111111',
-      { brand: null } as any,
+      { brand: null },
       '11111111-1111-4111-8111-111111111111',
     );
     expect(result.data.brand).toBeNull();
@@ -363,26 +353,26 @@ describe('products PostgreSQL integration', () => {
         nameUz: 'ToArchive',
         dimension: ProductDimension.count,
         baseUnit: ProductBaseUnit.piece,
-        baseQuantity: '1' as any,
+        baseQuantity: '1',
         status: ProductStatus.active,
       },
     });
     await service.archiveProduct('11111111-1111-4111-8111-111111111111', '11111111-1111-4111-8111-111111111111');
-    const list = await service.listProducts({} as any);
+    const list = await service.listProducts({});
     expect(list.meta.total).toBe(0);
     await expect(service.getProduct('11111111-1111-4111-8111-111111111111')).rejects.toBeTruthy();
   });
 
   it('allows duplicate barcodes (no DB unique constraint)', async () => {
     await service.createProduct(
-      { nameUz: 'A', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', barcode: 'dup' } as any,
+      { nameUz: 'A', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', barcode: 'dup' },
       '11111111-1111-4111-8111-111111111111',
     );
     await service.createProduct(
-      { nameUz: 'B', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', barcode: 'dup' } as any,
+      { nameUz: 'B', dimension: ProductDimension.count, baseUnit: ProductBaseUnit.piece, baseQuantity: '1', barcode: 'dup' },
       '11111111-1111-4111-8111-111111111111',
     );
-    const result = await service.listProducts({ barcode: 'dup' } as any);
+    const result = await service.listProducts({ barcode: 'dup' });
     expect(result.meta.total).toBe(2);
   });
 });

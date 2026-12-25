@@ -8,6 +8,15 @@ import { PrismaService } from '../prisma/prisma.service.js';
 /** Upper bound for the readiness ping so a probe returns instead of hanging. */
 export const READINESS_QUERY_TIMEOUT_MS = 1000;
 
+/**
+ * Liveness and readiness probes.
+ *
+ * `GET /api/v1/health` reports process liveness only and never touches a
+ * dependency. `GET /health/ready` checks the database only, with a bounded
+ * `READINESS_QUERY_TIMEOUT_MS` ping. Storage is reported as an optional
+ * capability and never blocks core readiness. The contract is documented in
+ * `docs/infrastructure/DEPLOYMENT.md` §6.
+ */
 @Public()
 @Controller()
 export class HealthController {

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import {
   MOCK_DEALER_ID,
@@ -11,7 +11,7 @@ import {
   productView,
 } from '../support/mock-api';
 
-async function openNewOfferForm(page: import('@playwright/test').Page) {
+async function openNewOfferForm(page: Page) {
   const api = await installMockApi(page, {
     handlers: {
       'GET /companies/:id/offers': () => json(pageEnvelope([dealerOfferView()])),

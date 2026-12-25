@@ -56,6 +56,12 @@ services:
       retries: 3
       start_period: 10s
     stop_grace_period: 30s
+    # Baseline pilot limits. Review on the production host before launch.
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 512M
 
   web:
     build:
@@ -89,6 +95,12 @@ services:
       retries: 3
       start_period: 10s
     stop_grace_period: 30s
+    # Baseline pilot limits. Review on the production host before launch.
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
 
   nginx:
     image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
@@ -126,17 +138,26 @@ services:
       api-net:
         ipv4_address: ${NGINX_API_IPV4_ADDRESS:?NGINX_API_IPV4_ADDRESS must be the static Nginx address on api-net}
     healthcheck:
+      # Loopback-only HTTP probe. It does not depend on the public TLS
+      # certificate identity or certificate-verification bypass flags.
       test:
         - CMD
         - wget
-        - --no-check-certificate
-        - -qO-
-        - https://127.0.0.1/api/v1/health
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:8081/healthz
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
     stop_grace_period: 30s
+    # Baseline pilot limits. Review on the production host before launch.
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
 
 networks:
   edge-net:

@@ -4,11 +4,12 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { randomUUID } from 'node:crypto';
 import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
 
-import { AuditRepository } from '../audit/audit.repository.js';
-import { AuditService } from '../audit/audit.service.js';
+import { createAuditService } from '../audit/audit.module.js';
+import type { AuditService } from '../audit/audit.service.js';
 import { AdminRepository } from './admin.repository.js';
 import { AuthorizationCatalogProvisioningService } from './authorization-catalog.provisioning.js';
 
@@ -23,7 +24,16 @@ function makeClient(): PrismaClient {
   return new PrismaClient({ adapter });
 }
 
-const ACTOR_ID = '11111111-1111-4111-8111-111111111111';
+let ACTOR_ID: string;
+
+function createActorId(): string {
+  return randomUUID();
+}
+
+function createActorPhone(): string {
+  const suffix = randomUUID().replace(/[^0-9]/g, '').slice(0, 7).padEnd(7, '0');
+  return `+99890${suffix}`;
+}
 
 describe('authorization catalog provisioning PostgreSQL integration', () => {
   let prisma: PrismaClient;
@@ -33,7 +43,7 @@ describe('authorization catalog provisioning PostgreSQL integration', () => {
 
   beforeAll(async () => {
     prisma = makeClient();
-    audit = new AuditService(new AuditRepository());
+    audit = createAuditService();
     authorization = {
       authorize: vi.fn().mockResolvedValue({ allowed: true }),
     };
@@ -52,11 +62,11 @@ describe('authorization catalog provisioning PostgreSQL integration', () => {
     await prisma.$executeRawUnsafe(
       'TRUNCATE TABLE "audit_logs", "role_permissions", "user_roles", "user_permissions", "permissions", "roles" CASCADE',
     );
-    await prisma.user.deleteMany({ where: { id: ACTOR_ID } });
+    ACTOR_ID = createActorId();
     await prisma.user.create({
       data: {
         id: ACTOR_ID,
-        phone: '+998900006006',
+        phone: createActorPhone(),
         fullName: 'Catalog Operator',
         status: 'active',
       },

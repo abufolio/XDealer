@@ -23,6 +23,13 @@ afterEach(() => {
 });
 
 describe('PrismaService', () => {
+  it('does not expose the earlier destroy hook that closed the pool before HTTP drain', () => {
+    const service = new PrismaService(validateConfig(ENV));
+
+    expect('onModuleDestroy' in service).toBe(false);
+    expect(typeof service.onApplicationShutdown).toBe('function');
+  });
+
   it('uses the validated database configuration', () => {
     const config = validateConfig(ENV);
 
@@ -37,13 +44,13 @@ describe('PrismaService', () => {
     expect(() => validateConfig(env)).toThrow(ConfigValidationError);
   });
 
-  it('disconnects Prisma and closes the pool on module destroy', async () => {
+  it('disconnects Prisma and closes the pool on application shutdown', async () => {
     const poolEnd = spyOnPoolEnd().mockResolvedValue(undefined);
     const service = new PrismaService(validateConfig(ENV));
     const disconnect = vi.fn().mockResolvedValue(undefined);
     (service as unknown as { $disconnect: () => Promise<void> }).$disconnect = disconnect;
 
-    await service.onModuleDestroy();
+    await service.onApplicationShutdown();
 
     expect(disconnect).toHaveBeenCalledOnce();
     expect(poolEnd).toHaveBeenCalledOnce();
@@ -56,13 +63,13 @@ describe('PrismaService', () => {
       .fn()
       .mockRejectedValue(new Error('disconnect failed'));
 
-    await expect(service.onModuleDestroy()).rejects.toThrow('disconnect failed');
+    await expect(service.onApplicationShutdown()).rejects.toThrow('disconnect failed');
     expect(poolEnd).toHaveBeenCalledOnce();
   });
 
   it('shuts down cleanly without opening a real database connection', async () => {
     const service = new PrismaService(validateConfig(ENV));
 
-    await expect(service.onModuleDestroy()).resolves.toBeUndefined();
+    await expect(service.onApplicationShutdown()).resolves.toBeUndefined();
   });
 });

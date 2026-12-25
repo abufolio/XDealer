@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { AppHeader } from '../../components/app/AppHeader';
 import {
@@ -20,14 +20,13 @@ import type { ApiClient } from '../../lib/api/client';
 import { getCompany, type Company } from '../../lib/api/companies';
 import { getOffer, updateOffer, confirmOffer, archiveOffer, type OfferView } from '../../lib/api/dealer-offers';
 import { getLocalizedApiErrorMessage } from '../../lib/api/error-messages';
-import { isApiError, ApiError } from '../../lib/api/errors';
+import { isApiError } from '../../lib/api/errors';
 import { formatMoney } from '../../lib/format/money';
 import { formatDateTime } from '../../lib/format/datetime';
-import { fillTemplate } from '../../messages';
 import { useLocale } from '../../providers/LocaleProvider';
 import { useSession } from '../../providers/SessionProvider';
 import { useRequireSession } from '../auth/useRequireSession';
-import { sellingUnitLabel, availabilityLabel, availabilityTone, freshnessLabel, freshnessTone } from '../store-search/labels';
+import { freshnessLabel, freshnessTone } from '../store-search/labels';
 
 export interface DealerOfferDetailScreenProps {
   readonly companyId: string;
@@ -61,7 +60,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
   const [offer, setOffer] = useState<OfferView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const [reloadToken] = useState(0);
 
   // Form state.
   const [price, setPrice] = useState('');

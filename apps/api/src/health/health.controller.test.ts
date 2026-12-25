@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CORE_DEPENDENCIES, OPTIONAL_DEPENDENCIES } from '@xdealer/shared';
 
 import { PassthroughHttpException } from '../common/passthrough.exception.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -25,6 +26,19 @@ describe('HealthController', () => {
 
     expect(controller.liveness()).toEqual({ status: 'ok', service: 'xdealer-api' });
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('declares database as the only blocking dependency and reports storage separately', async () => {
+    const controller = new HealthController(fakePrisma(vi.fn().mockResolvedValue([{ ok: 1 }])));
+
+    const response = await controller.readiness();
+
+    expect(CORE_DEPENDENCIES).toEqual(['database']);
+    expect(OPTIONAL_DEPENDENCIES).toEqual(['storage']);
+    expect(Object.keys(response.dependencies).sort()).toEqual(
+      [...CORE_DEPENDENCIES, ...OPTIONAL_DEPENDENCIES].sort(),
+    );
+    expect(response.dependencies.storage).toBe('not_configured');
   });
 
   it('reports ready when the database answers the ping', async () => {

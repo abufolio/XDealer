@@ -9,7 +9,7 @@ import { CompaniesService } from './companies.service.js';
 import { CompaniesRepository } from './companies.repository.js';
 import { CompanyMembersService } from '../company-members/company-members.service.js';
 import { CompanyMembersRepository } from '../company-members/company-members.repository.js';
-import { MemberStatus, RoleScope, CompanyType, CompanyStatus } from '../generated/prisma/enums.js';
+import { MemberStatus, RoleScope, CompanyType } from '../generated/prisma/enums.js';
 
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
 if (DATABASE_URL.length === 0) {
@@ -66,7 +66,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
       type: CompanyType.dealer,
       name: 'Dealer Co',
       stir: '123456789',
-    } as any);
+    });
     const members = await prisma.companyMember.findMany({ where: { companyId: company.id } });
     expect(members).toHaveLength(1);
     expect(members[0]!.userId).toBe(USER_ID);
@@ -80,7 +80,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
       companiesService.createCompany(USER_ID, {
         type: CompanyType.store,
         name: 'Store Co',
-      } as any),
+      }),
     ).rejects.toBeTruthy();
     const companyCount = await prisma.company.count();
     const memberCount = await prisma.companyMember.count();
@@ -95,7 +95,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
     const company = await companiesService.createCompany(USER_ID, {
       type: CompanyType.store,
       name: 'Store Co',
-    } as any);
+    });
     const members = await prisma.companyMember.findMany({ where: { companyId: company.id } });
     expect(members).toHaveLength(1);
     expect(members[0]!.status).toBe(MemberStatus.active);
@@ -111,7 +111,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
       companiesService.createCompany(USER_ID, {
         type: CompanyType.store,
         name: 'Store Co',
-      } as any),
+      }),
     ).rejects.toBeTruthy();
     expect(await prisma.company.count()).toBe(0);
     expect(await prisma.companyMember.count()).toBe(0);
@@ -122,7 +122,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
       companiesService.createCompany(USER_ID, {
         type: CompanyType.distributor,
         name: 'Distributor Co',
-      } as any),
+      }),
     ).rejects.toBeTruthy();
     expect(await prisma.company.count()).toBe(0);
     expect(await prisma.companyMember.count()).toBe(0);
@@ -135,7 +135,7 @@ describe('company owner membership provisioning PostgreSQL integration', () => {
     const company = await companiesService.createCompany(USER_ID, {
       type: CompanyType.store,
       name: 'Store Co',
-    } as any);
+    });
     const provisioner = new CompanyMembersService(
       companyMembersRepository as never,
       {} as never,

@@ -81,7 +81,7 @@ describe('dealer offers PostgreSQL integration', () => {
           name: 'Dealer',
           status: CompanyStatus.verified,
           primaryUserId: USER_ID,
-          regionId: '11111111-2222-3333-4444-555555555555' as any,
+          regionId: '11111111-2222-3333-4444-555555555555',
         },
         {
           id: OTHER_COMPANY_ID,
@@ -110,7 +110,7 @@ describe('dealer offers PostgreSQL integration', () => {
         nameUz: 'Coke',
         dimension: ProductDimension.volume,
         baseUnit: ProductBaseUnit.milliliter,
-        baseQuantity: '1500' as any,
+        baseQuantity: '1500',
         status: ProductStatus.active,
       },
     });
@@ -124,7 +124,7 @@ describe('dealer offers PostgreSQL integration', () => {
       packQuantity: 12,
       minOrderQty: 3,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     expect(result.data.price).toBe('240000');
     expect(result.data.currency).toBe('UZS');
     expect(result.data.normalizedPrice).toBe('13333.333333');
@@ -142,7 +142,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
@@ -153,9 +153,9 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await expect(service.getOffer(OTHER_COMPANY_ID, offer.data.id, USER_ID)).rejects.toBeTruthy();
-    await expect(service.updateOffer(OTHER_COMPANY_ID, offer.data.id, USER_ID, { price: '11.00' } as any)).rejects.toBeTruthy();
+    await expect(service.updateOffer(OTHER_COMPANY_ID, offer.data.id, USER_ID, { price: '11.00' })).rejects.toBeTruthy();
   });
 
   it('rejects missing membership', async () => {
@@ -166,12 +166,12 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
   it('confirms company owner membership behavior', async () => {
-    const result = await service.listOffers(COMPANY_ID, USER_ID, {} as any);
+    const result = await service.listOffers(COMPANY_ID, USER_ID, {});
     expect(result.meta.total).toBe(0);
   });
 
@@ -182,7 +182,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await expect(
       service.createOffer(COMPANY_ID, USER_ID, {
         productId: PRODUCT_ID,
@@ -190,7 +190,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toMatchObject({ response: { code: 'OFFER_DUPLICATE' } });
   });
 
@@ -202,14 +202,14 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
       service.createOffer(COMPANY_ID, USER_ID, {
         productId: PRODUCT_ID,
         price: '11.00',
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ]);
     const successes = results.filter((r) => r.status === 'fulfilled');
     const failures = results.filter((r) => r.status === 'rejected');
@@ -224,7 +224,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await service.archiveOffer(COMPANY_ID, created.data.id, USER_ID);
     const recreated = await service.createOffer(COMPANY_ID, USER_ID, {
       productId: PRODUCT_ID,
@@ -232,7 +232,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     expect(recreated.data.price).toBe('12');
   });
 
@@ -243,8 +243,8 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
-    const updated = await service.updateOffer(COMPANY_ID, created.data.id, USER_ID, { price: '11.00' } as any);
+    });
+    const updated = await service.updateOffer(COMPANY_ID, created.data.id, USER_ID, { price: '11.00' });
     const confirmed = await service.confirmOffer(COMPANY_ID, created.data.id, USER_ID);
     expect(new Date(confirmed.data.lastConfirmedAt).getTime()).toBeGreaterThanOrEqual(
       new Date(updated.data.lastConfirmedAt).getTime(),
@@ -258,7 +258,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await service.archiveOffer(COMPANY_ID, created.data.id, USER_ID);
     await expect(service.confirmOffer(COMPANY_ID, created.data.id, USER_ID)).rejects.toBeTruthy();
   });
@@ -272,7 +272,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
     const count = await prisma.dealerOffer.count();
     expect(count).toBe(0);
@@ -290,7 +290,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
@@ -301,7 +301,7 @@ describe('dealer offers PostgreSQL integration', () => {
         nameUz: 'Sugar',
         dimension: ProductDimension.mass,
         baseUnit: ProductBaseUnit.gram,
-        baseQuantity: '500' as any,
+        baseQuantity: '500',
         status: ProductStatus.active,
       },
     });
@@ -311,7 +311,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     expect(offer.data.normalizedPrice).toBe('16000.000000');
     const row = await prisma.dealerOffer.findUnique({ where: { id: offer.data.id } });
     expect(row?.price.toString()).toBe('8000');
@@ -324,7 +324,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await expect(service.archiveOffer(OTHER_COMPANY_ID, created.data.id, USER_ID)).rejects.toBeTruthy();
     const row = await prisma.dealerOffer.findUnique({ where: { id: created.data.id } });
     expect(row?.status).toBe(OfferStatus.active);
@@ -337,7 +337,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     await expect(service.confirmOffer(OTHER_COMPANY_ID, created.data.id, USER_ID)).rejects.toBeTruthy();
   });
 
@@ -348,10 +348,10 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     audit.record.mockRejectedValueOnce(new Error('audit failed'));
     await expect(
-      service.updateOffer(COMPANY_ID, created.data.id, USER_ID, { price: '11.00' } as any),
+      service.updateOffer(COMPANY_ID, created.data.id, USER_ID, { price: '11.00' }),
     ).rejects.toBeTruthy();
     const row = await prisma.dealerOffer.findUnique({ where: { id: created.data.id } });
     expect(row?.price.toString()).toBe('10');
@@ -364,7 +364,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     audit.record.mockRejectedValueOnce(new Error('audit failed'));
     await expect(service.archiveOffer(COMPANY_ID, created.data.id, USER_ID)).rejects.toBeTruthy();
     const row = await prisma.dealerOffer.findUnique({ where: { id: created.data.id } });
@@ -378,7 +378,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     const before = created.data.lastConfirmedAt;
     audit.record.mockRejectedValueOnce(new Error('audit failed'));
     await expect(service.confirmOffer(COMPANY_ID, created.data.id, USER_ID)).rejects.toBeTruthy();
@@ -398,7 +398,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
@@ -414,7 +414,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
@@ -430,7 +430,7 @@ describe('dealer offers PostgreSQL integration', () => {
         sellingUnit: SellingUnit.piece,
         minOrderQty: 1,
         availabilityStatus: AvailabilityStatus.in_stock,
-      } as any),
+      }),
     ).rejects.toBeTruthy();
   });
 
@@ -441,7 +441,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
 
     const originalLockCompany = repository.lockCompany.bind(repository);
     let enteredResolve!: () => void;
@@ -461,7 +461,7 @@ describe('dealer offers PostgreSQL integration', () => {
 
     const mutationPromise = service.updateOffer(COMPANY_ID, created.data.id, USER_ID, {
       price: '11.00',
-    } as any);
+    });
     await entered;
     await prisma.companyMember.updateMany({
       where: { companyId: COMPANY_ID, userId: USER_ID },
@@ -479,7 +479,7 @@ describe('dealer offers PostgreSQL integration', () => {
       sellingUnit: SellingUnit.piece,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
 
     const companyMembersRepository = new CompanyMembersRepository(prisma as never);
     const companiesService = new CompaniesService(new CompaniesRepository(prisma as never) as never);
@@ -524,7 +524,7 @@ describe('dealer offers PostgreSQL integration', () => {
 
     try {
       const mutationPromise = service
-        .updateOffer(COMPANY_ID, created.data.id, OTHER_USER_ID, { price: '11.00' } as any)
+        .updateOffer(COMPANY_ID, created.data.id, OTHER_USER_ID, { price: '11.00' })
         .finally(() => {
           mutationSettled = true;
         });
@@ -598,7 +598,7 @@ describe('dealer offers PostgreSQL integration', () => {
         nameUz: 'Chocolate',
         dimension: ProductDimension.mass,
         baseUnit: ProductBaseUnit.gram,
-        baseQuantity: '100' as any,
+        baseQuantity: '100',
         status: ProductStatus.active,
       },
     });
@@ -609,7 +609,7 @@ describe('dealer offers PostgreSQL integration', () => {
       packQuantity: 24,
       minOrderQty: 1,
       availabilityStatus: AvailabilityStatus.in_stock,
-    } as any);
+    });
     expect(massOffer.data.normalizedPrice).toBe('41666.666667');
     expect(massOffer.data.normalizedPriceBasis).toBe('per_kg');
   });

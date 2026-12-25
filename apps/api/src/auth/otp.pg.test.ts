@@ -7,10 +7,11 @@ import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 import { vi } from 'vitest';
 
 import { loadConfig } from '../config/env.js';
-import { AuditService } from '../audit/audit.service.js';
+import type { AuditService } from '../audit/audit.service.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import { OtpAuthService } from './otp.service.js';
 import { OtpRepository } from './otp.repository.js';
+import type { OtpRateLimiter } from './otp-rate-limiter.js';
 import { FakeOtpDeliveryProvider } from './otp-delivery.js';
 import { AccessTokenSigner } from './access-token.signer.js';
 import { createAccessTokenKeyring } from './access-token-keyring.js';
@@ -69,7 +70,9 @@ describe('OTP authentication PostgreSQL integration', () => {
       keyring,
       systemClock,
     );
-    const rateLimiter = { checkAndRecord: vi.fn().mockResolvedValue({ accepted: true }) } as any;
+    const rateLimiter = {
+      checkAndRecord: vi.fn().mockResolvedValue({ accepted: true }),
+    } as unknown as OtpRateLimiter;
     service = new OtpAuthService(
       repository,
       credentials,

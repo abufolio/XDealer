@@ -28,7 +28,6 @@ const ENV: Record<string, string> = {
 };
 
 const SRC_DIR = new URL('../', import.meta.url);
-const API_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 
 function readSource(relativePath: string): string {

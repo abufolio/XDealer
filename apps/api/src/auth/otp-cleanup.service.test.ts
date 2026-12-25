@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { OtpCleanupService } from './otp-cleanup.service.js';
+import type { OtpRepository } from './otp.repository.js';
 
 describe('OtpCleanupService', () => {
   it('respects batch size and maximum batch count', async () => {
@@ -8,7 +9,7 @@ describe('OtpCleanupService', () => {
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,
-    } as any;
+    } as unknown as OtpRepository;
     const service = new OtpCleanupService(repository, () => new Date('2026-12-21T00:00:00.000Z'));
 
     const result = await service.cleanup({ batchSize: 5, retentionDays: 7, maxBatches: 2 });
@@ -27,7 +28,7 @@ describe('OtpCleanupService', () => {
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,
-    } as any;
+    } as unknown as OtpRepository;
     const service = new OtpCleanupService(repository, () => new Date('2026-12-21T00:00:00.000Z'));
 
     const result = await service.cleanup({ batchSize: 5, retentionDays: 7, maxBatches: 10 });
@@ -42,7 +43,7 @@ describe('OtpCleanupService', () => {
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired,
-    } as any;
+    } as unknown as OtpRepository;
     const now = new Date('2026-12-21T00:00:00.000Z');
     const service = new OtpCleanupService(repository, () => now);
 
@@ -56,7 +57,7 @@ describe('OtpCleanupService', () => {
     const repository = {
       transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation({}),
       cleanupExpired: vi.fn(),
-    } as any;
+    } as unknown as OtpRepository;
     const service = new OtpCleanupService(repository, () => new Date());
 
     await expect(service.cleanup({ batchSize: 0 })).rejects.toThrow();

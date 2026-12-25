@@ -4,8 +4,8 @@ import type { DestinationStream } from 'pino';
 import { describe, expect, it } from 'vitest';
 
 import { validateConfig } from '../config/env.js';
-import { createAppLogger } from './logger.js';
-import { REDACTED } from './redaction.js';
+import { createAppLogger, createPinoLogger } from './logger.js';
+import { REDACTED, REDACTION_FAILED } from './redaction.js';
 
 function capture(): { lines: string[]; stream: DestinationStream } {
   const lines: string[] = [];
@@ -101,6 +101,219 @@ describe('structured logging', () => {
     expect(entry['level']).toBe('error');
     expect(err['message']).toBe('boom');
     expect(typeof err['stack']).toBe('string');
+  });
+
+  it('never serializes initData from nested fields, arrays or mixed-case keys', () => {
+    const { lines, log } = loggerWith('info');
+    const marker = 'marker-init-data-value';
+
+    log.log('telegram session rejected', {
+      requestId: 'req_1',
+      method: 'POST',
+      route: '/api/v1/telegram/session',
+      status: 401,
+      code: 'TELEGRAM_INVALID_INIT_DATA',
+      latencyMs: 5,
+      initData: marker,
+      nested: {
+        headers: {
+          'X-Telegram-Init-Data': marker,
+          'Init_Data': marker,
+          'tgWebAppData': marker,
+        },
+        list: [{ INITDATA: marker }, { init_data: marker }],
+      },
+    });
+
+    const raw = lines.join('');
+    expect(raw).not.toContain(marker);
+    expect(raw).not.toContain('marker-init');
+    expect(raw).toContain(REDACTED);
+
+    const entry = parse(lines[0]);
+    expect(entry['requestId']).toBe('req_1');
+    expect(entry['method']).toBe('POST');
+    expect(entry['route']).toBe('/api/v1/telegram/session');
+    expect(entry['status']).toBe(401);
+    expect(entry['code']).toBe('TELEGRAM_INVALID_INIT_DATA');
+    expect(entry['latencyMs']).toBe(5);
+  });
+
+  it('keeps initData out of error paths', () => {
+    const { lines, log } = loggerWith('info');
+    const marker = 'marker-error-init-data';
+
+    log.error(
+      `login failed initData=${marker}`,
+      { requestId: 'req_1' },
+      new Error(`validation failed for {"initData":"${marker}"}`),
+    );
+
+    const raw = lines.join('');
+    expect(raw).not.toContain(marker);
+    expect(raw).toContain(REDACTED);
+    const entry = parse(lines[0]);
+    expect(entry['requestId']).toBe('req_1');
+    expect(entry['status']).toBeUndefined();
+    expect(entry['code']).toBeUndefined();
+    expect(entry['msg']).not.toContain(marker);
+  });
+
+  it('fails closed when a log payload cannot be redacted', () => {
+    const { lines, log } = loggerWith('info');
+    const payload: Record<string, unknown> = { requestId: 'req_1' };
+    Object.defineProperty(payload, 'body', {
+      enumerable: true,
+      get() {
+        throw new Error('marker-getter-secret');
+      },
+    });
+
+    expect(() => {
+      log.log('request payload', payload);
+    }).not.toThrow();
+
+    const raw = lines.join('');
+    expect(raw).not.toContain('marker-getter-secret');
+    expect(raw).toContain(REDACTION_FAILED);
+    const entry = parse(lines[0]);
+    expect(entry['params']).toBe(REDACTION_FAILED);
+    expect(entry['msg']).toBe('request payload');
+  });
+
+  it('withholds the payload when redaction throws unexpectedly', () => {
+    const { lines, stream } = capture();
+    const config = validateConfig({
+      NODE_ENV: 'development',
+      PORT: '4000',
+      API_BASE_URL: 'http://localhost:4000',
+      WEB_BASE_URL: 'http://localhost:3000',
+      CORS_ORIGINS: 'http://localhost:3000',
+      DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
+      LOG_LEVEL: 'info',
+    });
+    const log = createAppLogger(config, stream);
+    const badPayload = new Proxy(
+      { initData: 'marker-proxy-secret' },
+      {
+        ownKeys() {
+          throw new Error('enumeration failed');
+        },
+      },
+    );
+
+    expect(() => {
+      log.warn('withheld', badPayload);
+    }).not.toThrow();
+
+    const raw = lines.join('');
+    expect(raw).not.toContain('marker-proxy-secret');
+    expect(raw).toContain(REDACTION_FAILED);
+    expect(parse(lines[0])['msg']).toBe('withheld');
+  });
+
+  it('redacts a sensitive context string', () => {
+    const { lines, log } = loggerWith('info');
+
+    log.log('context check', 'initData=marker-context-secret');
+
+    expect(lines.join('')).not.toContain('marker-context-secret');
+    expect(parse(lines[0])['context']).toContain(REDACTED);
+  });
+
+  it('pino redact paths are a safety net for direct pino writes', () => {
+    const config = validateConfig({
+      NODE_ENV: 'development',
+      PORT: '4000',
+      API_BASE_URL: 'http://localhost:4000',
+      WEB_BASE_URL: 'http://localhost:3000',
+      CORS_ORIGINS: 'http://localhost:3000',
+      DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
+      LOG_LEVEL: 'info',
+    });
+    const { lines, stream } = capture();
+    const pinoLogger = createPinoLogger(config, stream);
+
+    pinoLogger.info({ initData: 'marker-direct-init', otp: '123456' }, 'direct write');
+
+    const raw = lines.join('');
+    expect(raw).not.toContain('marker-direct-init');
+    expect(raw).not.toContain('123456');
+    expect(raw).toContain(REDACTED);
+  });
+
+  it('never serializes raw Telegram initData free-text values', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = '0123456789abcdef'.repeat(4);
+    const fakeUser = '%7B%22id%22%3A123456789%2C%22first_name%22%3A%22Test%22%7D';
+    const rawQuery = `query_id=AAHfakeQueryId&user=${fakeUser}&auth_date=1700000000&hash=${fakeHash}`;
+    const markers = ['AAHfakeQueryId', fakeUser, 'auth_date=1700000000', fakeHash];
+
+    log.warn(`telegram login rejected: initData=${rawQuery} route=/api/v1/auth/otp`);
+    log.error(`launch failed: TG_WEB_APP_DATA=${rawQuery}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'initData fragment leaked to serialized log').toBe(false);
+    }
+    expect(serialized.includes(REDACTED), 'redaction marker missing').toBe(true);
+    const first = parse(lines[0]);
+    expect(first['level']).toBe('warn');
+    expect(String(first['msg']).includes('route=/api/v1/auth/otp')).toBe(true);
+    expect(String(first['msg']).includes('initData=[REDACTED]')).toBe(true);
+  });
+
+  it('never serializes URL-encoded Telegram initData free-text values', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = 'fedcba9876543210'.repeat(4);
+    const encoded =
+      `query_id%3DAAHfakeQueryId%26user%3D%257B%2522id%2522%253A123456789%257D` +
+      `%26auth_date%3D1700000000%26hash%3D${fakeHash}`;
+    const markers = ['AAHfakeQueryId', 'auth_date%3D1700000000', fakeHash];
+
+    log.log(`rejected: InitData=${encoded}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'encoded initData fragment leaked to serialized log').toBe(
+        false,
+      );
+    }
+    expect(serialized.includes('InitData=[REDACTED]')).toBe(true);
+  });
+
+  it('never serializes Telegram receiver, chat or join-request initData fields', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = '0123456789abcdef'.repeat(4);
+    const fakeSignature = 'ZmFrZVNpZ25hdHVyZVZhbHVlMTIzNDU2Nzg5MA';
+    const fakeReceiver = '987654321';
+    const fakeChat = '%7B%22id%22%3A-100123456789%2C%22type%22%3A%22channel%22%7D';
+    const fakeJoinRequestId = 'AAHfakeJoinRequestQueryId';
+    const rawQuery =
+      `query_id=AAHfakeQueryId&receiver=${fakeReceiver}&chat=${fakeChat}` +
+      `&chat_join_request_query_id=${fakeJoinRequestId}&auth_date=1700000000` +
+      `&hash=${fakeHash}&signature=${fakeSignature}`;
+    const markers = [
+      'AAHfakeQueryId',
+      fakeReceiver,
+      fakeChat,
+      fakeJoinRequestId,
+      fakeHash,
+      fakeSignature,
+    ];
+
+    log.warn(`telegram login rejected: InitData=${rawQuery} route=/api/v1/auth/otp`);
+    log.error(`join failed: TG_WEB_APP_DATA=${rawQuery}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'initData fragment leaked to serialized log').toBe(false);
+    }
+    expect(serialized.includes(REDACTED), 'redaction marker missing').toBe(true);
+    const first = parse(lines[0]);
+    expect(first['level']).toBe('warn');
+    expect(String(first['msg']).includes('route=/api/v1/auth/otp')).toBe(true);
+    expect(String(first['msg']).includes('InitData=[REDACTED]')).toBe(true);
   });
 });
 

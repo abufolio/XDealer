@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { OnModuleDestroy } from '@nestjs/common';
+import type { OnApplicationShutdown } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 
@@ -14,16 +14,18 @@ import { PrismaClient } from '../generated/prisma/client.js';
  *   passes it to the adapter; no socket is opened. Prisma connects lazily on
  *   the first query, so startup and tests without a real PostgreSQL server do
  *   not hang or fail.
- * - `onModuleDestroy` runs on `app.close()` and on shutdown hooks enabled in
- *   `app.factory.ts`. It disconnects Prisma and always ends the pool, including
- *   when Prisma reports a disconnect error.
+ * - `onApplicationShutdown` runs after Nest closes the HTTP server during
+ *   `app.close()` and shutdown hooks enabled in `app.factory.ts`, so in-flight
+ *   requests drain before database connections close. It disconnects Prisma
+ *   and always ends the pool, including when Prisma reports a disconnect
+ *   error.
  *
  * Business code must use the generated model API. The partial-unique inputs
  * listed in the Task 02.45 audit H-1 finding stay forbidden until the owning
  * repositories implement the reviewed rules.
  */
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnApplicationShutdown {
   private readonly pool: Pool;
 
   constructor(config: AppConfig) {
@@ -36,7 +38,7 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
     this.pool = pool;
   }
 
-  async onModuleDestroy(): Promise<void> {
+  async onApplicationShutdown(): Promise<void> {
     try {
       await this.$disconnect();
     } finally {

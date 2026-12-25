@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company, DealerOffer, Product } from '../generated/prisma/client.js';
 import { AvailabilityStatus, CompanyStatus, CompanyType, MemberStatus, ProductBaseUnit, ProductDimension, ProductStatus, SellingUnit } from '../generated/prisma/enums.js';
 
-import { DealerOffersRepository } from './dealer-offers.repository.js';
+import type { DealerOffersRepository } from './dealer-offers.repository.js';
 import { DealerOffersService } from './dealer-offers.service.js';
 import type { CreateOfferDto } from './dto/create-offer.dto.js';
 import { isOfferPubliclyEligible } from './dealer-offers.types.js';
 
-function makeRepository(): any {
+function makeRepository() {
   return {
     findCompanyById: vi.fn(),
     lockCompany: vi.fn(),
@@ -51,7 +51,7 @@ function product(dimension: ProductDimension, baseQuantity: string, baseUnit: Pr
 }
 
 describe('DealerOffersService unit', () => {
-  let repository: any;
+  let repository: ReturnType<typeof makeRepository>;
   let service: DealerOffersService;
   const audit = { record: vi.fn().mockResolvedValue({}) };
 
@@ -250,13 +250,13 @@ describe('DealerOffersService unit', () => {
     it('keeps existing freshness boundaries', () => {
       const at = (days: number, ms = 0) =>
         new Date(NOW.getTime() - days * 86_400_000 - ms);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(3) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(4) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(7) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(8) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(14) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(15) } as any, prod, dealerComp, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(14, 1) } as any, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(3) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(4) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(7) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(8) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(14) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(15) }, prod, dealerComp, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: at(14, 1) }, prod, dealerComp, 'region-1', NOW)).toBe(true);
     });
 
     it('rejects missing or null company, product, offer, or store region', () => {
@@ -272,22 +272,23 @@ describe('DealerOffersService unit', () => {
     });
 
     it('rejects non-active offer or product', () => {
-      expect(isOfferPubliclyEligible({ ...offer, status: 'archived' } as any, prod, dealerComp, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, { ...prod, status: ProductStatus.archived } as any, dealerComp, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible({ ...offer, status: 'archived' }, prod, dealerComp, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, { ...prod, status: ProductStatus.archived }, dealerComp, 'region-1', NOW)).toBe(false);
     });
 
     it('requires dealer type, verified status, and not deleted', () => {
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, type: CompanyType.store } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, type: CompanyType.distributor } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.pending } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.suspended } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.rejected } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.inactive } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, deletedAt: NOW } as any, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, type: CompanyType.store }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, type: CompanyType.distributor }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.pending }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.suspended }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.rejected }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, status: CompanyStatus.inactive }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, deletedAt: NOW }, 'region-1', NOW)).toBe(false);
     });
 
     it('requires a matching dealer profile', () => {
-      const { dealer: _ignored, ...withoutDealer } = dealerComp as any;
+      const withoutDealer = { ...dealerComp } as Company & { dealer?: unknown };
+      delete withoutDealer.dealer;
       expect(isOfferPubliclyEligible(offer, prod, withoutDealer, 'region-1', NOW)).toBe(false);
       expect(isOfferPubliclyEligible(offer, prod, dealerComp, 'region-1', NOW, null)).toBe(false);
       expect(isOfferPubliclyEligible(offer, prod, dealerComp, 'region-1', NOW, undefined)).toBe(true);
@@ -303,15 +304,17 @@ describe('DealerOffersService unit', () => {
     });
 
     it('requires matching non-null company region', () => {
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, regionId: null } as any, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, regionId: 'region-2' } as any, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, regionId: null }, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(offer, prod, { ...dealerComp, regionId: 'region-2' }, 'region-1', NOW)).toBe(false);
       expect(isOfferPubliclyEligible(offer, prod, dealerComp, 'region-2', NOW)).toBe(false);
     });
 
     it('rejects malformed offer timestamps', () => {
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: null } as any, prod, dealerComp, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible({ ...offer, lastConfirmedAt: 'bad' } as any, prod, dealerComp, 'region-1', NOW)).toBe(false);
-      expect(isOfferPubliclyEligible({ ...offer, priceValidUntil: 'bad' } as any, prod, dealerComp, 'region-1', NOW)).toBe(false);
+      const malformedOffer = (overrides: Record<string, unknown>): DealerOffer =>
+        ({ ...offer, ...overrides }) as unknown as DealerOffer;
+      expect(isOfferPubliclyEligible(malformedOffer({ lastConfirmedAt: null }), prod, dealerComp, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(malformedOffer({ lastConfirmedAt: 'bad' }), prod, dealerComp, 'region-1', NOW)).toBe(false);
+      expect(isOfferPubliclyEligible(malformedOffer({ priceValidUntil: 'bad' }), prod, dealerComp, 'region-1', NOW)).toBe(false);
     });
   });
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { AppHeader } from '../../components/app/AppHeader';
 import {
@@ -14,7 +14,6 @@ import {
   LoadingIndicator,
   Pagination,
   Select,
-  Skeleton,
 } from '../../components/ui';
 import type { ApiClient } from '../../lib/api/client';
 import type { PaginationMeta } from '../../lib/api/contracts';
@@ -22,7 +21,7 @@ import { getCompany, type Company } from '../../lib/api/companies';
 import { createOffer, type CreateOfferInput } from '../../lib/api/dealer-offers';
 import { listProducts, type ProductView } from '../../lib/api/products';
 import { getLocalizedApiErrorMessage } from '../../lib/api/error-messages';
-import { isApiError, ApiError } from '../../lib/api/errors';
+import { isApiError } from '../../lib/api/errors';
 import { fillTemplate } from '../../messages';
 import { useLocale } from '../../providers/LocaleProvider';
 import { useSession } from '../../providers/SessionProvider';
@@ -134,7 +133,6 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
   useEffect(() => {
     if (!hasSession) return;
     void searchProducts(productPage);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSession, productPage]);
 
   const canManage = company !== null && (company.status === 'pending' || company.status === 'verified');

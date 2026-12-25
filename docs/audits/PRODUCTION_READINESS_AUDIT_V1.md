@@ -398,6 +398,7 @@ Evidence:
 - Owner approval: no.
 - Schema migration: no.
 - External operator action: no.
+- Remediation status (2026-12-24): **COMPLETE (implemented and locally validated; production Compose health status not verified)**. The health check no longer uses loopback HTTPS or `--no-check-certificate`. `docker/production/nginx/default.conf` now has a loopback-only listener on `127.0.0.1:8081` with `location = /healthz` proxying to `http://api:4000/api/v1/health`. `docker/production/docker-compose.yml` now runs `wget -q -O /dev/null http://127.0.0.1:8081/healthz`. `scripts/production-compose-policy.mjs` and `scripts/verify-production-compose.mjs` reject missing healthchecks, loopback HTTPS or certificate-bypass flags, and wrong targets with three negative cases. `scripts/verify-production-nginx-health.mjs` verified on a disposable local Docker topology that Docker health status becomes `healthy` with a certificate that does not cover `127.0.0.1`, the listener is not reachable from another container, and health status becomes `unhealthy` when the API upstream stops. Evidence is local repository and disposable local Docker only; see roadmap §16.
 
 ### INF-003 — No backup or restore procedure is documented
 
@@ -454,6 +455,7 @@ Evidence:
 - Owner approval: no.
 - Schema migration: no.
 - External operator action: no.
+- Remediation status (2026-12-24): **COMPLETE (implemented, locally validated, and Docker Engine runtime limits verified on the local development host)**. `docker/production/docker-compose.yml` now sets positive CPU and memory limits under `deploy.resources.limits` for `api` (1.00 CPU, 512 MiB), `web` (0.50 CPU, 512 MiB), and `nginx` (0.25 CPU, 128 MiB). `pnpm test:compose` validates the real `docker compose config --format json` output with placeholder-only environment values and 6 negative cases. A separate temporary fixture using the extracted limits and the local `node:24.24.0-alpine` image verified Docker `HostConfig.Memory`/`NanoCpus` and cgroup v2 `memory.max`/`cpu.max` for all three services on Docker Engine 29.10.2 (Compose v5.8.1, cgroup v2). Evidence is local repository, local Compose configuration validation, and local Docker Engine runtime verification only; production host sizing and production runtime enforcement are not measured. See roadmap §15.
 
 ## 7. Frontend findings
 
@@ -627,5 +629,92 @@ Phase 4 — CI and operations:
 - Overall Production Readiness: FAIL
 
 The platform may be suitable for a controlled internal test after Phase 1 and Phase 2 are complete. It is not suitable for a public or customer-facing pilot until all P0 items are closed and verified.
-EOF
-echo done
+
+## 12. Verification addendum (2026-12-24)
+
+This addendum preserves the historical audit above and records later verification evidence. It does not erase or rewrite the original findings.
+
+### Hosted CI reconciliation
+
+- Branch: `chore/production-readiness-remediation`
+- Run: https://github.com/abufolio/XDealer/actions/runs/51558947974
+- Commit: `f4619f4ac0aaeefbea36bde8f0516abae516e35e`
+- `verify`: SUCCESS
+- `api-postgres`: SUCCESS (12 PostgreSQL test files, 130 tests)
+- `web-e2e`: SUCCESS (13 mocked E2E tests)
+- Overall run: SUCCESS
+
+### Updated finding status
+
+- REL-001 (PostgreSQL integration tests in CI): now COMPLETE. Hosted `api-postgres` job passed.
+- FE-002 (Web E2E tests in CI): now COMPLETE. Hosted `web-e2e` job passed.
+- The CI workflow now runs three jobs: `verify`, `api-postgres`, and `web-e2e`. The `verify` job passes after the §13 baseline restoration. PostgreSQL and mocked web E2E run in disposable environments and require no production access.
+
+### Findings that remain open or not verified
+
+- All seven P0 findings remain open or NOT VERIFIED: SEC-001, SEC-002, SEC-003, DB-001, INF-001, INF-003, INF-004.
+- P1 findings remain open except REL-001, REL-002, and FE-002, which are now COMPLETE.
+- P2 findings remain open except REL-004, REL-005, INF-002, and INF-006, which are COMPLETE.
+- OPS-002 now has a repository draft runbook (`docs/infrastructure/INCIDENT_RESPONSE.md`), but it remains PARTIALLY COMPLETE because owner review and a tabletop exercise are still required.
+- INF-005 now has a reconciled deployment document (`docs/infrastructure/DEPLOYMENT.md`), but it remains PARTIALLY COMPLETE because an approved non-production deployment dry run is still required.
+- No production infrastructure, provider, backup, monitoring, migration, or owner-decision item is marked verified without production evidence.
+
+### Overall verdict
+
+Overall Production Readiness remains FAIL. Hosted CI success for REL-001 and FE-002 does not close any P0 finding.
+
+### Ranked next-wave engineering plan (repo-only, no owner/production/schema/secrets)
+
+The documentation drafts for OPS-002 and INF-005 now exist. The remaining work below is acceptance and verification work, not drafting.
+
+1. OPS-002 (P1) — Incident response runbook acceptance.
+   - Status: PARTIALLY COMPLETE.
+   - Remaining acceptance work:
+     - Owner review of `docs/infrastructure/INCIDENT_RESPONSE.md`.
+     - Assign incident commander and escalation contacts through the owner process.
+     - Conduct a tabletop exercise.
+     - Record exercise results and unresolved gaps.
+   - Do not mark COMPLETE until the required evidence exists.
+   - Validation: documentation review; tabletop exercise record; no code or schema change.
+   - Owner/operator approval: required for final acceptance.
+
+2. INF-005 (P1) — Deployment and rollback acceptance.
+   - Status: PARTIALLY COMPLETE.
+   - Remaining acceptance work:
+     - Review the deployment procedure with the infrastructure operator.
+     - Perform an approved non-production deployment dry run.
+     - Verify health checks and rollback decision points.
+     - Record the dry-run evidence.
+   - Do not claim production deployment verification.
+   - Validation: dry-run report; no production execution.
+   - Owner/operator approval: required for the dry run.
+
+3. INF-003 (P0) — Backup and restore verification.
+   - Status: OPEN.
+   - Remaining acceptance work:
+     - Confirm RPO/RTO with the owner.
+     - Select and approve the backup destination and access model.
+     - Execute a disposable restore drill when an approved environment exists.
+   - Keep OPEN until the required restore evidence exists.
+   - Validation: restore drill report; no production backup source until approved.
+   - Owner/operator approval: required for targets and production backup source.
+
+4. INF-004 (P0) — Monitoring and alerting verification.
+   - Status: OPEN.
+   - Remaining acceptance work:
+     - Resolve the alert-channel and monitoring ownership decisions.
+     - Define operational thresholds and escalation responsibilities.
+     - Verify that required alerts actually fire in an approved test environment.
+   - Keep OPEN until evidence exists.
+   - Validation: alert test record; no production configuration in this step.
+   - Owner/operator approval: required for channel and production setup.
+
+5. Optional CI hardening (non-finding): upload Playwright traces and reports as CI artifacts.
+   - Risk: harder diagnosis of future E2E failures.
+   - Scope: add artifact upload steps to `.github/workflows/ci.yml`.
+   - Dependencies: none.
+   - Acceptance: failed `web-e2e` run exposes trace and report.
+   - Validation: CI run after change.
+   - Owner/operator approval: no.
+
+No task in this wave changes schema, migrations, production systems, secrets, or provider behavior. Production Readiness remains FAIL until P0 items are verified.

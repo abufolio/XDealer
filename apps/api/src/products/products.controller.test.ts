@@ -6,12 +6,13 @@ import { IS_PUBLIC_KEY } from '../auth/public.decorator.js';
 import { REQUIRE_PERMISSION_KEY } from '../common/permissions.decorator.js';
 import { ProductsController } from './products.controller.js';
 import type { ProductsService } from './products.service.js';
+import type { ListProductsQueryDto } from './dto/list-products-query.dto.js';
 
 describe('ProductsController', () => {
   it('delegates list', async () => {
     const service = { listProducts: vi.fn(), getProduct: vi.fn() } as unknown as ProductsService;
     const controller = new ProductsController(service);
-    const query = { page: 1 } as any;
+    const query: ListProductsQueryDto = { page: 1 };
     (service.listProducts as ReturnType<typeof vi.fn>).mockResolvedValue({ data: [], meta: {} });
     const result = await controller.list(query);
     expect(service.listProducts).toHaveBeenCalledWith(query);

@@ -9,6 +9,8 @@ import { REQUIRE_PERMISSION_KEY } from '../common/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { StoreSearchController } from './store-search.controller.js';
 import type { StoreSearchService } from './store-search.service.js';
+import type { SearchProductsQueryDto } from './dto/search-products-query.dto.js';
+import type { ProductOffersQueryDto } from './dto/product-offers-query.dto.js';
 
 const USER_ID = '11111111-1111-4111-8111-111111111111';
 const COMPANY_ID = '22222222-2222-4222-8222-222222222222';
@@ -41,7 +43,7 @@ describe('StoreSearchController', () => {
       listProductOffers: vi.fn(),
     } as unknown as StoreSearchService;
     const controller = new StoreSearchController(service);
-    const query = { q: 'coke' } as any;
+    const query: SearchProductsQueryDto = { q: 'coke' };
 
     await controller.search({ userId: USER_ID, sessionId: 'session' }, COMPANY_ID, query);
 
@@ -54,7 +56,7 @@ describe('StoreSearchController', () => {
       listProductOffers: vi.fn().mockResolvedValue({ data: {}, meta: {} }),
     } as unknown as StoreSearchService;
     const controller = new StoreSearchController(service);
-    const query = { sort: 'price_desc' } as any;
+    const query: ProductOffersQueryDto = { sort: 'price_desc' };
 
     await controller.productOffers(
       { userId: USER_ID, sessionId: 'session' },

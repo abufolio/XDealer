@@ -42,7 +42,7 @@ describe('PrismaModule', () => {
 
     try {
       const service = context.get(PrismaService);
-      expect(typeof service.onModuleDestroy).toBe('function');
+      expect(typeof service.onApplicationShutdown).toBe('function');
 
       const disconnect = vi.fn().mockResolvedValue(undefined);
       (service as unknown as { $disconnect: () => Promise<void> }).$disconnect = disconnect;

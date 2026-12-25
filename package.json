@@ -14,10 +14,12 @@
     "test": "pnpm -r test",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "test:boundaries": "node scripts/verify-dependency-rules.mjs && node scripts/verify-manifest-rules.mjs",
+    "test:compose": "node scripts/verify-production-compose.mjs && node scripts/verify-production-nginx-health.mjs",
     "check:manifests": "node scripts/manifest-policy.mjs",
     "test:e2e": "pnpm --filter @xdealer/web test:e2e",
     "test:e2e:mock": "pnpm --filter @xdealer/web test:e2e:mock",
-    "test:e2e:integration": "pnpm --filter @xdealer/web test:e2e:integration"
+    "test:e2e:integration": "pnpm --filter @xdealer/web test:e2e:integration",
+    "relay:test": "node scripts/relay-test-client.mjs"
   },
   "devDependencies": {
     "dependency-cruiser": "18.9.1",

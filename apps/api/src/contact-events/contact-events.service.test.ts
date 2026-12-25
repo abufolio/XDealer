@@ -9,7 +9,10 @@ import {
 import { RateLimitedException } from '../common/rate-limit.exception.js';
 import { ContactEventsService } from './contact-events.service.js';
 import { ContactRateLimiter } from './contact-rate-limiter.js';
-import type { ContactEventsRepository } from './contact-events.repository.js';
+import type {
+  ContactEventsRepository,
+  CreateContactEventData,
+} from './contact-events.repository.js';
 import type { StoreContextResolver } from '../store-search/store-context.resolver.js';
 
 const NOW = new Date('2026-12-21T10:00:00.000Z');
@@ -107,7 +110,7 @@ describe('ContactEventsService unit', () => {
       loadProduct: vi.fn().mockResolvedValue(makeProduct()),
       loadCompany: vi.fn().mockResolvedValue(makeDealerCompany()),
       loadDealer: vi.fn().mockResolvedValue(makeDealer()),
-      createContactEvent: vi.fn(async (_tx: unknown, input: any) => ({
+      createContactEvent: vi.fn(async (_tx: unknown, input: CreateContactEventData) => ({
         id: 'event-1',
         offerId: input.offerId,
         channel: input.channel,
@@ -280,7 +283,15 @@ describe('ContactEventsService unit', () => {
     expect(repository.createContactEvent).not.toHaveBeenCalled();
   });
 
-  it.each([
+  type IneligibleOverride = {
+    readonly findOfferTarget?: null;
+    readonly offer?: unknown;
+    readonly product?: unknown;
+    readonly company?: unknown;
+    readonly dealer?: unknown;
+  };
+
+  it.each<[string, IneligibleOverride]>([
     ['missing offer target', { findOfferTarget: null }],
     ['archived offer', { offer: makeOffer({ status: 'archived' }) }],
     ['archived product', { product: makeProduct({ status: 'archived' }) }],
@@ -299,7 +310,7 @@ describe('ContactEventsService unit', () => {
       { offer: makeOffer({ lastConfirmedAt: new Date(NOW.getTime() - 15 * 86_400_000) }) },
     ],
     ['missing dealer companyId match', { dealer: makeDealer({ companyId: 'other' }) }],
-  ])('rejects ineligible offer: %s', async (_name, overrides: any) => {
+  ])('rejects ineligible offer: %s', async (_name, overrides) => {
     if (overrides.findOfferTarget === null) {
       repository.findOfferTarget.mockResolvedValue(null);
     }

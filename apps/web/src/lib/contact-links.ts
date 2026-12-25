@@ -7,7 +7,6 @@
  */
 
 const PHONE_PATTERN = /^\+?[\d\s().-]{7,}$/;
-const TELEGRAM_PATTERN = /^@?[A-Za-z0-9_]{1,64}$/;
 
 export function isValidPhoneDestination(value: string): boolean {
   const trimmed = value.trim();

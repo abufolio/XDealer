@@ -186,7 +186,7 @@ export async function renderCheck(htmlFiles, metaIn) {
             if (real >= f.threshold - 0.05) f.drop = true;
             else f.evidence = f.evidence.replace(/computed contrast [\d.]+:1/, `contrast ${real.toFixed(2)}:1 against the pixels behind`).replace(/\([\d.]+:1\)$/, `(${real.toFixed(2)}:1)`);
           }
-          for (const f of res) if (!f.drop) { const { probe, fg, threshold, drop, ...rest } = f; findings.push({ ...rest, file, line: 1, evidence: `[${width}px] ${f.evidence}` }); }
+          for (const f of res) if (!f.drop) { const rest = { ...f }; delete rest.probe; delete rest.fg; delete rest.threshold; delete rest.drop; findings.push({ ...rest, file, line: 1, evidence: `[${width}px] ${f.evidence}` }); }
         }
         for (const [w, h] of [[1440, 900], [1920, 1080]]) {
           await page.setViewport({ width: w, height: h });
