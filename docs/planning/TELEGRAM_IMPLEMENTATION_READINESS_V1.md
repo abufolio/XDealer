@@ -320,10 +320,15 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 
 ### 8.4 Remaining blockers and owner decisions
 
-- ODT-01, ODT-02, ODT-03, ODT-04, ODT-05, ODT-06, ODT-07, ODT-09, ODT-11, ODT-14, ODT-15 and ODT-16 remain unresolved.
+Owner approvals recorded on 2026-12-25:
+
+- ODT-01, ODT-02, ODT-04, ODT-05, ODT-06, ODT-07, ODT-08, ODT-09, ODT-10, ODT-12, ODT-13, ODT-14, ODT-15 and ODT-16 are approved.
+- ODT-03 and ODT-11 remain unresolved.
 - Database, schema, migration and retention approvals remain required before durable inbox work.
 - `initData` redaction and verification remain required before account linking or session exchange.
 - Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
+- Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
+- DB-001 remains open and no production-readiness gate is waived.
 
 Phase 1 is not complete. Only the isolated foundation in this section is implemented.
 
@@ -502,3 +507,41 @@ Phase 1B is not implemented. It may start only after:
 - ODT-11 BotFather and token custody readiness for any real Telegram operation.
 
 No schema, migration, database operation, dependency installation, active module registration, real secret, Telegram API request, webhook registration, Mini App integration, notification implementation or production change was made.
+
+## 11. Owner approvals recorded 2026-12-25
+
+Approved decisions:
+
+- ODT-01: Activate Telegram Mini App for the pilot after Phase 2, with bot-only fallback.
+- ODT-02: Approve ADR-1 through ADR-7 as the current Telegram architecture direction.
+- ODT-04: Approved proposed notification recipients and minimal content without store personal information.
+- ODT-05: PostgreSQL-backed in-process poller for the single-instance MVP.
+- ODT-06: Webhook secret authentication, dedicated ingress protection and no inappropriate generic per-IP blocking of Telegram deliveries.
+- ODT-07: Memory-only session transport for the MVP, with explicit reload/reopen UX.
+- ODT-08: Preserve existing SMS OTP as the canonical phone verification mechanism.
+- ODT-09: Refuse conflicting Telegram account links; no automatic account transfer or merge.
+- ODT-10: Blocking the bot does not automatically revoke Telegram-authenticated sessions.
+- ODT-12: Native Node.js fetch-based Bot API transport without a new bot framework.
+- ODT-13: Safe structured logging; defer new audit event catalog approval.
+- ODT-14: Port or adapt existing initData-aware redaction and associated tests.
+- ODT-15: Include existing authorized dealer journeys in the Mini App.
+- ODT-16: At-most-once notification delivery after potentially accepted sends; ambiguous delivery and expired sending leases become terminal unknown without automatic resend. Interactive replies retain bounded retry attempts with possible duplicates.
+
+Unresolved decisions:
+
+- ODT-03: Database schema, migrations and durable storage authorization.
+- ODT-11: BotFather ownership, bot username, token custody, rotation and operational connectivity.
+
+Approval boundary:
+
+- Architecture approval does not authorize schema changes.
+- Architecture approval does not authorize migrations.
+- Architecture approval does not authorize database operations.
+- Architecture approval does not authorize dependency installation.
+- Architecture approval does not authorize real Telegram requests.
+- Architecture approval does not authorize secrets or deployment.
+- DB-001 remains open.
+
+## 12. Mock transport cleanup note
+
+The mock transport `setDefaultResult` method currently always throws. It is unused and may be removed in the next authorized code change. No application code was modified in this database review.

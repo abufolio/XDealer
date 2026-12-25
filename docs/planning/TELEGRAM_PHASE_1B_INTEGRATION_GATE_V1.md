@@ -4,6 +4,18 @@
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
 
+## Approved decisions recorded 2026-12-25
+
+- ODT-02 is approved and supplies the architecture direction for Phase 1B planning.
+- ODT-05 is approved and selects the in-process poller model.
+- ODT-06 is approved and selects webhook secret authentication.
+- ODT-12 is approved and selects the native fetch transport.
+- ODT-13 is approved for safe structured logging.
+- ODT-14 is approved as the redaction source requirement.
+- ODT-16 is approved and defines ambiguous delivery as terminal unknown.
+
+ODT-03 and ODT-11 remain unresolved. Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
+
 ## 1. Gate rule
 
 Phase 1B may not start until all blocking prerequisites are closed or explicitly accepted.
