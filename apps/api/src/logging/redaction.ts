@@ -35,6 +35,28 @@ const FREE_TEXT_ASSIGNMENT = new RegExp(
   'gi',
 );
 
+/**
+ * Telegram initData keys whose free-text value can be a raw query string.
+ * `tgWebAppData` is the Telegram launch URL parameter name for `initData`.
+ */
+const TELEGRAM_INIT_DATA_KEY_SOURCE =
+  'init[_-]?data|tg[_-]?web[_-]?app[_-]?data|web[_-]?app[_-]?data';
+
+/** Fields that belong to a Telegram initData query string. */
+const TELEGRAM_INIT_DATA_PARAM_SOURCE =
+  'query_id|user|auth_date|hash|signature|chat_instance|chat_type|start_param|can_send_after';
+
+/**
+ * A raw initData value is itself a query string (`query_id=...&user=...&hash=...`).
+ * The generic `key=value` rule stops at the first `&`, so it would leave the
+ * later initData fields in the log. This rule consumes the whole Telegram
+ * parameter sequence and stops before an unrelated parameter or whitespace.
+ */
+const TELEGRAM_INIT_DATA_ASSIGNMENT = new RegExp(
+  String.raw`((?:\b(?:${TELEGRAM_INIT_DATA_KEY_SOURCE}))\s*=\s*)(?:(?:${TELEGRAM_INIT_DATA_PARAM_SOURCE})=[^&\s,;"']*)(?:&(?:${TELEGRAM_INIT_DATA_PARAM_SOURCE})=[^&\s,;"']*)*`,
+  'gi',
+);
+
 const JSON_STYLE_ASSIGNMENT = new RegExp(
   String.raw`((["']?(?:${SCRUBBED_KEY_SOURCE})["']?\s*:\s*))(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\]\s]+)`,
   'gi',
@@ -53,6 +75,7 @@ export function redactString(value: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, REDACTED)
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${REDACTED}@`)
+    .replace(TELEGRAM_INIT_DATA_ASSIGNMENT, `$1${REDACTED}`)
     .replace(JSON_STYLE_ASSIGNMENT, `$1${REDACTED}`)
     .replace(FREE_TEXT_ASSIGNMENT, `$1${REDACTED}`)
     .replace(/(\b(?:hash|signature)(?:=|%3d))[A-Za-z0-9_-]{16,}/gi, `$1${REDACTED}`);

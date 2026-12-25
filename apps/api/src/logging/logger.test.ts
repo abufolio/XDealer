@@ -241,6 +241,46 @@ describe('structured logging', () => {
     expect(raw).not.toContain('123456');
     expect(raw).toContain(REDACTED);
   });
+
+  it('never serializes raw Telegram initData free-text values', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = '0123456789abcdef'.repeat(4);
+    const fakeUser = '%7B%22id%22%3A123456789%2C%22first_name%22%3A%22Test%22%7D';
+    const rawQuery = `query_id=AAHfakeQueryId&user=${fakeUser}&auth_date=1700000000&hash=${fakeHash}`;
+    const markers = ['AAHfakeQueryId', fakeUser, 'auth_date=1700000000', fakeHash];
+
+    log.warn(`telegram login rejected: initData=${rawQuery} route=/api/v1/auth/otp`);
+    log.error(`launch failed: TG_WEB_APP_DATA=${rawQuery}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'initData fragment leaked to serialized log').toBe(false);
+    }
+    expect(serialized.includes(REDACTED), 'redaction marker missing').toBe(true);
+    const first = parse(lines[0]);
+    expect(first['level']).toBe('warn');
+    expect(String(first['msg']).includes('route=/api/v1/auth/otp')).toBe(true);
+    expect(String(first['msg']).includes('initData=[REDACTED]')).toBe(true);
+  });
+
+  it('never serializes URL-encoded Telegram initData free-text values', () => {
+    const { lines, log } = loggerWith('info');
+    const fakeHash = 'fedcba9876543210'.repeat(4);
+    const encoded =
+      `query_id%3DAAHfakeQueryId%26user%3D%257B%2522id%2522%253A123456789%257D` +
+      `%26auth_date%3D1700000000%26hash%3D${fakeHash}`;
+    const markers = ['AAHfakeQueryId', 'auth_date%3D1700000000', fakeHash];
+
+    log.log(`rejected: InitData=${encoded}`);
+
+    const serialized = lines.join('');
+    for (const marker of markers) {
+      expect(serialized.includes(marker), 'encoded initData fragment leaked to serialized log').toBe(
+        false,
+      );
+    }
+    expect(serialized.includes('InitData=[REDACTED]')).toBe(true);
+  });
 });
 
 describe('log level control', () => {

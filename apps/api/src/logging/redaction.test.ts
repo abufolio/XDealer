@@ -65,6 +65,72 @@ describe('redactString', () => {
       'GET /api/v1/products 200 latencyMs=12',
     );
   });
+
+  describe('raw and encoded Telegram initData values', () => {
+    const fakeHash = '0123456789abcdef'.repeat(4);
+    const fakeUser = '%7B%22id%22%3A123456789%2C%22first_name%22%3A%22Test%22%7D';
+    const rawQuery = `query_id=AAHfakeQueryId&user=${fakeUser}&auth_date=1700000000&hash=${fakeHash}`;
+    const encodedQuery =
+      `query_id%3DAAHfakeQueryId%26user%3D%257B%2522id%2522%253A123456789%257D` +
+      `%26auth_date%3D1700000000%26hash%3D${fakeHash}`;
+    const rawMarkers = ['AAHfakeQueryId', fakeUser, 'auth_date=1700000000', fakeHash];
+
+    function expectNoLeak(value: string, markers: readonly string[], label: string): void {
+      for (const marker of markers) {
+        expect(value.includes(marker), `${label}: sensitive marker leaked`).toBe(false);
+      }
+    }
+
+    it('redacts the complete raw initData query string', () => {
+      const result = redactString(`initData=${rawQuery}`);
+
+      expectNoLeak(result, rawMarkers, 'raw initData');
+      expect(result === `initData=${REDACTED}`, 'raw initData not fully redacted').toBe(true);
+    });
+
+    it('redacts a raw tgWebAppData query string', () => {
+      const result = redactString(`tgWebAppData=${rawQuery}`);
+
+      expectNoLeak(result, rawMarkers, 'raw tgWebAppData');
+      expect(result === `tgWebAppData=${REDACTED}`, 'raw tgWebAppData not fully redacted').toBe(true);
+    });
+
+    it.each(['InitData', 'INITDATA', 'init_data', 'TgWebAppData', 'TG_WEB_APP_DATA'])(
+      'redacts a raw query string with mixed-case key %s',
+      (key) => {
+        const result = redactString(`${key}=${rawQuery}`);
+
+        expectNoLeak(result, rawMarkers, `mixed-case ${key}`);
+        expect(
+          result === `${key}=${REDACTED}`,
+          'mixed-case initData value not fully redacted',
+        ).toBe(true);
+      },
+    );
+
+    it('redacts the complete URL-encoded initData value', () => {
+      const result = redactString(`initData=${encodedQuery}`);
+
+      expectNoLeak(
+        result,
+        ['AAHfakeQueryId', 'auth_date%3D1700000000', fakeHash],
+        'encoded initData',
+      );
+      expect(result === `initData=${REDACTED}`, 'encoded initData not fully redacted').toBe(true);
+    });
+
+    it('preserves unrelated diagnostic query parameters around initData', () => {
+      const result = redactString(
+        `GET /session?foo=1&initData=${rawQuery}&route=/api/v1/health`,
+      );
+
+      expectNoLeak(result, rawMarkers, 'embedded initData');
+      expect(
+        result === 'GET /session?foo=1&initData=[REDACTED]&route=/api/v1/health',
+        'embedded initData redaction changed unrelated text',
+      ).toBe(true);
+    });
+  });
 });
 
 describe('redactValue', () => {
