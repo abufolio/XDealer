@@ -151,6 +151,8 @@ PostgreSQL global objects:
 - Global objects are not covered by a normal database dump: roles, role memberships, and tablespaces.
 - A valid restore requires matching ownership and grants.
 - Use a separate globals backup or an approved alternative recovery mechanism.
+- A complete global dump or restore may require elevated privileges; the regular least-privilege application backup identity is not assumed to perform them.
+- Define a separate, explicitly approved operator or provider-managed path for global objects.
 - Do not assume production superuser access.
 
 Data that does not belong in a database backup:
@@ -291,12 +293,15 @@ Plaintext handling guidance:
 
 PostgreSQL global objects and permissions:
 
-- `pg_dump` covers database-level objects such as tables, indexes, constraints, sequences, functions, and views.
-- Global roles, role memberships, and tablespaces are not included in a normal database dump.
-- A valid restore requires the target roles, ownership, and grants to exist or be recreated.
-- Use a separate globals backup (for example `pg_dumpall --globals-only`) or an approved alternative recovery mechanism.
-- Exporting role definitions can expose security-sensitive information. Handle it with least privilege and protected storage.
-- Do not assume production superuser access. The backup identity must have only the privileges needed for its scope.
+- `pg_dump` does not dump cluster-global objects such as roles and tablespaces.
+- `pg_dumpall --globals-only` can export global objects, including roles, role memberships, tablespaces, and relevant configuration-parameter privilege grants.
+- A complete global dump may require elevated privileges.
+- Restoring roles and tablespaces may also require elevated privileges.
+- Do not assume the regular least-privilege application backup identity can perform these operations.
+- Define a separate, explicitly approved operator or provider-managed path for global objects.
+- Keep credentials and exported role definitions protected and encrypted.
+- `--no-role-passwords` is an optional security choice. With it, restored roles have no passwords, so password authentication must be provisioned and tested separately.
+- Do not assume production superuser access and do not prescribe a real credential.
 - Verify role ownership and permissions after restore.
 
 Restore connection parameters must also come from the protected execution environment. Do not put
@@ -312,22 +317,22 @@ Validation environments:
 - Criteria 12 through 14 require production-source data and explicit operator authorization.
 - Passing a synthetic validation does not count as production recovery verification.
 
-| # | Criterion | Test method | Expected result | Evidence required | Responsible party | Production access needed? |
-|---|---|---|---|---|---|---|
-| 1 | Backup creation succeeds | Run the approved backup process in an approved environment | Backup file created with expected name and size | Backup log and file listing | Infrastructure operator | Yes |
-| 2 | Backup integrity is verified | Validate the backup file format and checksum | Backup is readable and checksum matches | Validation output | Infrastructure operator | Yes |
-| 3 | Encryption and decryption are verified | Encrypt a test backup and decrypt it with the approved key process | Decrypted content matches the original | Decryption test record | Infrastructure operator | Yes |
-| 4 | Independent key recovery works | Retrieve the encryption key through the approved recovery process without the primary host | Key is recovered and decryption succeeds | Recovery test record | Operations owner + Infrastructure operator | Yes |
-| 5 | Restore into an isolated environment succeeds | Restore the backup into a new disposable database | Restore completes without errors | Restore log | Infrastructure operator + Application engineering | Yes for production source |
-| 6 | Database integrity is verified | Run schema, constraint, row-count, role ownership, and permission checks on the restored database | Schema matches expected migration state; critical row counts match source within expectation; role ownership and permissions are verified | Verification report | Application engineering | Yes for production source |
-| 7 | Application connectivity works | Start an application instance against the restored database | Application starts and connects successfully | Startup log | Application engineering | Yes for production source |
-| 8 | Authentication smoke test passes | Log in with a test account against the restored database | Login succeeds and session is created | Smoke-test record | Application engineering | Yes for production source |
-| 9 | Product catalog and offer search work | Run catalog and search queries against the restored database | Expected products and offers are returned | Smoke-test record | Application engineering | Yes for production source |
-| 10 | Dealer offer creation works | Create a test offer in the restored environment | Offer is created and retrievable | Smoke-test record | Application engineering | Yes for production source |
-| 11 | Store contact journey works | Run the store contact flow against the restored environment | Contact event is recorded | Smoke-test record | Application engineering | Yes for production source |
-| 12 | Actual RPO is measured | Compare the restored data timestamp with the incident time | Data loss is within the approved RPO | Measurement report | Infrastructure operator | Yes |
-| 13 | Actual RTO is measured | Measure elapsed time from incident declaration to usable service | Recovery time is within the approved RTO | Measurement report | Infrastructure operator + Operations owner | Yes |
-| 14 | Recovery report and owner sign-off are completed | Document the drill and obtain owner approval | Signed report exists | Signed report | Operations owner | Yes |
+| # | Criterion | Test method | Expected result | Evidence required | Responsible party | Synthetic/disposable validation without production access | Production-source validation requires operator authorization |
+|---|---|---|---|---|---|---|---|
+| 1 | Backup creation succeeds | Run the approved backup process in an approved environment | Backup file created with expected name and size | Backup log and file listing | Infrastructure operator | Yes | Yes |
+| 2 | Backup integrity is verified | Validate the backup file format and checksum | Backup is readable and checksum matches | Validation output | Infrastructure operator | Yes | Yes |
+| 3 | Encryption and decryption are verified | Encrypt a test backup and decrypt it with the approved key process | Decrypted content matches the original | Decryption test record | Infrastructure operator | Yes | Yes |
+| 4 | Independent key recovery works | Retrieve the encryption key through the approved recovery process without the primary host | Key is recovered and decryption succeeds | Recovery test record | Operations owner + Infrastructure operator | Yes | Yes |
+| 5 | Restore into an isolated environment succeeds | Restore the backup into a new disposable database | Restore completes without errors | Restore log | Infrastructure operator + Application engineering | Yes | Yes |
+| 6 | Database integrity is verified | Run schema, constraint, row-count, role ownership, and permission checks on the restored database | Schema matches expected migration state; critical row counts match source within expectation; role ownership and permissions are verified | Verification report | Application engineering | Yes | Yes |
+| 7 | Application connectivity works | Start an application instance against the restored database | Application starts and connects successfully | Startup log | Application engineering | Yes | Yes |
+| 8 | Authentication smoke test passes | Log in with a test account against the restored database | Login succeeds and session is created | Smoke-test record | Application engineering | Yes | Yes |
+| 9 | Product catalog and offer search work | Run catalog and search queries against the restored database | Expected products and offers are returned | Smoke-test record | Application engineering | Yes | Yes |
+| 10 | Dealer offer creation works | Create a test offer in the restored environment | Offer is created and retrievable | Smoke-test record | Application engineering | Yes | Yes |
+| 11 | Store contact journey works | Run the store contact flow against the restored environment | Contact event is recorded | Smoke-test record | Application engineering | Yes | Yes |
+| 12 | Actual RPO is measured | Compare the restored data timestamp with the incident time | Data loss is within the approved RPO | Measurement report | Infrastructure operator | No | Yes |
+| 13 | Actual RTO is measured | Measure elapsed time from incident declaration to usable service | Recovery time is within the approved RTO | Measurement report | Infrastructure operator + Operations owner | No | Yes |
+| 14 | Recovery report and owner sign-off are completed | Document the drill and obtain owner approval | Signed report exists | Signed report | Operations owner | No | Yes |
 
 ## 12. Failure scenarios
 
@@ -377,7 +382,7 @@ owner/operator decisions and require verification evidence.
 
 ## 16. Responsibilities
 
-- Backup runs automatically; failure alerts operations.
+- Target operating responsibility (future requirement): backup runs automatically and failure alerts operations. Automated backup execution and failure alerting are not implemented or verified.
 - Restore drill has an owner and a report.
 - Evidence kept for audits and client handover `[FROM_TZ §20]`.
 - `INF-003` remains OPEN until a tested backup and successful restore drill are demonstrated.
