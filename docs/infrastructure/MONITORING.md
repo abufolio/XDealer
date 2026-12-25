@@ -58,9 +58,14 @@ Do not imply a load balancer is configured unless verified in the repository.
 - The API writes one JSON object per line to stdout.
 - Fields include `level`, `time`, `service`, `env`, `msg`, `context`, `requestId`, and redacted structured fields.
 - Redaction covers `req.headers.authorization`, `req.headers.cookie`, `password`, `token`, `accessToken`, `refreshToken`, `apiKey`, and `secret`.
+- Redaction now classifies `initData` as a sensitive key at any depth. Matching is case-insensitive and covers separator and prefix variants (`initData`, `init_data`, `init-data`, `x-init-data`, `X-Telegram-Init-Data`, `telegramInitData`) and Telegram launch data keys (`tgWebAppData`).
+- Adjacent authentication-sensitive keys are classified too: `otp`/`otpCode`, `sessionId`/`sessionSecret`/`sessionKey`/`sessionToken`, `signingKey`, `privateKey`, `providerCredential`, `jwt`, and `bearer`. Free text also scrubs `initData=` assignments, JSON-style `"initData":"..."` fields, and Telegram `hash=`/`signature=` values.
+- Redaction fails closed. If a payload cannot be redacted (throwing getter, throwing enumeration, or another redaction error), the value becomes `[REDACTION_FAILED]` or the payload is withheld with a fixed marker line. Raw payloads are never forwarded.
+- Request logging keeps `requestId`, normalized `code`, `method`, `route`, `status`, and `latencyMs`. Request bodies, query strings, and authentication payloads are not logged.
 - `LOG_LEVEL` controls the level and defaults to `info`.
 - No secrets, OTP values, `initData`, or passwords may be logged.
 - IP addresses must be hashed where required by policy.
+- Evidence for application-side redaction is unit tests only: `apps/api/src/logging/redaction.test.ts` and `apps/api/src/logging/logger.test.ts` capture real serialized pino output and assert that marker values are absent.
 
 ### 2.4 Authentication and OTP observability
 
@@ -417,14 +422,21 @@ payload must be reviewed for secret leakage before implementation.
 Stage 1 — application source-level redaction before stdout:
 
 - The existing API Pino implementation performs redaction before the stream.
-- Implementation reference: `apps/api/src/logging/redaction.ts`.
+- Implementation reference: `apps/api/src/logging/redaction.ts` and `apps/api/src/logging/logger.ts`.
 - No request bodies or query strings are logged.
 - No credentials or secret values are logged.
-- Verified gap: `apps/api/src/logging/redaction.ts` does not explicitly classify `initData` as a
-  sensitive key. The `SENSITIVE_KEY` pattern does not include `initData`.
-- `initData` remains prohibited from logs. Application code changes and regression tests are required
-  before any future logging of that field is allowed. This document does not make that change.
+- `initData` is classified as a sensitive key at any depth, including case and separator variants and Telegram launch data keys. Regression tests are in `apps/api/src/logging/redaction.test.ts` and `apps/api/src/logging/logger.test.ts`.
+- Redaction failure fails closed: the value becomes `[REDACTION_FAILED]` or the payload is withheld with a fixed safe line. Raw payloads are never forwarded.
+- Previously recorded gap: `apps/api/src/logging/redaction.ts` did not explicitly classify `initData` as a sensitive key before the 2026-12-25 application telemetry phase. That gap is now addressed by source change and regression tests. Historical audit and design records are preserved.
 - Web and Nginx logs do not have API Pino's protection. Do not claim they do.
+
+Web and Nginx boundaries (inspected; changes deferred):
+
+- Web: `apps/web/src/lib/api/client.ts` and `apps/web/src/lib/api/errors.ts` emit no console or log telemetry. `ApiError` holds status, code, server message, details, request ID, timestamp, and Retry-After only. It does not include tokens, OTP values, `initData`, or raw bodies.
+- Browser telemetry is deferred to a later phase because no client telemetry design, sink, or allowlist is approved. Any future event must pass an allowlist and must not include tokens, OTP values, `initData`, phone numbers, or raw request or response bodies.
+- Nginx: `docker/production/nginx/default.conf` uses the default combined access log and default error log. It has no structured log format, no request ID, no upstream or latency fields, and the request line can include a query string. That is a sensitive-data risk if a query string carries sensitive values.
+- Nginx log changes are deferred to a later phase because they change production infrastructure configuration. They need an approved structured format that omits query strings and headers, plus configuration validation in an approved environment. No production Nginx, Compose, health-routing, or network-boundary change was made in this phase.
+- Centralized log collection and the stage 2 collector allowlist and second redaction pass are not implemented.
 
 Stage 2 — collector schema allowlist and second redaction pass:
 
@@ -437,7 +449,8 @@ Stage 2 — collector schema allowlist and second redaction pass:
 
 ## 7. Acceptance criteria for INF-004
 
-No criterion is marked passed. Evidence is required for each.
+No criterion is marked passed. Evidence is required for each. Application-side redaction unit tests
+do not satisfy any criterion below. `INF-004` remains OPEN and P0.
 
 | # | Criterion | Test method | Expected result | Evidence required | Responsible party | Production access needed? |
 |---|---|---|---|---|---|---|

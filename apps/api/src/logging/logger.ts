@@ -9,6 +9,9 @@
  *
  * Log lines are one JSON object per line on stdout:
  *   { level, time, service, env, msg, context?, requestId?, ... }
+ *
+ * Redaction runs before pino. If redaction fails, the payload is withheld and
+ * only a fixed safe marker is written.
  */
 
 import type { LoggerService } from '@nestjs/common';
@@ -31,6 +34,12 @@ const REDACT_PATHS: readonly string[] = [
   'refreshToken',
   'apiKey',
   'secret',
+  'otp',
+  'otpCode',
+  'initData',
+  '*.initData',
+  '*.*.initData',
+  'tgWebAppData',
 ];
 
 /** Build the pino writer. `destination` exists so tests can read the lines. */
@@ -85,8 +94,20 @@ export class AppLogger implements LoggerService {
    * Nest passes the context as the last string argument. Objects become
    * structured fields. An `Error` becomes an `err` field with a stack, which
    * stays on the server and never enters a response.
+   *
+   * Fail closed: if redaction throws, the payload is withheld. Only a fixed
+   * marker line is written; the raw payload is never forwarded.
    */
   #emit(level: PinoLevel, message: unknown, params: readonly unknown[]): void {
+    try {
+      this.#emitRedacted(level, message, params);
+    } catch {
+      const write = this.#logger[level] as unknown as PinoLogFn;
+      write.call(this.#logger, { redactionFailed: true }, 'Log payload withheld: redaction failed');
+    }
+  }
+
+  #emitRedacted(level: PinoLevel, message: unknown, params: readonly unknown[]): void {
     const fields: Record<string, unknown> = {};
     const context: string[] = [];
 
@@ -95,7 +116,7 @@ export class AppLogger implements LoggerService {
         continue;
       }
       if (typeof param === 'string') {
-        context.push(param);
+        context.push(redactString(param));
         continue;
       }
       if (param instanceof Error) {

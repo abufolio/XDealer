@@ -3,19 +3,42 @@
  *
  * Two layers protect a log line:
  *
- * - A key that looks sensitive (`password`, `token`, `authorization`, ...) is
- *   replaced as a whole, so its value never reaches the stream.
+ * - A key that looks sensitive (`password`, `token`, `authorization`,
+ *   `initData`, ...) is replaced as a whole, so its value never reaches the
+ *   stream.
  * - Every string is scrubbed for embedded credentials: bearer tokens, JWTs,
- *   URL user:password pairs and `key=value` pairs.
+ *   URL user:password pairs, `key=value` pairs, JSON-style `"key":"value"`
+ *   pairs and Telegram `initData` hash signatures.
  *
  * Redaction runs before pino, so the pino stream never sees a raw secret.
+ * If redaction cannot finish, the value fails closed to `[REDACTION_FAILED]`.
+ * The raw value is never returned.
  */
 
 export const REDACTED = '[REDACTED]';
+export const REDACTION_FAILED = '[REDACTION_FAILED]';
 
-/** Key names whose values are always replaced. */
+/**
+ * Key names whose values are always replaced. Matching is case-insensitive
+ * and covers separator variants, so `initData`, `init_data`, `init-data` and
+ * `x-init-data` all match.
+ */
 const SENSITIVE_KEY =
-  /(?:pass(?:word|wd)?|secret|token|authorization|cookie|otp|api[_-]?key|access[_-]?key|credential|private[_-]?key|session[_-]?id)/i;
+  /(?:pass(?:word|wd)?|secret|token|authorization|cookie|otp|api[_-]?key|access[_-]?key|credential|private[_-]?key|session[_-]?(?:id|secret|key|token)|signing[_-]?key|init[_-]?data|tg[_-]?web[_-]?app[_-]?data|web[_-]?app[_-]?data|jwt|bearer)/i;
+
+/** Key names used by free-text `key=value` and `"key":"value"` scrubbing. */
+const SCRUBBED_KEY_SOURCE =
+  'pass(?:word|wd)?|secret|token|otp|api[_-]?key|access[_-]?key|credential|session[_-]?(?:id|secret|key|token)|signing[_-]?key|init[_-]?data|tg[_-]?web[_-]?app[_-]?data|web[_-]?app[_-]?data|jwt';
+
+const FREE_TEXT_ASSIGNMENT = new RegExp(
+  String.raw`((?:\b(?:${SCRUBBED_KEY_SOURCE}))\s*=\s*)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^&\s,;"']+)`,
+  'gi',
+);
+
+const JSON_STYLE_ASSIGNMENT = new RegExp(
+  String.raw`((["']?(?:${SCRUBBED_KEY_SOURCE})["']?\s*:\s*))(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,}\]\s]+)`,
+  'gi',
+);
 
 const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 20;
@@ -30,15 +53,21 @@ export function redactString(value: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, REDACTED)
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${REDACTED}@`)
-    .replace(
-      /(\b(?:password|passwd|secret|token|otp|api[_-]?key|access[_-]?key)=)[^&\s,;"']+/gi,
-      `$1${REDACTED}`,
-    );
+    .replace(JSON_STYLE_ASSIGNMENT, `$1${REDACTED}`)
+    .replace(FREE_TEXT_ASSIGNMENT, `$1${REDACTED}`)
+    .replace(/(\b(?:hash|signature)(?:=|%3d))[A-Za-z0-9_-]{16,}/gi, `$1${REDACTED}`);
 }
 
-/** Return a copy of `value` that is safe to log. The input is not changed. */
+/**
+ * Return a copy of `value` that is safe to log. The input is not changed.
+ * If redaction fails for any reason, the value fails closed.
+ */
 export function redactValue(value: unknown): unknown {
-  return redactInternal(value, 0, new WeakSet<object>());
+  try {
+    return redactInternal(value, 0, new WeakSet<object>());
+  } catch {
+    return REDACTION_FAILED;
+  }
 }
 
 function redactInternal(value: unknown, depth: number, seen: WeakSet<object>): unknown {
@@ -62,7 +91,7 @@ function redactInternal(value: unknown, depth: number, seen: WeakSet<object>): u
   }
 
   if (value instanceof Date) {
-    return value.toISOString();
+    return Number.isFinite(value.getTime()) ? value.toISOString() : '[Invalid Date]';
   }
 
   if (value instanceof Error) {
@@ -90,8 +119,14 @@ function redactInternal(value: unknown, depth: number, seen: WeakSet<object>): u
     }
     seen.add(value);
     const output: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      output[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactInternal(entry, depth + 1, seen);
+    try {
+      for (const [key, entry] of Object.entries(value)) {
+        output[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactInternal(entry, depth + 1, seen);
+      }
+    } catch {
+      // An unreadable property or proxy trap must not leak raw data.
+      seen.delete(value);
+      return REDACTION_FAILED;
     }
     seen.delete(value);
     return output;

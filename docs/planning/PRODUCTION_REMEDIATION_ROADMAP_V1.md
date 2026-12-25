@@ -63,7 +63,7 @@ A task may belong to more than one class. Operator and production tasks are neve
 | INF-001 | INF-001 | Production Nginx TLS paths are placeholders | P0 | Infrastructure | NOT VERIFIED | `docker/production/nginx/default.conf` lines 32-33 | No secure public access | Mount production certificate files | Valid TLS handshake | TLS test | SEC-005 | None | YES | NO | YES | YES | S |
 | INF-002 | INF-002 | Nginx health check uses HTTPS on loopback | P2 | Infrastructure | COMPLETE | `docker/production/docker-compose.yml` (loopback HTTP `/healthz` probe); `docker/production/nginx/default.conf` (`127.0.0.1:8081` health listener); `scripts/production-compose-policy.mjs`; `scripts/verify-production-compose.mjs`; `scripts/verify-production-nginx-health.mjs`; local evidence §16 (9 policy negative cases and disposable Docker health status healthy/unhealthy checks passed; production Compose health status not measured) | False unhealthy or healthy status from coupling to public TLS | Use a loopback-only HTTP health endpoint | Correct health status | Compose health status | None (decoupled from INF-001) | None | NO | NO | YES | YES | S |
 | INF-003 | INF-003 | Backup and restore procedure is documented but unverified | P0 | Operations | OPEN | `docs/infrastructure/BACKUP_AND_RECOVERY.md` exists, but a tested backup and a successful restore drill have not been demonstrated | Data loss without recovery | Verify a tested backup and a successful restore drill | Successful restore drill | Restore drill report | Production access | None | YES | NO | YES | YES | M |
-| INF-004 | INF-004 | Monitoring and alerting are documented but unverified | P0 | Operations | OPEN | `docs/infrastructure/MONITORING.md` exists, but actual monitoring implementation and alert delivery have not been verified | Outages go unnoticed | Verify monitoring implementation and alert delivery | Alerts fire in test | Alert test | Production access | None | YES | NO | YES | YES | M |
+| INF-004 | INF-004 | Monitoring and alerting are documented but unverified | P0 | Operations | OPEN | `docs/infrastructure/MONITORING.md` exists. Application-side log redaction now classifies `initData` and adjacent authentication-sensitive keys with fail-closed behavior and regression tests (§18.7). Actual monitoring implementation and alert delivery have not been verified | Outages go unnoticed | Verify monitoring implementation and alert delivery | Alerts fire in test | Alert test | Production access | None | YES | NO | YES | YES | M |
 | INF-005 | INF-005 | No deployment or rollback procedure is documented | P1 | Operations | PARTIALLY COMPLETE | `docs/infrastructure/DEPLOYMENT.md` reconciled to actual Compose services, networks, health endpoints, and commands; production dry run still required | Failed deploy cannot be recovered | Add deployment and rollback runbook | Dry-run deployment succeeds | Dry-run report | Production access | None | YES | NO | YES | YES | M |
 | INF-006 | INF-006 | Container resource limits are not defined | P2 | Infrastructure | COMPLETE | `docker/production/docker-compose.yml`; `scripts/production-compose-policy.mjs`; `scripts/verify-production-compose.mjs`; `package.json` (`test:compose`); local evidence §15 (api 1.00 CPU / 512 MiB, web 0.50 CPU / 512 MiB, nginx 0.25 CPU / 128 MiB; real Compose config plus 6 negative cases passed; Docker Engine 29.10.2 runtime inspection and cgroup v2 checks passed for all three profiles in §15.6). Production host sizing and production runtime enforcement are not measured | Resource exhaustion | Add CPU and memory limits | Limits present and validated | Compose config validation | None | None | NO | NO | YES | YES | S |
 
@@ -1027,7 +1027,7 @@ This milestone is documentation only. It does not change `INF-004` status.
 - Web API client has no central telemetry event.
 - Nginx config has no explicit structured public access-log format.
 - No host, container, or PostgreSQL exporter exists.
-- `apps/api/src/logging/redaction.ts` does not explicitly classify `initData` as a sensitive key.
+- `apps/api/src/logging/redaction.ts` does not explicitly classify `initData` as a sensitive key. This finding was recorded at design time; it is addressed by the application telemetry phase in §18.7. The historical record is preserved.
 - Readiness is excluded from the public prefix and Nginx returns `404` for `/health/ready`.
 - Nginx loopback health on `127.0.0.1:8081/healthz` is container-loopback-only.
 
@@ -1065,6 +1065,46 @@ This milestone is documentation only. It does not change `INF-004` status.
 - Redacted log review showing no secret leakage, including `initData` handling.
 - Independent watchdog and dead-man evidence.
 - Owner approval of thresholds and ownership.
+
+### 18.7 Application telemetry and sensitive-data protection phase (2026-12-25)
+
+This phase is implementation work in the repository only. It does not change `INF-004` status. `INF-004`
+remains `OPEN` and `P0`. Overall Production Readiness remains `FAIL`.
+
+Implemented changes:
+
+- `apps/api/src/logging/redaction.ts`: `initData` is classified as a sensitive key at any depth.
+  Matching is case-insensitive and covers separator, prefix, and Telegram launch data variants
+  (`initData`, `init_data`, `init-data`, `x-init-data`, `X-Telegram-Init-Data`, `telegramInitData`,
+  `tgWebAppData`). Adjacent authentication-sensitive keys are covered: `otp`, `otpCode`, `sessionId`,
+  `sessionSecret`, `sessionKey`, `sessionToken`, `signingKey`, `privateKey`, `providerCredential`,
+  `jwt`, and `bearer`. Free text also scrubs `initData=` assignments, JSON-style `"key":"value"`
+  fields, and Telegram `hash=`/`signature=` values.
+- `apps/api/src/logging/redaction.ts`: redaction fails closed. A value that cannot be redacted becomes
+  `[REDACTION_FAILED]`; an invalid `Date` becomes `[Invalid Date]`.
+- `apps/api/src/logging/logger.ts`: the logger wraps redaction in a fail-closed guard. If redaction
+  throws, the payload is withheld and only a fixed safe marker line is written. Context strings are
+  redacted. Pino redact paths include `otp`, `otpCode`, `initData`, wildcard `initData` paths, and
+  `tgWebAppData` as a safety net. Request IDs, normalized error codes, route, method, status, and
+  latency are preserved.
+- Regression tests: `apps/api/src/logging/redaction.test.ts` and `apps/api/src/logging/logger.test.ts`
+  cover nested objects, arrays, mixed-case keys, adjacent authentication fields, error paths,
+  free-text forms, and fail-closed behavior. Logger tests parse the real serialized pino output
+  and assert that marker values are absent.
+
+Web and Nginx inspection in this phase:
+
+- Web API client and error handling keep only status, code, server message, details, request ID,
+  timestamp, and Retry-After. They emit no telemetry and include no tokens, OTP values, or `initData`.
+- Nginx uses the default combined access log with no structured format. The request line can include a
+  query string. No Nginx or production infrastructure change was made.
+- Deferred to a later phase: web client telemetry with an approved allowlist, structured Nginx access
+  logging without query strings or headers, the stage 2 collector allowlist and second redaction pass,
+  and all monitoring, metrics, alerting, and provider work. These items need owner decisions and, for
+  Nginx, approved production configuration validation.
+
+No database, schema, provider, SMS configuration, credential, key, or production infrastructure was
+changed or accessed. No acceptance criterion in `docs/infrastructure/MONITORING.md` §7 is marked passed.
 
 ## 19. Backup and recovery architecture design milestone (2026-12-24)
 
