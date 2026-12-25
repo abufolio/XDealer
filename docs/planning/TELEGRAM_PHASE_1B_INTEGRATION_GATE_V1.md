@@ -55,6 +55,58 @@ Notification, link challenge and replay tables remain in later phases.
 | Technical prerequisites | Partially satisfied | DB-001 owner-accepted 2026-12-25 (closed). Migration review, clean migration drill and PostgreSQL concurrency tests remain open. DB-002, DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
 | Implementation dependencies | Open | ODT-02 architecture, ODT-05 poller model, ODT-06 webhook secret, ODT-12 native fetch, ODT-13 safe logging, ODT-14 redaction source. |
 
+## 1C. Precise gate matrix (independent review correction)
+
+Each prerequisite is placed in exactly one primary gate. Later gates may repeat an item only when a stronger condition is needed. DB-002, DB-004, DB-005 and DB-006 are independent from the basic Telegram inbox unless a specific technical dependency is identified; none is identified.
+
+### A. Required before schema authorization
+- ODT-03 (schema and migration approval).
+- DB-001 (closed, owner-accepted 2026-12-25).
+- Migration review of the two proposed tables (`telegram_chats`, `telegram_webhook_updates`) and their indexes.
+- Retention approval (30-day terminal inbox, 24-hour challenges, 10-minute replay markers are proposed, not approved).
+
+### B. Required before implementation
+- ODT-02 (architecture approval for ADR-1 to ADR-7).
+- ODT-05 (in-process poller model) or a worker topology decision.
+- ODT-06 (webhook secret authentication) for production-grade limits.
+- ODT-11 (token custody, rotation, connectivity) for any token use.
+- ODT-12 (native fetch transport).
+- ODT-13 or explicit deferral (safe structured logging).
+- ODT-14 (`initData` redaction source).
+- Ingress body limit rules and duplicate-header detection before framework normalization.
+- Safe error envelope and 401 behavior for missing or wrong secret.
+- Fail-closed validation when Telegram is enabled (key names only in errors).
+
+### C. Required during implementation
+- Poller claim, lease, fencing and retry behavior.
+- Graceful shutdown support (poller stop and lease handling; no partial side effects).
+- Redaction rules for `initData`, update JSON, message text, names, phone numbers, tokens and secrets.
+- Logging of `update_id`, update type, status, attempt count, duration and safe error codes only.
+- Transport interface and mock implementation; deterministic result queue; fake Bot API transport (no real Telegram API requests).
+- PostgreSQL concurrency tests for claim, reclaim, fencing and attempt cap.
+
+### D. Required before integration acceptance
+- Mock-based integration tests pass (no real Telegram API requests).
+- `pnpm check:boundaries` and `pnpm test:boundaries` pass.
+- Clean migration replay in a disposable PostgreSQL 16 container (already done for DB-001; repeat for the Telegram migration).
+- Review of the additive migration (new tables only; no existing table modification).
+
+### E. Required before live Telegram connectivity
+- ODT-11 fully closed (token custody, rotation, operational connectivity).
+- Webhook registration and secret verification (no real registration in this task).
+- Operational connectivity evidence.
+
+### F. Required before production deployment
+- All production readiness gates (SEC-001, SEC-002, SEC-003, INF-001, INF-003, INF-004) closed.
+- Database Freeze decision (separate; currently NO-GO).
+- ODT-04 and ODT-16 before notification delivery (not before the basic inbox).
+- Retention values approved.
+
+### Notes
+- DB-002, DB-004, DB-005 and DB-006 do not block the basic Telegram inbox. They are independent work streams.
+- Circular prerequisites avoided: DB-001 is closed and no longer blocks schema authorization; only ODT-03 blocks schema authorization.
+- Do not approve ODT-03, ODT-11 or retention values in this document.
+
 ## 2. Required owner decisions
 
 | ID | Requirement |
