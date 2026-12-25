@@ -5,6 +5,21 @@
 - **Purpose:** Prepare owner decisions required for Phase 1B and later phases.
 - **Rule:** Architecture approval is not authorization for schema changes, migrations, database operations, real Telegram calls or deployment.
 
+## Approval status recorded 2026-12-25
+
+Approved:
+
+- ODT-01, ODT-02, ODT-04, ODT-05, ODT-06, ODT-07, ODT-08, ODT-09, ODT-10, ODT-12, ODT-13, ODT-14, ODT-15, ODT-16.
+
+Unresolved:
+
+- ODT-03: database schema, migrations and durable storage authorization.
+- ODT-11: BotFather ownership, bot username, token custody, rotation and operational connectivity.
+
+Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
+
+DB-001 remains open. No production-readiness gate is waived.
+
 ## Decision categories
 
 - Product and architecture decisions.

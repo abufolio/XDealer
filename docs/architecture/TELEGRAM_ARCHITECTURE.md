@@ -14,7 +14,7 @@ implementation of search, offers, or auth.
 
 ## 2. Library and platform
 
-- Bot framework: **grammY** `[ARCHITECTURE_DECISION]` (TZ recommends Telegram Bot API; grammY is the library choice).
+- Bot framework: **none**. ODT-12 approves a native Node.js fetch-based Bot API transport.
 - Bot API: official Telegram Bot API.
 - Mini Apps: Telegram Web Apps JS.
 - Bot runs as a separate small process (or module) that calls the API's service layer or internal HTTP endpoints
