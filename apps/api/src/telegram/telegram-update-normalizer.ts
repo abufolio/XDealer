@@ -146,32 +146,40 @@ function normalizePrivateMessage(
   }
 
   const trimmed = text.trim();
-  if (trimmed === '' || trimmed !== text || /\s{2,}/u.test(trimmed)) {
+  if (trimmed === '' || trimmed !== text) {
     return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
   }
 
-  const parts = trimmed.split(/\s+/u);
-  const command = parts[0] ?? '';
+  const commandMatch = /^(\/(?:start|help|settings))(?:(\s+)(.*))?$/u.exec(trimmed);
+  if (commandMatch !== null) {
+    const command = commandMatch[1] ?? '';
+    const separator = commandMatch[2];
+    const rest = commandMatch[3] ?? '';
 
-  if (command === '/start') {
-    if (parts.length === 1) {
-      return accepted({
-        updateId,
-        updateType: 'message',
-        schemaVersion: TELEGRAM_SCHEMA_VERSION,
-        eventType: 'command.start',
-        telegramUserId: userId,
-        chatId: chat.id,
-        payload: { kind: 'command', command: 'start' },
-      });
+    if (separator !== undefined && separator !== ' ') {
+      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
     }
 
-    if (parts.length === 2) {
-      const payload = parts[1];
-      if (payload === undefined || !payload.startsWith('link_')) {
-        return ignored('unsupported_command', updateId);
+    if (command === '/start') {
+      if (separator === undefined) {
+        return accepted({
+          updateId,
+          updateType: 'message',
+          schemaVersion: TELEGRAM_SCHEMA_VERSION,
+          eventType: 'command.start',
+          telegramUserId: userId,
+          chatId: chat.id,
+          payload: { kind: 'command', command: 'start' },
+        });
       }
-      const token = payload.slice('link_'.length);
+
+      if (rest.includes(' ')) {
+        return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+      }
+      if (!rest.startsWith('link_')) {
+        return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+      }
+      const token = rest.slice('link_'.length);
       if (!isCanonicalLinkToken(token)) {
         return rejected('TELEGRAM_LINK_TOKEN_INVALID', updateId);
       }
@@ -189,22 +197,22 @@ function normalizePrivateMessage(
       });
     }
 
-    return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
-  }
+    if (separator !== undefined) {
+      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+    }
 
-  if (command === '/help' && parts.length === 1) {
-    return accepted({
-      updateId,
-      updateType: 'message',
-      schemaVersion: TELEGRAM_SCHEMA_VERSION,
-      eventType: 'command.help',
-      telegramUserId: userId,
-      chatId: chat.id,
-      payload: { kind: 'command', command: 'help' },
-    });
-  }
+    if (command === '/help') {
+      return accepted({
+        updateId,
+        updateType: 'message',
+        schemaVersion: TELEGRAM_SCHEMA_VERSION,
+        eventType: 'command.help',
+        telegramUserId: userId,
+        chatId: chat.id,
+        payload: { kind: 'command', command: 'help' },
+      });
+    }
 
-  if (command === '/settings' && parts.length === 1) {
     return accepted({
       updateId,
       updateType: 'message',
@@ -216,7 +224,7 @@ function normalizePrivateMessage(
     });
   }
 
-  if (command.startsWith('/')) {
+  if (trimmed.startsWith('/')) {
     return ignored('unsupported_command', updateId);
   }
 

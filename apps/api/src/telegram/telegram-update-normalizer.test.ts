@@ -126,6 +126,54 @@ describe('normalizeTelegramUpdate', () => {
     }
   });
 
+  it('rejects non-ASCII whitespace separators in link commands', () => {
+    for (const separator of ['\t', '\n', '\u00A0']) {
+      const result = normalizeTelegramUpdate({
+        update_id: 20,
+        message: {
+          from: { id: 1 },
+          chat: { id: 1, type: 'private' },
+          text: `/start${separator}link_${VALID_TOKEN}`,
+        },
+      });
+      expect(result).toMatchObject({
+        status: 'rejected',
+        code: 'TELEGRAM_MALFORMED_MESSAGE',
+        updateId: 20,
+      });
+    }
+  });
+
+  it('distinguishes ordinary unsupported messages from malformed supported commands', () => {
+    const unsupported = normalizeTelegramUpdate({
+      update_id: 21,
+      message: {
+        from: { id: 1 },
+        chat: { id: 1, type: 'private' },
+        text: '/hello',
+      },
+    });
+    const malformed = normalizeTelegramUpdate({
+      update_id: 21,
+      message: {
+        from: { id: 1 },
+        chat: { id: 1, type: 'private' },
+        text: '/start extra',
+      },
+    });
+
+    expect(unsupported).toEqual({
+      status: 'ignored',
+      reason: 'unsupported_command',
+      updateId: 21,
+    });
+    expect(malformed).toMatchObject({
+      status: 'rejected',
+      code: 'TELEGRAM_MALFORMED_MESSAGE',
+      updateId: 21,
+    });
+  });
+
   it('ignores unsupported update types', () => {
     const result = normalizeTelegramUpdate({
       update_id: 7,
