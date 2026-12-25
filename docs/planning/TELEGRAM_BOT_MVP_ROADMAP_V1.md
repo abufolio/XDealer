@@ -45,7 +45,7 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
 - **Objective:** Approve the Telegram design direction and close decisions that change data, security or scope before coding.
 - **Deliverables:**
   - This roadmap and `TELEGRAM_INTEGRATION_ARCHITECTURE_V1.md`.
-  - Owner decisions recorded in the owner decision register (separate task; this roadmap does not modify existing registers): Mini App activation vs deferral; ADR-1…7 outcomes; schema/retention approval; notification recipients/content; worker model; webhook rate-limit policy; session transport for Mini App reload; bot username/token custody; support contact; audit event catalog; bot library/dependency choice.
+  - Owner decisions recorded in the owner decision register (separate task; this roadmap does not modify existing registers): Mini App activation vs deferral; ADR-1…7 outcomes; schema/retention approval; notification recipients/content; worker model; webhook rate-limit policy; session transport for Mini App reload; bot username/token custody; support contact; audit event catalog; bot library/dependency choice; external delivery trade-off (ODT-16).
   - Reconciliation note for old Telegram draft docs (`TELEGRAM_ARCHITECTURE.md`, `TELEGRAM.md`, `ADR-004`, `AUTH_ENDPOINTS.md`, `ENVIRONMENT_VARIABLES.md`, `.env.example`) — a separate documentation task, not this task.
 - **Dependencies:** None technical. Baseline inspection done.
 - **Security requirements:** Decisions must preserve existing AuthGuard/session/authorization contracts; no OTP bypass; no permission grant via Telegram; no secret in URLs; no raw `initData` persistence/logging.
@@ -66,7 +66,8 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
   - Environment config keys (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET_TOKEN`, `TELEGRAM_BOT_USERNAME`, initData age/skew constants) with startup validation (fail closed when enabled, errors name keys only).
   - Bot API HTTP client (minimal `fetch`-based or approved library) with timeout, safe error mapping, no token logging.
   - `POST /api/v1/telegram/webhook` with constant-time `X-Telegram-Bot-Api-Secret-Token` validation, body size/type checks, strict JSON parsing, `@Public()` route with own secret check.
-  - `telegram_webhook_updates` idempotency table/service (migration proposal) and allowed update types (`message`, `callback_query`; optional `my_chat_member`).
+  - `telegram_webhook_updates` inbox with lease and bounded retry (migration proposal): states `received`/`processing`/`processed`/`ignored`/`failed`, `lease_owner`, `lease_expires_at` (30 s proposal), `attempt_count`, `next_attempt_at`, max 5 attempts proposal, atomic claim/reclaim/finalize, stale lease recovery; allowed update types (`message`, `callback_query`; optional `my_chat_member`).
+  - Inline bounded webhook processing from the authenticated inbound request with no raw Update payload persistence; `200` only after a terminal DB transition; duplicate while processing returns `503` + `Retry-After`; transient failure returns `503` + `Retry-After`; attempts exhausted returns `200` with terminal `failed` and alert/metric.
   - `telegram_chats` upsert for `/start` and language selection; localized welcome/help/settings templates in `uz-Latn` and `ru`.
   - Logging/redaction: port or add `initData`-aware redaction and tests from the unmerged production-readiness work; ensure secrets/headers/update payloads are never logged; fail-closed logger.
   - Bot command registration plan for operator (BotFather `/setcommands`, menu button) — documented, not executed.
@@ -74,12 +75,13 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
 - **Security requirements:**
   - Secret header validation in constant time; missing/wrong → `401` no processing; no secret in URL/query/path/logs.
   - Bounded body size, strict update parsing, only allowed updates processed, only private chats.
-  - Durable `update_id` idempotency; bounded handler time; no raw update/payload persistence or logging.
+  - Durable `update_id` inbox with processing lease, stale-lease recovery, atomic state transitions and bounded attempts; bounded handler time; no raw update/payload persistence or logging.
+  - Exactly-once database state transitions; never claim exactly-once Telegram bot replies. Interactive replies use at-least-once attempts, so crash-after-send can duplicate one reply without duplicating DB state (architecture §9.4).
   - No business logic in bot handlers; no account creation; no permissions.
   - Logging redaction verified; no raw `initData`/token/secret in logs even though this phase does not accept `initData` yet (prepare for Phase 2).
-- **Test requirements:** Unit tests for secret validation (correct/wrong/missing/constant-time behavior), malformed JSON/shape, allowed-update filtering, duplicate `update_id`, private vs group chat, command handlers, language switch, template completeness for both locales, token/update leakage in logs. PostgreSQL tests for unique `update_id` claim and chat upsert. Mock Bot API (no real Telegram calls).
+- **Test requirements:** Unit tests for secret validation (correct/wrong/missing/constant-time behavior), malformed JSON/shape, allowed-update filtering, duplicate terminal `update_id`, duplicate while active lease (`503` + `Retry-After`, no second handler), expired lease reclaim, stale-worker finalize fenced out, attempt cap terminal `failed`, private vs group chat, command handlers, language switch, template completeness for both locales, token/update leakage in logs, documented crash-after-send duplicate-reply risk. PostgreSQL tests for unique `update_id` claim, lease claim/reclaim with `FOR UPDATE SKIP LOCKED` or equivalent, attempt count, chat upsert. Mock Bot API (no real Telegram calls).
 - **Acceptance criteria:**
-  - Webhook rejects invalid secret with no side effects; accepts valid updates; duplicates produce no duplicate replies/state.
+  - Webhook rejects invalid secret with no side effects; accepts valid updates; duplicate terminal updates produce no second side effect; in-flight duplicates do not start a second handler; stale leases recover; DB state transitions happen once; external duplicate replies after crash-after-send are acknowledged as a residual risk, not hidden.
   - `/start`, `/help`, `/settings` reply in `uz-Latn` and `ru`; language selection persists per Telegram chat.
   - No raw token/secret/update content in logs; tests prove it.
   - Telegram module contains no domain logic and no schema other than approved proposals.
@@ -90,27 +92,30 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
 
 - **Objective:** Implement the two canonical flows: an existing XDealer user links Telegram; a linked Telegram user gets an XDealer session from a verified Mini App launch. Preserve OTP and existing session/token semantics.
 - **Deliverables (all proposed):**
-  - `initData` verifier in `AuthModule` (HMAC algorithm, strict parsing, `auth_date` freshness, trusted clock, size cap, uniform errors).
-  - `telegram_init_replays` replay store with atomic claim and cleanup.
-  - `telegram_link_challenges` table/service: challenge creation endpoint `POST /users/me/telegram/link/challenge`, bot `/start link_<token>` consumption using webhook `from.id`, Mini App `POST /users/me/telegram/link` using verified `initData`.
-  - `POST /telegram/session` exchange using existing `CredentialIssuanceService.issueForVerifiedIdentity({ authMethod: 'telegram' })`; return existing token envelope.
+  - `initData` verifier in `AuthModule`: strict parsing with duplicate-key/malformed rejection, canonical `data_check_string`, HMAC first, then `user` parse and `auth_date` freshness with trusted clock, size cap, uniform errors. Replay fingerprint is SHA-256 of purpose-prefixed verified canonical content, never `sha256(raw initData)`.
+  - `telegram_init_replays` replay store keyed by `(purpose, fingerprint)` (`session`/`link`) with atomic claim, TTL at least 600 s, bounded cleanup, and raw `initData` never stored.
+  - `telegram_link_challenges` table/service: challenge creation endpoint `POST /users/me/telegram/link/challenge`, bot `/start link_<token>` consumption using webhook `from.id`, Mini App `POST /users/me/telegram/link` using verified `initData` and purpose `link`.
+  - `POST /telegram/session`: verify canonical HMAC/freshness, look up active linked user; unlinked returns `409 TELEGRAM_LINK_REQUIRED` without claiming any marker; linked atomically claims purpose `session` before issuing via existing `CredentialIssuanceService.issueForVerifiedIdentity({ authMethod: 'telegram' })` and returning existing token envelope.
+  - Deterministic unlinked flow (architecture §6.4.1): after OTP, authenticated link with same fresh `initData` claims `link` and returns no tokens; Mini App then calls `/telegram/session` once more with same data to claim `session`; if expired/replayed, show reopen or offer challenge link. Fresh launch is required when data is no longer fresh or session marker is consumed.
   - Unlink `DELETE /users/me/telegram/link` with transactional `users.telegram_id = NULL` and revocation of `auth_method='telegram'` sessions + refresh tokens (new AuthModule repository/service method).
   - Rate limits for session exchange (approved 20/min IP where technically enforceable), challenge creation and link attempts; fail-closed auth policy.
   - Audit events for link/unlink/session/replay decisions via `AuditService` once names/payloads are approved; otherwise safe structured logs only.
   - Redaction tests merged/ported before accepting `initData`.
 - **Dependencies:** Phase 1; schema/migration approval (DB-001); `initData` redaction; trusted-proxy readiness for per-IP limits (`ODR-R06`) or an explicitly accepted pilot limitation; audit event catalog decision.
 - **Security requirements:**
-  - Raw `initData` only in POST body; never in URL/log/storage; `initDataUnsafe` never trusted; parse user only after HMAC.
-  - Phone OTP not bypassed; no auto account creation; no role/membership/grant changes.
+  - Raw `initData` only in POST body; never in URL/log/storage; `initDataUnsafe` never trusted; reject duplicate keys/malformed input; verify HMAC over sorted canonical `data_check_string` before parsing user; hash only purpose-prefixed verified canonical content.
+  - Replay purposes are separate: unlinked `409` claims nothing; successful `/telegram/session` must atomically claim `session` before issuance (never weakened); authenticated link claims `link` inside its transaction. One successful claim per purpose; raw input order never affects the fingerprint.
+  - Phone OTP not bypassed; no auto account creation; no role/membership/grant changes; link endpoint issues no tokens; existing OTP session stays valid after link.
   - Numeric Telegram ID sole identity; unique conflict `TELEGRAM_ALREADY_LINKED` (new code proposal); generic client errors for invalid/expired/replayed `initData`.
   - Challenge short-lived (10 min), 256-bit random, hashed storage, atomic single-use, one active per user; replacement requires unlink first.
   - Unlink revokes Telegram sessions immediately; old Telegram cannot re-authenticate; OTP sessions remain.
   - Uniform error behavior; safe logging; rate limits; fail-closed auth.
-- **Test requirements:** Verifier unit tests (valid/tampered/wrong token/missing or duplicate hash/large input/expired/future/malformed user); replay unit + PG concurrency; challenge expiry/atomic consume/conflict/replacement/blocked-user; session issuance uses normal `UserSession` with `auth_method='telegram'`; unlink transaction revokes only Telegram sessions and their refresh tokens; no token in response logs; rate-limit 429 + `Retry-After`; security tests for cross-company access after Telegram login and no privilege escalation; end-to-end with fake Bot API + disposable PostgreSQL.
+- **Test requirements:** Verifier unit tests (valid/tampered/wrong token/missing or duplicate `hash`/duplicate keys/malformed encoding/large input/expired/future/malformed user); canonical fingerprint tests proving reordered query parameters and alternate raw encodings of the same signed field set map to one replay key; purpose separation tests; raw input never persisted/logged; replay unit + PG concurrency on `(purpose, fingerprint)`; unlinked `409` claims no marker; link claims `link`; post-link `/telegram/session` claims `session` once and a second attempt is rejected; issuance failure leaves `session` marker consumed (fail closed); link response issues no tokens and OTP session stays valid; expired data after OTP yields 401 and documented reopen/challenge fallback; challenge expiry/atomic consume/conflict/replacement/blocked-user; session issuance uses normal `UserSession` with `auth_method='telegram'`; unlink transaction revokes only Telegram sessions and their refresh tokens; no token in response logs; rate-limit 429 + `Retry-After`; security tests for cross-company access after Telegram login and no privilege escalation; end-to-end with fake Bot API + disposable PostgreSQL.
 - **Acceptance criteria:**
-  - Flow A works from web/Mini App challenge through bot `/start link_...`, and via Mini App link endpoint.
-  - Flow B: linked user opens Mini App concept flow (API-level) and receives normal access/refresh tokens; unlinked gets `409 TELEGRAM_LINK_REQUIRED`.
-  - Replay/expired/tampered `initData` rejected; challenge single-use enforced under concurrency.
+  - Flow A works from web/Mini App challenge through bot `/start link_...`, and via authenticated Mini App link endpoint.
+  - Flow B: linked user opens Mini App concept flow (API-level) and receives normal access/refresh tokens; unlinked gets `409 TELEGRAM_LINK_REQUIRED` with no replay marker consumed.
+  - Unlinked OTP link path matches architecture §6.4.1: link succeeds with purpose `link`, post-link `/telegram/session` succeeds once with purpose `session` if `initData` is still fresh, otherwise reopen/challenge fallback; no token issuance from link endpoint.
+  - Reordered-parameter, re-encoded, expired, tampered or replayed `initData` rejected; raw-string hash is not used; challenge single-use enforced under concurrency.
   - Telegram ID already linked to another user refused with no transfer; unlink revokes Telegram sessions and clears mapping.
   - All existing auth/authorization tests remain green; no changes to JWT claims or UserSession semantics.
 - **Exclusions:** Mini App UI/theme/deep-link routing (Phase 3), notifications, account merge/support tooling, `requestContact`/phone sharing, admin bot features.
@@ -120,18 +125,19 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
 - **Objective:** Open the existing Next.js XDealer app inside Telegram with safe session exchange, theme/viewport adaptation and launch routing, without a second frontend.
 - **Deliverables (proposed):**
   - Telegram WebApp script loading and bootstrap provider (only when `window.Telegram.WebApp.initData` exists).
-  - One-time `initData` exchange to `POST /telegram/session`, integrate with existing `MemorySessionStore`/`SessionProvider`; single-flight guard; 401/409 states.
+  - `initData` exchange to `POST /telegram/session` (once for linked launch; unlinked 409 → OTP → explicit link → one post-link `/session` as in §6.4.1), integrated with existing `MemorySessionStore`/`SessionProvider`; single-flight guard; missing/empty `initData` falls back to normal phone OTP; 401/409/reopen states.
   - `start_param` parser and router integration for allowlisted payloads; fallback `/select-company`.
   - Theme bridge (Telegram `themeParams` CSS variables + brand fallback), viewport/safe-area handling, `BackButton` integration, optional `MainButton` for a single primary action.
   - Locale behavior aligned with `User.preferredLanguage` for linked users and existing dictionaries; unlinked login path.
+  - Launch-entry UI compatibility: menu button, inline keyboard `web_app` buttons, main Mini App and direct links are authenticated entry points; reply keyboard `web_app` and inline-mode launches with empty `initData` stay unauthenticated and use OTP fallback.
   - Mini App reload behavior: explicit user-facing "reopen from Telegram" state under current replay rules; no weakening of replay protection.
   - Tests and docs updates (separate documentation task for existing docs; code/tests in implementation task).
 - **Dependencies:** Phase 2; owner approval to activate the Mini App (ADR-1/ADR-004); owner decision on session transport/reload (memory-only limitation vs BFF/cookie, `SEC-007`/`FE-001`); existing web routes stable.
-- **Security requirements:** Never send/read `initDataUnsafe` for identity; send raw `initData` only in JSON body once per launch; no token in localStorage/sessionStorage/URL; existing Bearer transport and API authorization unchanged; strict `start_param` validation (UUIDs); no route injection; safe external links; theme params treated as untrusted display values only.
-- **Test requirements:** Component tests for bootstrap states (no Telegram / linked / unlinked / invalid), single exchange, no `initDataUnsafe` usage, memory session establishment; `start_param` parser tests; theme/footer/back-button tests; existing web unit tests; Playwright mocked Mini App launch with fake WebApp object and mocked API; no real Telegram in tests.
+- **Security requirements:** Never send/read `initDataUnsafe` for identity; send raw `initData` only in JSON body and only when non-empty (linked: once to `/session`; unlinked: `/session` 409 without marker, authenticated `/link` claims `link`, post-link `/session` claims `session` once); missing/empty `initData` never authenticates and falls back to phone OTP; no token in localStorage/sessionStorage/URL; existing Bearer transport and API authorization unchanged; strict `start_param` validation (UUIDs); no route injection; safe external links; theme params treated as untrusted display values only.
+- **Test requirements:** Component tests for bootstrap states (no Telegram / empty or missing `initData` including reply keyboard/inline mode / linked / unlinked / invalid), single exchange, unlinked OTP → link → post-link exchange and 401 reopen fallback, no `initDataUnsafe` usage, memory session establishment; launch-entry compatibility cases; `start_param` parser tests; theme/footer/back-button tests; existing web unit tests; Playwright mocked Mini App launch with fake WebApp object and mocked API; no real Telegram in tests.
 - **Acceptance criteria:**
   - Normal web behavior unchanged when Telegram script/initData absent.
-  - Inside Telegram (test WebView or controlled staging), linked user gets a session and lands on the correct route from `start_param`; unlinked user sees login/link path; invalid initData shows reopen message.
+  - Inside Telegram (test WebView or controlled staging), linked user gets a session and lands on the correct route from `start_param`; unlinked user completes OTP then link, gets a post-link session if data is fresh, or sees reopen/challenge fallback; missing/empty `initData` shows normal OTP login; invalid initData shows reopen message; reply keyboard launch is not treated as authenticated.
   - Theme/safe-area/back button behave acceptably on Android/iOS/desktop Telegram WebViews (manual verification required before pilot).
   - No second frontend build; no tokens in persistent browser storage; existing tests green.
 - **Exclusions:** New business screens, admin dashboard in Mini App, cookies/BFF implementation unless separately approved, native apps, notifications.
@@ -163,20 +169,20 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
   - Recipient resolution per approved policy (proposal: contact request → active dealer company members with `analytics:dealer`; moderation events → company primary user and `dealer_owner` members).
   - Delivery eligibility: linked `users.telegram_id`, `telegram_chats.bot_started_at`, not blocked, preference enabled. Never look up by `Dealer.telegramUsername`.
   - Bot `/settings` and Mini App settings API for explicit opt-in/opt-out per category; unlink cancels pending Telegram deliveries.
-  - In-process DB poller/worker (single-instance pilot) with claim/locking, exponential backoff, Telegram `retry_after` handling, max attempts, permanent failure states (403/400), pacing for Telegram limits (<=1 msg/s per chat, <=30 msg/s free tier), no paid broadcasts.
-  - Localized templates in `uz-Latn` and `ru` (welcome/help/settings/link/notification/unlink) with safe deep-link buttons; no store PII unless owner approves.
+  - In-process DB poller/worker (single-instance pilot) with claim/locking and leased `sending` state, exponential backoff, Telegram `retry_after` handling, max attempts, permanent failure states (403/400), terminal `unknown` for ambiguous send after crash/timeout, pacing for Telegram limits (conservative <=1 msg/s per chat design rule, <=30 msg/s default free tier), no paid broadcasts.
+  - Localized templates in `uz-Latn` and `ru` (welcome/help/settings/link/notification/unlink) with safe mini-app inline keyboard buttons/main Mini App/direct links (not reply keyboard for authenticated launch); no store PII unless owner approves.
   - Cleanup jobs for expired/old records.
 - **Dependencies:** Phases 1, 2, 4; schema/migration approval (DB-001); owner decisions on notification recipients, content/privacy, opt-in defaults, retention, worker model; approved audit events if logged to audit.
 - **Security requirements:**
   - No message sent before user started the bot and explicitly opted in to the category.
-  - No duplicate notifications: unique dedupe key (e.g., `contact_request:<contactEventId>` + recipient + channel); atomic delivery claim; retry does not duplicate side effects.
+  - No duplicate notifications from retries of definite pre-acceptance failures: unique dedupe key (e.g., `contact_request:<contactEventId>` + recipient + channel); atomic leased delivery claim; DB transitions exactly once. External send is not exactly-once: ambiguous crash/timeout becomes terminal `unknown` and is not auto-resent (at-most-once chosen, ODT-16).
   - No secrets/raw initData/full PII in templates, payloads, logs; safe failure codes only; chat/telegram IDs protected.
   - Permanent failures stop retries; blocked chats marked unreachable; rate limits respected; no marketing/broadcast.
   - Transactional intent: rolled-back business action cannot create a notification; committed action's intent survives process crash.
-- **Test requirements:** Unit tests for intent creation in transaction, dedupe, eligibility (unlinked/not started/opted out/blocked), templates both locales, retry/backoff/`retry_after`/permanent failure, cancellation on unlink, no PII in message/log; PG tests for unique constraints and polling claim under concurrency; integration test with fake Bot API verifying success/429/403/5xx; E2E contact → notification → deep link.
+- **Test requirements:** Unit tests for intent creation in transaction, dedupe, eligibility (unlinked/not started/opted out/blocked), templates both locales, retry/backoff/`retry_after`/permanent failure, ambiguous timeout/crash → terminal `unknown` with no automatic resend, cancellation on unlink, no PII in message/log; PG tests for unique constraints and polling lease claim under concurrency; integration test with fake Bot API verifying success/429/403/5xx/timeout; E2E contact → notification → deep link.
 - **Acceptance criteria:**
-  - Contact event creates one notification per eligible recipient; unlinked/not-started/opted-out/blocked recipients receive nothing; no duplicates under retries.
-  - Moderation events notify eligible dealer users with localized message and safe deep link; failures recorded and retried per policy; no store personal data in messages.
+  - Contact event creates one notification per eligible recipient; unlinked/not-started/opted-out/blocked recipients receive nothing; definite pre-acceptance failures retry without duplicates; ambiguous crash/timeout becomes `unknown` and is not auto-resent.
+  - Moderation events notify eligible dealer users with localized message and safe deep link; failures recorded and retried per policy; ambiguous sends may be lost without duplicate spam; no store personal data in messages.
   - Opt-out stops future deliveries immediately; unlink cancels pending deliveries.
   - Cleanup bounded; tests pass; no new infrastructure service.
 - **Exclusions:** SMS fallback, marketing/broadcasts, price freshness reminders (no freshness job exists), subscription/payment notifications (not implemented), in-app notification UI beyond minimal API if not approved, paid broadcasts.
@@ -185,8 +191,8 @@ Each phase lists objective, deliverables, dependencies, security requirements, t
 
 - **Objective:** Prove the Telegram integration is secure, operable and ready for pilot, without waiving existing production gates.
 - **Deliverables (proposed):**
-  - Security validation report: `initData` abuse tests, webhook spoof/replay/flood tests, link conflict/replay/concurrency tests, unlink revocation proof, authorization/IDOR tests after Telegram login, log redaction scans, rate-limit tests.
-  - Integration E2E suite: disposable PostgreSQL + API + web + fake Bot API stub; journeys 1–8; deterministic cleanup; no real Telegram/DevSMS/production access.
+  - Security validation report: `initData` abuse tests (canonical fingerprint, reordered/re-encoded replay, duplicate keys, purpose separation, unlinked 409 marker behavior), webhook spoof/replay/flood tests (lease recovery, in-flight duplicate, attempt cap), link conflict/replay/concurrency tests, unlink revocation proof, authorization/IDOR tests after Telegram login, launch compatibility/empty-`initData` fallback tests, log redaction scans, rate-limit tests.
+  - Integration E2E suite: disposable PostgreSQL + API + web + fake Bot API stub; journeys 1–8 plus 3a; deterministic cleanup; no real Telegram/DevSMS/production access.
   - Staging verification runbook (operator): BotFather bot exists, token stored in protected environment, webhook registered with `secret_token`, `getWebhookInfo` checked, `/start` works, Mini App opens, link/unlink works, notification opt-in/delivery tested, secret/token rotation drill.
   - Monitoring/alerting additions aligned with approved channel (currently `INF-004` OPEN): webhook auth failures, update retries/failures, notification failures, Telegram 429/403, poller lag; no sensitive labels.
   - Deployment/rollback update (separate task): env keys, Nginx header/size/rate-limit notes, graceful shutdown of pollers, backup/restore coverage, incident runbook entries.
@@ -244,12 +250,14 @@ flowchart LR
 | `initData`/token leaks in logs on current baseline (no dedicated initData redaction on `origin/main`) | Sensitive data exposure | Medium | Port/merge redaction and tests before Phase 2; log review and leak tests in Phase 6 |
 | Bot token compromise | Forged `initData`, bot control | Low–Medium | Backend-only secret, rotation/revocation runbook, revoke Telegram sessions after rotation, monitoring |
 | Webhook secret leak or spoofing | Fake updates, abuse | Low | Header-only secret, constant-time check, fail-closed, rotation procedure, edge protection |
-| Replay/duplicate updates or race on challenges | Duplicate side effects, wrong link | Medium | Unique DB constraints and atomic claim/consume; PG concurrency tests |
+| Replay/duplicate updates or race on challenges | Duplicate side effects, wrong link | Medium | Unique DB constraints, canonical `(purpose, fingerprint)` replay key, atomic claim/consume, leased inbox with owner-fenced finalize; PG concurrency tests |
+| Raw-string replay fingerprint bypass | Reordered/re-encoded valid `initData` accepted again | Medium without fix | Verify HMAC over canonical sorted data-check-string; fingerprint only canonical content with purpose; reject duplicate keys; never store raw input |
+| Webhook crash-after-reply | Rare duplicate bot reply | Low–Medium | DB transitions exactly once; at-least-once replies documented; idempotent state handlers; no exactly-once message claim |
 | Account linking abuse/confusion | Account takeover or denial | Medium | Authenticated challenge, server-verified Telegram ID, no client IDs, conflict refusal, no auto-transfer, unlink revocation |
 | Mini App reload session loss | Poor UX for pilot users | High | Documented "reopen from Telegram" state; separately decide BFF/cookie transport (`SEC-007`/`FE-001`) |
 | Notification spam or privacy leak | User trust, legal | Medium | Explicit opt-in, started-bot prerequisite, minimal content, recipient policy, opt-out, no marketing |
 | Telegram rate limits / 429 / blocked bot | Missed notifications | Medium | Pacing, respect `retry_after`, retry/backoff, permanent failure state, eligibility re-check |
-| Duplicate notification after crash | Annoyance | Low | Dedupe keys, state machine, explicit ambiguous-send policy; owner accepts at-most-once vs at-least-once trade-off |
+| Lost notification after ambiguous send/crash | Dealer misses one Telegram notification | Low | Chosen at-most-once policy: terminal `unknown`, no auto-resend; notification intent remains; owner confirms ODT-16 or switches to at-least-once with duplicate risk |
 | Single-instance in-process poller/limiter | Reliability/scale limits | Medium | Accepted for pilot (`ODR-R01`); documented; extraction/queue decision later |
 | Trusted proxy unresolved (`ODR-R06`) | IP rate limits unreliable | High for production | Do not deploy per-IP assumptions; pilot scope and ops gates; identity limits where possible |
 | Bot library choice / dependency policy | Rework or unnecessary dependency | Low | Phase 0 decision; minimal HTTP client is viable with Node 24 fetch |
@@ -279,6 +287,7 @@ flowchart LR
 | ODT-13 | Audit event names/payloads for Telegram link/link-reject/unlink/session/replay? | Approve minimal event catalog; otherwise safe logs only | Phase 2 |
 | ODT-14 | Activate `initData` redaction work from unmerged branch or reimplement? | Port/merge the existing redaction rules and tests into the implementation baseline before Phase 2 | Phase 1/2 |
 | ODT-15 | Dealer journey included in Mini App MVP? | Include existing dealer offer management using existing permissions; no new dealer features | Phases 4 |
+| ODT-16 | External Telegram delivery trade-off: interactive replies at-least-once (rare duplicate), notifications at-most-once with terminal `unknown` (rare missed message) on ambiguous crash/timeout? | Accept as proposed; DB transitions remain exactly once; no exactly-once message claim | Phases 1, 5, 6 |
 
 ---
 
