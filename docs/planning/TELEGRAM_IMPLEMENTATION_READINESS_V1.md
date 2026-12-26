@@ -239,6 +239,7 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 ### Database integration prerequisites
 
 - `DB-001` is owner-accepted (closed 2026-12-25).
+- `DB-002` is owner-accepted (closed 2026-12-26); not a Telegram prerequisite.
 - Migration review and clean migration drill.
 - PG concurrency tests for inbox, replay and challenge claims.
 - Retention values approved (`Q-06`).
@@ -329,7 +330,7 @@ Owner approvals recorded on 2026-12-25:
 - `initData` redaction and verification remain required before account linking or session exchange.
 - Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
 - Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
-- DB-001 is owner-accepted (closed 2026-12-25); Database Freeze remains NO-GO. No production-readiness gate is waived.
+- DB-001 is owner-accepted (closed 2026-12-25) and DB-002 is owner-accepted (closed 2026-12-26); Database Freeze remains NO-GO. No production-readiness gate is waived.
 
 Phase 1 is not complete. Only the isolated foundation in this section is implemented.
 

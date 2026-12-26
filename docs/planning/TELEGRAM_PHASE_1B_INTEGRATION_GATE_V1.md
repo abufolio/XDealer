@@ -52,7 +52,7 @@ Notification, link challenge and replay tables remain in later phases.
 | ODT-03 | Unresolved | Schema and migration approval. |
 | ODT-11 | Partially confirmed | Bot username `@X_DealerBot`, Project Owner ownership, one bot for dev/pilot and deferred test bot are confirmed. Token custody, rotation and operational connectivity remain open. |
 | Retention approval | Open | 30-day terminal inbox, 24-hour challenges, 10-minute replay markers are proposed, not approved. |
-| Technical prerequisites | Partially satisfied | DB-001 owner-accepted 2026-12-25 (closed). Migration review, clean migration drill and PostgreSQL concurrency tests remain open. DB-002, DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
+| Technical prerequisites | Partially satisfied | DB-001 CLOSED — owner-accepted 2026-12-25. DB-002 CLOSED — owner-accepted 2026-12-26. Telegram migration review, clean migration drill and PostgreSQL concurrency tests remain open. DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
 | Implementation dependencies | Open | ODT-02 architecture, ODT-05 poller model, ODT-06 webhook secret, ODT-12 native fetch, ODT-13 safe logging, ODT-14 redaction source. |
 
 ## 1C. Precise gate matrix (independent review correction)
@@ -60,8 +60,9 @@ Notification, link challenge and replay tables remain in later phases.
 Each prerequisite is placed in exactly one primary gate. Later gates may repeat an item only when a stronger condition is needed. DB-002, DB-004, DB-005 and DB-006 are independent from the basic Telegram inbox unless a specific technical dependency is identified; none is identified.
 
 ### A. Required before schema authorization
-- ODT-03 (schema and migration approval).
+- ODT-03 (schema and migration approval) — still unresolved.
 - DB-001 (closed, owner-accepted 2026-12-25).
+- DB-002 (closed, owner-accepted 2026-12-26) — completed; not a blocker.
 - Migration review of the two proposed tables (`telegram_chats`, `telegram_webhook_updates`) and their indexes.
 - Retention approval (30-day terminal inbox, 24-hour challenges, 10-minute replay markers are proposed, not approved).
 
@@ -103,7 +104,7 @@ Each prerequisite is placed in exactly one primary gate. Later gates may repeat 
 - Retention values approved.
 
 ### Notes
-- DB-002, DB-004, DB-005 and DB-006 do not block the basic Telegram inbox. They are independent work streams.
+- DB-002 (closed 2026-12-26), DB-004, DB-005 and DB-006 do not block the basic Telegram inbox. They are independent work streams.
 - Circular prerequisites avoided: DB-001 is closed and no longer blocks schema authorization; only ODT-03 blocks schema authorization.
 - Do not approve ODT-03, ODT-11 or retention values in this document.
 
@@ -124,6 +125,7 @@ ODT-04 and ODT-16 are required before notification delivery, but not before the 
 | ID | Requirement |
 |---|---|
 | DB-001 | Closed (owner-accepted 2026-12-25). Migration replay verified; Database Freeze remains NO-GO. |
+| DB-002 | Closed (owner-accepted 2026-12-26). Six CHECK constraints added (17 total); CI migration replay Variant B accepted. Not a Telegram prerequisite. |
 | Migration review | Review proposed Telegram tables and indexes. |
 | Clean migration drill | Run a clean migration from baseline. |
 | Retention approval | Approve retention values for inbox, replay and challenge data. |

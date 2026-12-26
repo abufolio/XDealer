@@ -1,11 +1,11 @@
 # DB-002 Check Constraint Compatibility Review V1
 
-- **Status:** Compatibility review, fixture remediation, and migration implementation. Fixture compatibility corrected and verified 2026-12-26. Migration `20261226120000_add_identity_company_audit_check_constraints` created and verified in isolated disposable PostgreSQL 16 databases (clean replay, populated upgrade, invalid-data preflight, rollback): 13 files, 144 PostgreSQL tests passed. Existing database data compatibility remains UNKNOWN until target preflight. DB-002 technical implementation is complete; owner acceptance is separate. Database Freeze remains NO-GO. See `DB_002_CHECK_CONSTRAINT_IMPLEMENTATION_REPORT_V1.md`.
+- **Status:** CLOSED — OWNER-ACCEPTED 2026-12-26. Compatibility review, fixture remediation, and migration implementation complete. Migration `20261226120000_add_identity_company_audit_check_constraints` created and verified in isolated disposable PostgreSQL 16 databases (clean replay, populated upgrade, invalid-data preflight): 13 files, 144 PostgreSQL tests passed. CI migration replay Variant B accepted. Existing database data compatibility remains UNKNOWN until target preflight. Database Freeze remains NO-GO. See `DB_002_CHECK_CONSTRAINT_IMPLEMENTATION_REPORT_V1.md`.
 - **Branch:** `chore/db-readiness-telegram-phase1b`
 - **Baseline (reviewed HEAD):** `af12a49a6c029c99537d8922f3fb3cdb36421659` (DB-001 owner-accepted 2026-12-25). Git state verified 2026-12-25: origin/main advanced from `60d1ebf` to `af12a49` by fast-forward push of the two documentation commits; no merge commit. The local `main` branch remains at `60d1ebf` (behind 2). The previous report's "no merge to main" statement is no longer accurate for the remote: origin/main now contains `6d46313` and `af12a49`. This correction branch is created from the verified baseline `af12a49`.
 - **Source of intended CHECK expressions:** `apps/api/prisma/schema.prisma` lines 740-751 (commented; not expressible in Prisma).
 - **Database access:** None performed. All findings are repository-backed.
-- **Owner decisions:** DB-002 compatibility review authorized 2026-12-25. No implementation authorized.
+- **Owner decisions:** DB-002 compatibility review authorized 2026-12-25. Implementation, CI Variant B, and DB-002 closure accepted 2026-12-26 (OD-DB002-1 to OD-DB002-6 resolved as recorded in the implementation report).
 
 ## 1. Scope and method
 
@@ -423,7 +423,7 @@ Run full `pnpm --filter @xdealer/api test:pg` and `pnpm check:boundaries` after 
 DB-001 is owner-accepted (closed) as of 2026-12-25. Migration replay is verified. This removes the DB-001 blocker for Phase 1B schema work, but ODT-03 (schema/migration authorization) remains unresolved and is the actual gate.
 
 ### 11.2 DB-002
-DB-002 does not block Telegram Phase 1B. The six missing CHECK constraints are on existing tables (users, user_roles, user_permissions, companies, audit_logs). Phase 1B proposed tables are `telegram_chats` and `telegram_webhook_updates`, which are new tables with no dependency on these constraints. DB-002 is independent work. No hard blocker.
+DB-002 does not block Telegram Phase 1B. The six originally missing CHECK constraints are on existing tables (users, user_roles, user_permissions, companies, audit_logs). Phase 1B proposed tables are `telegram_chats` and `telegram_webhook_updates`, which are new tables with no dependency on these constraints. DB-002 is now CLOSED — owner-accepted 2026-12-26 (migration `20261226120000_add_identity_company_audit_check_constraints`; 17 total CHECK constraints). No hard blocker.
 
 ### 11.3 DB-004
 DB-004 (audit append-only is application-level only) does not block Phase 1B. It concerns audit role grants, independent of Telegram tables. Soft dependency: Telegram audit events will use the existing audit service, which already validates actor consistency. No hard blocker.
@@ -441,7 +441,7 @@ DB-006 does not block Phase 1B. No dependency from Telegram tables to these find
 
 ### 11.7 Independent work allowed now
 - DB-002 compatibility review (this document) — done.
-- DB-002 migration planning — done (no migration created).
+- DB-002 migration implementation — done and CLOSED — owner-accepted 2026-12-26 (migration `20261226120000_add_identity_company_audit_check_constraints`).
 - Telegram Phase 1B design and documentation — allowed (no schema/DB operations).
 - Telegram boundary/module skeleton — allowed if no DB operations.
 

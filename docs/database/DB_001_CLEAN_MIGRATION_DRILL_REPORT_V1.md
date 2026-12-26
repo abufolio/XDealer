@@ -140,6 +140,18 @@ The Project Owner accepted DB-001 technical closure on 2026-12-25, after review 
 - Separate future migration authorization is still required for any new migration (including DB-002).
 - No new technical evidence is needed to keep DB-001 closed; reopening requires new technical evidence.
 
+## 12B. DB-002 closure addendum (dated 2026-12-26)
+
+DB-002 is CLOSED — OWNER-ACCEPTED 2026-12-26. Historical sections above remain as of the DB-001 drill date (2026-12-24/25) and are preserved.
+
+- A fourth additive migration `20261226120000_add_identity_company_audit_check_constraints` adds the six previously missing CHECK constraints.
+- Migration-backed CHECK constraints: 17 total (11 historical + 6 new).
+- Fixture corrections: 20 dealer STIR fixtures and 1 deleted-user fixture.
+- Constraint tests: 14 new; PostgreSQL suite 13 files / 144 tests; GitHub Actions CI run `51909649176` successful.
+- CI PostgreSQL migration replay Variant B (migrate deploy + migrate status + test:pg) accepted.
+- The recommended next task in Section 13 (obtain DB-002 decisions and run preflight before migration) is superseded by this closure for implementation. Target-database read-only preflight is still mandatory before any real deployment.
+- Database Freeze remains NO-GO. Telegram Phase 1B remains blocked by ODT-03 and ODT-11.
+
 ## 13. Recommended next task
 
 DB-001 is closed (owner-accepted 2026-12-25). Next: obtain owner decisions OD-DB002-1 through OD-DB002-3 and run preflight queries (read-only) before any DB-002 migration. Telegram Phase 1B remains blocked until ODT-03 and ODT-11 close; DB-001 is no longer a blocker.

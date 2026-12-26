@@ -1,11 +1,32 @@
 # DB-002 Check Constraint Implementation Report V1
 
-- **Status:** Technical implementation complete and verified in isolated disposable PostgreSQL 16 databases (2026-12-26). DB-002 owner acceptance is separate and not granted by this report. Database Freeze remains NO-GO.
+- **Status:** CLOSED — OWNER-ACCEPTED 2026-12-26. Technical implementation complete and verified in isolated disposable PostgreSQL 16 databases. CI migration replay Variant B accepted and verified in GitHub Actions. Database Freeze remains NO-GO.
 - **Branch:** `feat/db-002-check-constraints`
 - **Baseline:** `36b781ba37835a8d75725014bd66deb7b014ad46` (fixture remediation HEAD on `chore/db-002-independent-review-corrections`)
 - **Database:** disposable PostgreSQL 16.16 containers, loopback-only ports, tmpfs data directories, no persistent volumes.
 - **Prisma:** 7.10.1, `prisma migrate deploy` only. No `db push`.
 - **Result:** PASS for clean migration replay, populated upgrade, invalid-data preflight, atomic failure rollback, and constraint tests.
+
+## 0. Owner acceptance record (2026-12-26)
+
+The Project Owner formally accepted DB-002 technical implementation closure on 2026-12-26:
+
+- DB-002 status: **CLOSED — OWNER-ACCEPTED 2026-12-26**.
+- Six new named PostgreSQL CHECK constraints accepted.
+- Seventeen total migration-backed CHECK constraints accepted.
+- One additive fourth migration accepted.
+- Twenty dealer STIR fixtures and one deleted-user fixture corrections accepted.
+- Fourteen new constraint tests and PostgreSQL suite (13 files, 144 passing tests) accepted.
+- GitHub Actions CI run `51909649176` (PR #3) successful; total verified CI baseline 1471 passing tests.
+- CI PostgreSQL migration replay Variant B (migrate deploy + migrate status + test:pg) accepted.
+
+Recorded limitations (still valid):
+
+- Existing target database contents remain unverified.
+- Target-specific read-only data preflight is mandatory before deployment.
+- Production deployment requires separate authorization.
+- Database Freeze remains NO-GO.
+- The invalid-data failure experiment failed at the first CHECK constraint. It is not independent proof of rollback after partial DDL execution. A later-stage failure rollback test may be performed under separate future authorization.
 
 ## 1. Approved owner decisions (2026-12-26)
 
@@ -169,9 +190,9 @@ If preflight or validation fails, fix data under separate approval and re-run va
 
 ## 12. CI compatibility and required remediation (not applied)
 
-The `api-postgres` job in `.github/workflows/ci.yml` currently runs `prisma db push`, which does not create custom SQL CHECK constraints. With the new catalog and violation tests, that job would fail against an incomplete schema (the tests do not silently pass). This is a merge blocker until the workflow is updated under separate authorization.
+Historical state before CI Variant B: the `api-postgres` job in `.github/workflows/ci.yml` ran `prisma db push`, which does not create custom SQL CHECK constraints. With the new catalog and violation tests, that job would fail against an incomplete schema (the tests do not silently pass).
 
-Proposed exact CI diff:
+Update 2026-12-26: CI Variant B is implemented in `.github/workflows/ci.yml` on branch `feat/db-002-check-constraints` (commit `b6daa59`) and accepted by the Project Owner. GitHub Actions run `51909649176` passed all three jobs, applied all four migrations, and ran 13 PostgreSQL files / 144 tests. The proposed diff below is retained as historical evidence:
 
 ```diff
 -      # Push the existing Prisma schema into the disposable CI PostgreSQL
@@ -186,6 +207,10 @@ Proposed exact CI diff:
 
 Validation strategy: CI `api-postgres` job applies all four committed migrations to a fresh `postgres:16` service container, then runs `pnpm --filter @xdealer/api test:pg` (expected 13 files, 144 tests). No workflow file was modified in this task.
 
+## 12A. Rollback evidence limitation (recorded 2026-12-26)
+
+The Scenario C failure stopped at the first added constraint (`users_deleted_at_status_check`). All six constraint adds were absent afterward, consistent with a transactional migration. However, this experiment failed at the first DDL statement, so it is not independent proof of rollback after partial DDL execution. Do not overstate it. A later-stage failure rollback test may be performed under separate future authorization.
+
 ## 13. Cleanup evidence
 
 - Dedicated disposable containers created and removed: fixture regression run plus Scenario A, B and C runs (loopback ports 55432–55436). No `db002` container remains.
@@ -198,11 +223,11 @@ Validation strategy: CI `api-postgres` job applies all four committed migrations
 
 - Mandatory read-only target-database preflight (7 queries) before any real deployment; all counts must be 0. Use the explicit whitespace `btrim` set in query 6.
 - Owner approval for the deployment target and timing.
-- CI workflow remediation (change `db push` to `migrate deploy`) under separate authorization.
-- DB-002 owner acceptance is separate from this technical completion.
+- DB-002 owner acceptance: recorded 2026-12-26 (CLOSED — owner-accepted).
+- CI migration replay Variant B: implemented and verified in GitHub Actions; accepted.
 - Database Freeze remains NO-GO.
 - Telegram Phase 1B is not approved by this work and stays blocked by ODT-03 and ODT-11.
 
 ## 15. Technical closure recommendation
 
-Recommend technical closure of DB-002 implementation: one additive migration, six validated CHECK constraints, clean and populated replay verified, invalid-data preflight verified, failure rollback verified, and 144 PostgreSQL tests passing (130 existing + 14 new). Final DB-002 owner acceptance remains a separate decision.
+DB-002 is CLOSED — owner-accepted 2026-12-26. Technical closure: one additive migration, six validated CHECK constraints (17 total), clean and populated replay verified, invalid-data preflight verified, CI migration replay Variant B verified, and 144 PostgreSQL tests passing (130 existing + 14 new). The rollback evidence limitation is recorded in Section 12A. Database Freeze remains NO-GO.
