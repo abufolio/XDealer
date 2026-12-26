@@ -15,6 +15,9 @@ export type TelegramPhase1bMessageKey =
 const UZBEK_LANGUAGE_LABEL = "O‘zbekcha";
 const RUSSIAN_LANGUAGE_LABEL = 'Русский';
 
+import type { TelegramInlineKeyboardButton } from './telegram.types.js';
+export type { TelegramInlineKeyboardButton };
+
 export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
   Record<TelegramLocale, Readonly<Record<TelegramPhase1bMessageKey, string>>>
 > = {
@@ -25,8 +28,8 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
     help: 'XDealer — Yordam\n\n/start — Botni boshlash\n/settings — Tilni o‘zgartirish\n/help — Yordam olish',
     settings: 'Sozlamalar\n\nJoriy til: {language}',
     languageSelection: 'Tilni tanlang.',
-    languageChanged: 'Til o‘zgartirildi: {language}',
-    languageAlreadySelected: 'Til allaqachon {language}',
+    languageChanged: '✅ O‘zbek tili tanlandi.',
+    languageAlreadySelected: 'O‘zbek tili allaqachon tanlangan.',
     staleCallback: 'Bu so‘rov eskirgan.',
     unavailable: 'Xizmat vaqtincha mavjud emas.',
     linkingDisabled: 'Hisobni bog‘lash hozircha mavjud emas.',
@@ -38,8 +41,8 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
     help: 'XDealer — Помощь\n\n/start — Запустить бота\n/settings — Изменить язык\n/help — Получить помощь',
     settings: 'Настройки\n\nТекущий язык: {language}',
     languageSelection: 'Выберите язык.',
-    languageChanged: 'Язык изменён: {language}',
-    languageAlreadySelected: 'Язык уже выбран: {language}',
+    languageChanged: '✅ Выбран русский язык.',
+    languageAlreadySelected: 'Русский язык уже выбран.',
     staleCallback: 'Запрос устарел.',
     unavailable: 'Сервис временно недоступен.',
     linkingDisabled: 'Привязка аккаунта пока недоступна.',
@@ -52,17 +55,19 @@ export function getPhase1bMessage(
   values: { readonly language?: string } = {},
 ): string {
   const template = TELEGRAM_PHASE1B_MESSAGES[locale][key];
-  return template.replace('{language}', values.language ?? '');
+  if (template.includes('{language}')) {
+    const language = values.language;
+    if (typeof language !== 'string' || language.trim().length === 0) {
+      throw new Error('Telegram phase 1B message requires a non-empty language value.');
+    }
+    return template.replace('{language}', language);
+  }
+  return template;
 }
 
 export function languageLabel(locale: TelegramLocale): string {
   return locale === 'uz-Latn' ? UZBEK_LANGUAGE_LABEL : RUSSIAN_LANGUAGE_LABEL;
 }
-
-export type TelegramInlineKeyboardButton = {
-  readonly text: string;
-  readonly callbackData: 'lang:uz-Latn' | 'lang:ru';
-};
 
 export type TelegramInlineKeyboard = readonly (readonly TelegramInlineKeyboardButton[])[];
 

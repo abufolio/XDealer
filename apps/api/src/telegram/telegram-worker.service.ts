@@ -352,10 +352,10 @@ export class TelegramWorkerService {
             ? { kind: 'sendMessage', message: intent.request }
             : { kind: 'answerCallbackQuery', callback: intent.request }
           : undefined;
-    // A typed reply plan with a configured transport is the single
-    // authoritative post-commit dispatch path. The legacy callback is not
-    // invoked in that case, which prevents duplicate dispatch.
-    if (plan !== undefined && plan.kind !== 'none' && this.#transport) {
+    // A typed reply plan is authoritative. When a plan exists, the legacy
+    // callback is never invoked, even if transport is unavailable.
+    const planProvided = plan !== undefined;
+    if (planProvided && plan.kind !== 'none' && this.#transport) {
       try {
         if (plan.kind === 'sendMessage') {
           const result = await this.#transport.sendMessage(plan.message);
@@ -369,18 +369,23 @@ export class TelegramWorkerService {
           }
         } else if (plan.kind === 'answerThenSend') {
           const answer = await this.#transport.answerCallbackQuery(plan.callback);
-          if (answer.outcome === 'rate_limited' || answer.outcome === 'ambiguous') {
+          if (
+            answer.outcome === 'rate_limited' ||
+            answer.outcome === 'ambiguous'
+          ) {
             this.#log('telegram_post_commit_transport_nonfatal');
-          }
-          const message = await this.#transport.sendMessage(plan.message);
-          if (message.outcome === 'rate_limited' || message.outcome === 'ambiguous') {
-            this.#log('telegram_post_commit_transport_nonfatal');
+            // Do not resend or replay after ambiguous/rate-limited ack.
+          } else {
+            const message = await this.#transport.sendMessage(plan.message);
+            if (message.outcome === 'rate_limited' || message.outcome === 'ambiguous') {
+              this.#log('telegram_post_commit_transport_nonfatal');
+            }
           }
         }
       } catch {
         this.#log('telegram_post_commit_transport_exception');
       }
-    } else if (this.#postCommitReply) {
+    } else if (!planProvided && this.#postCommitReply) {
       try {
         await this.#postCommitReply(event);
       } catch {

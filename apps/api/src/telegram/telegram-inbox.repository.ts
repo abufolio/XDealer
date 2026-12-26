@@ -301,6 +301,8 @@ export class TelegramInboxRepository {
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => operation(tx), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      maxWait: 5000,
+      timeout: 25000,
     });
   }
 
