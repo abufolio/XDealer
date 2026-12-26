@@ -1,6 +1,6 @@
 # DB-002 Fixture Remediation Plan V2
 
-- **Status:** Planning only. No test or fixture files modified.
+- **Status:** Fixture compatibility corrected and verified in an isolated disposable PostgreSQL 16 database (2026-12-26). Existing migration regression: PASS (12 files, 130 tests). Proposed six CHECK constraints: NOT installed. Existing database data compatibility: UNKNOWN. DB-002 migration: PENDING separate authorization.
 - **Branch:** `chore/db-002-independent-review-corrections`
 - **Baseline:** `af12a49a6c029c99537d8922f3fb3cdb36421659`
 - **Scope:** Bound fixture remediation needed before the DB-002 migration. Documentation only.
@@ -13,6 +13,20 @@ The DB-002 review found two PostgreSQL integration fixture groups that would fai
 - 20 dealer company fixtures without STIR (5 files).
 
 This plan defines the exact changes, counts, corrected values, and validation. No test files are modified in this task.
+
+## 1A. Remediation execution record (dated 2026-12-26)
+
+The bounded fixture remediation was authorized and executed on branch `chore/db-002-independent-review-corrections` (baseline `6e2520e6882382e0dbb0fa8b78e8993bcbda1565`).
+
+- Deleted-user fixture corrected: 1 (`platform-operator.bootstrap.pg.test.ts`). Helper now derives `deletedAt` from `status`; call uses `insertUser('deleted')`. The defensive unit-test mock is unchanged.
+- Dealer STIR fixtures corrected: 20 files/companies across 5 files, with deterministic synthetic values as allocated in Section 4.
+- Application code, schema, migrations and assertions: unchanged.
+- Isolated disposable PostgreSQL 16.16 regression run (`pnpm --filter @xdealer/api test:pg`): 12 test files passed, 130 tests passed, 0 failed, 0 skipped.
+- The six proposed CHECK constraints were not installed. The database had only the three committed migrations.
+- Existing database data compatibility remains unknown; preflight queries are still required.
+- No owner decision was approved or fabricated.
+
+This execution record supersedes the planning-only status statements in Sections 1 and 8 for execution status only. The plan content in Sections 2-7 remains as historical planning evidence.
 
 ## 2. Constraints involved
 

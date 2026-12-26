@@ -1,6 +1,6 @@
 # DB-002 Check Constraint Compatibility Review V1
 
-- **Status:** Read-only compatibility review and migration planning. No implementation or migration created.
+- **Status:** Compatibility review and migration planning, with fixture remediation executed 2026-12-26. Fixture compatibility for constraints 1 and 5 is corrected and verified in an isolated disposable PostgreSQL 16 database. Existing migration regression: PASS (12 files, 130 tests). The six proposed CHECK constraints are NOT installed. Existing database data compatibility is UNKNOWN. DB-002 migration is PENDING separate authorization.
 - **Branch:** `chore/db-readiness-telegram-phase1b`
 - **Baseline (reviewed HEAD):** `af12a49a6c029c99537d8922f3fb3cdb36421659` (DB-001 owner-accepted 2026-12-25). Git state verified 2026-12-25: origin/main advanced from `60d1ebf` to `af12a49` by fast-forward push of the two documentation commits; no merge commit. The local `main` branch remains at `60d1ebf` (behind 2). The previous report's "no merge to main" statement is no longer accurate for the remote: origin/main now contains `6d46313` and `af12a49`. This correction branch is created from the verified baseline `af12a49`.
 - **Source of intended CHECK expressions:** `apps/api/prisma/schema.prisma` lines 740-751 (commented; not expressible in Prisma).
@@ -22,16 +22,17 @@ Statuses below are split by evidence type. "Static" means code review only. "DB-
 
 | # | Constraint | Table | Proposed expression | Business invariant | App write paths | PG integration fixtures | Unit-test fixtures | E2E/seed data | Existing DB data | Migration readiness |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | users_deleted_at_status_check | users | `CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))` | Compatible | Compatible | INCOMPATIBLE (1 fixture) | Compatible (mocked inconsistent data is intentional) | Compatible | Unknown (preflight required) | Blocked until fixture fix + preflight |
+| 1 | users_deleted_at_status_check | users | `CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))` | Compatible | Compatible | Corrected (fixture fixed 2026-12-26; CHECK not installed) | Compatible (mocked inconsistent data is intentional) | Compatible | Unknown (preflight required) | Fixture fixed; migration pending separate authorization + preflight |
 | 2 | user_roles_revoke_pair_check | user_roles | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Ready after preflight |
 | 3 | user_permissions_revoke_pair_check | user_permissions | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Ready after preflight |
 | 4 | user_permissions_no_self_grant | user_permissions | `CHECK (user_id <> granted_by)` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Ready after preflight |
-| 5 | companies_dealer_stir_required | companies | `CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir) <> ''))` | Compatible | Compatible | INCOMPATIBLE (20 fixtures) | Compatible (mocked) | Compatible (E2E uses uniqueStir) | Unknown (preflight required) | Blocked until fixture fix + preflight |
+| 5 | companies_dealer_stir_required | companies | `CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir) <> ''))` | Compatible | Compatible | Corrected (20 fixtures fixed 2026-12-26; CHECK not installed) | Compatible (mocked) | Compatible (E2E uses uniqueStir) | Unknown (preflight required) | Fixture fixed; migration pending separate authorization + preflight |
 | 6 | audit_logs_actor_type_check | audit_logs | `CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL) OR (actor_type = 'system' AND actor_user_id IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Ready after preflight |
 
 Key corrections (from independent review, verified against source):
-- Constraint 1 is NOT fully ready: one PostgreSQL integration fixture (`platform-operator.bootstrap.pg.test.ts` line 86) inserts `status='active'` with `deletedAt` set, which violates the constraint. Corrected in Section 3.
-- Constraint 5 is NOT fully ready: 20 PostgreSQL integration fixtures create dealer companies without STIR. Corrected in Section 7 and the fixture remediation plan.
+- Constraint 1 fixture was incompatible: one PostgreSQL integration fixture (`platform-operator.bootstrap.pg.test.ts` line 86) inserted `status='active'` with `deletedAt` set. It was corrected on 2026-12-26 (see Section 3 and the fixture remediation execution record).
+- Constraint 5 had 20 incompatible dealer company fixtures without STIR. All 20 were corrected on 2026-12-26 (see Section 7 and the fixture remediation execution record).
+- Fixture remediation status (2026-12-26): fixture compatibility for constraints 1 and 5 is corrected. Existing migration regression passed in an isolated disposable PostgreSQL 16 database (12 files, 130 tests). The proposed CHECK constraints are not installed. Existing database data compatibility remains unknown. DB-002 migration remains pending separate authorization.
 - No application code correction is required for any of the six constraints. Fixture corrections are required for constraints 1 and 5 before migration.
 - Existing-database compatibility is unknown for all six until preflight queries run (read-only). No database was accessed in this review.
 
