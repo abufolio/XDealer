@@ -55,6 +55,7 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
   #maintenancePromise: Promise<void> | null = null;
   #maintenanceRunning = false;
   #currentSleepController: AbortController | null = null;
+  #stopPromise: Promise<void> | null = null;
 
   constructor(
     inbox: TelegramInboxRepository,
@@ -143,6 +144,9 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
       this.#state = 'stopped';
       return;
     }
+    if (this.#stopPromise !== null) {
+      return this.#stopPromise;
+    }
     this.#stopped = true;
     this.#state = 'stopping';
     this.#currentSleepController?.abort();
@@ -160,21 +164,27 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
     const completed = Promise.all(pending).then(() => {
       drained = true;
     });
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
-      setTimeout(resolve, this.#config.shutdownDrainMs);
+      timeoutId = setTimeout(resolve, this.#config.shutdownDrainMs);
     });
-    await Promise.race([completed, timeout]);
-
-    if (!drained) {
-      throw new Error('Telegram poller shutdown drain timed out.');
-    }
-
-    this.#loopPromise = null;
-    this.#currentWorkPromise = null;
-    this.#maintenancePromise = null;
-
-    this.#started = false;
-    this.#state = 'stopped';
+    this.#stopPromise = (async () => {
+      try {
+        await Promise.race([completed, timeout]);
+        if (!drained) {
+          throw new Error('Telegram poller shutdown drain timed out.');
+        }
+        this.#loopPromise = null;
+        this.#currentWorkPromise = null;
+        this.#maintenancePromise = null;
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        this.#started = false;
+        this.#state = 'stopped';
+        this.#stopPromise = null;
+      }
+    })();
+    return this.#stopPromise;
   }
 
   async #runLoop(): Promise<void> {
@@ -203,12 +213,17 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
               result.kind !== 'busy' &&
               result.kind !== 'uncertain_commit' &&
               result.kind !== 'infrastructure_error';
+            const healthyCycle =
+              result.kind !== 'infrastructure_error' &&
+              result.kind !== 'uncertain_commit';
             if (result.kind === 'infrastructure_error') {
               incrementInfrastructureBackoff(this.#infraState);
               this.#infrastructureFailureCount += 1;
             }
             if (successfulCycle) {
               this.#lastSuccessfulPollAt = this.#now();
+            }
+            if (healthyCycle && result.kind !== 'busy') {
               resetInfrastructureBackoff(this.#infraState);
             }
             switch (result.kind) {
@@ -266,7 +281,13 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
         if (this.#stopped) continue;
         this.#state = 'running';
       } else {
-        await this.#sleepFor(0);
+        let delayMs = 0;
+        if (resultKind === 'busy' || resultKind === 'lease_lost') {
+          delayMs = 250;
+        } else if (resultKind === 'uncertain_commit') {
+          delayMs = 1000;
+        }
+        await this.#sleepFor(delayMs);
         this.#state = 'running';
       }
     }

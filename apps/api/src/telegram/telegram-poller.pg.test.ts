@@ -86,7 +86,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     });
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     const row = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" = 5001',
     );
@@ -119,7 +119,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     });
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(maxActive).toBe(1);
     const rows = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" IN (5002, 5003)',
@@ -159,7 +159,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     });
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     const row = await main.prisma.$queryRawUnsafe<{ status: string; lease_owner: string }[]>(
       'SELECT "status","lease_owner" FROM "telegram_webhook_updates" WHERE "update_id" = 5005',
     );
@@ -187,7 +187,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     });
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     const chat = await main.chat.findByTelegramChatId(900007);
     expect(chat?.botStartedAt ?? null).toBeNull();
     const row = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
@@ -214,7 +214,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     });
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(transport.calls).toHaveLength(0);
   });
 
@@ -293,7 +293,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     // release sleep to allow second cycle
     // (sleep is aborted only on stop; instead wait)
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     const status = poller.getStatus();
     expect(status.infrastructureFailureCount).toBeGreaterThanOrEqual(1);
   });
@@ -319,9 +319,11 @@ describe('Telegram poller PostgreSQL integration', () => {
       httpMode: true,
       telegramPollerHandler: async () => undefined,
     });
+    await app.init();
     const poller = app.get(TelegramPollerService);
     const prisma = app.get(PrismaService);
     const order: string[] = [];
+    expect(poller.getStatus().state).not.toBe('disabled');
     const originalStop = poller.stop.bind(poller);
     poller.stop = async () => {
       order.push('poller');
@@ -333,7 +335,8 @@ describe('Telegram poller PostgreSQL integration', () => {
       await originalDisconnect();
     };
     await app.close();
-    expect(order[0]).toBe('poller');
+    expect(order).toEqual(['poller', 'prisma']);
+    expect(poller.getStatus().state).toBe('stopped');
   });
 
   it('10. no query after pool closure', async () => {
