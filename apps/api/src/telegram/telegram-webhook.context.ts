@@ -1,9 +1,9 @@
-import type { TelegramWebhookIngressResult } from './telegram-webhook-ingress.js';
+import type { TelegramWebhookDurablyAcceptableResult } from './telegram-webhook-ingress.js';
 
 export const TELEGRAM_WEBHOOK_INGRESS_CONTEXT = Symbol('xdealer.telegramWebhookIngress');
 
 export interface TelegramWebhookRequestContext {
-  readonly result: TelegramWebhookIngressResult;
+  readonly result: TelegramWebhookDurablyAcceptableResult;
 }
 
 export function getTelegramWebhookContext(
@@ -19,7 +19,15 @@ export function getTelegramWebhookContext(
   if (!('result' in value)) {
     return undefined;
   }
-  return value as TelegramWebhookRequestContext;
+  const result = (value as { result: unknown }).result;
+  if (typeof result !== 'object' || result === null) {
+    return undefined;
+  }
+  const kind = (result as { kind?: unknown }).kind;
+  if (kind !== 'accepted' && kind !== 'ignored') {
+    return undefined;
+  }
+  return { result: result as TelegramWebhookDurablyAcceptableResult };
 }
 
 export function setTelegramWebhookContext(

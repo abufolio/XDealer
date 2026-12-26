@@ -46,7 +46,13 @@ function isExactIntegerToken(token: string): boolean {
     return true;
   }
   const requiredZeros = -scale;
-  if (digits.length <= requiredZeros) {
+  if (/^0+$/.test(digits)) {
+    return true;
+  }
+  if (requiredZeros > digits.length) {
+    return false;
+  }
+  if (requiredZeros === 0) {
     return true;
   }
   return digits.slice(digits.length - requiredZeros).split('').every((character) => character === '0');

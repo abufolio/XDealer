@@ -97,8 +97,10 @@ export function configureApplication(
 
   // Telegram webhook ingress runs before the ordinary API parsers and fully
   // consumes its own request body. The parsers below therefore never re-parse
-  // the webhook request.
-  app.use(createTelegramWebhookIngressMiddleware(config.telegram.webhookSecret));
+  // the webhook request. It is only active when Telegram is enabled.
+  if (config.telegram.enabled) {
+    app.use(createTelegramWebhookIngressMiddleware(config.telegram.webhookSecret));
+  }
   const adapter = app.getHttpAdapter() as { useBodyParser: (...args: unknown[]) => unknown };
   adapter.useBodyParser('json', false);
   adapter.useBodyParser('urlencoded', false, { extended: true });
