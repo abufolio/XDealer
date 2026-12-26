@@ -21,6 +21,7 @@ export default defineConfig({
       'src/telegram/telegram-webhook.pg.test.ts',
       'src/telegram/telegram-worker.pg.test.ts',
       'src/telegram/telegram-poller.pg.test.ts',
+      'src/telegram/telegram-command-handler.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,
