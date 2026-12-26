@@ -16,6 +16,7 @@ export default defineConfig({
       'src/contact-events/contact-events.pg.test.ts',
       'src/database/partial-unique-indexes.pg.test.ts',
       'src/database/check-constraints.pg.test.ts',
+      'src/telegram/telegram-schema.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,
