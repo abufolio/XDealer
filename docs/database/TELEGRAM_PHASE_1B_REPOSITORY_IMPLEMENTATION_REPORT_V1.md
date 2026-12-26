@@ -1,6 +1,6 @@
 # Telegram Phase 1B.2 Repository Implementation Report V1
 
-- **Status:** Phase 1B.2 durable inbox/chat repositories and local verification technically complete pending final owner acceptance. This report does not mark all of Phase 1B complete.
+- **Status:** Phase 1B.2 durable inbox/chat repositories and local verification technically complete pending final owner acceptance of the 2026-12-26 independent-audit corrections REP-R01 through REP-R05. See `docs/database/TELEGRAM_PHASE_1B_INGRESS_FOUNDATION_IMPLEMENTATION_REPORT_V1.md` for corrected evidence. This report does not mark all of Phase 1B complete.
 - **Date:** 2026-12-26
 - **Branch:** `feat/telegram-phase-1b-repositories`
 - **Baseline:** `origin/feat/telegram-phase-1b-schema` at `08facbadc67073479a90e7bf2c9d90cf3296a180` (verified). Main baseline remains `c7273f62d251a1cf2bc0b070b91992d0a23f082a`.
@@ -61,7 +61,7 @@ All methods that write or read state accept an optional `Prisma.TransactionClien
 
 - Command events persist `{ kind: 'command', command }`.
 - `command.start.link` persists `{ kind: 'start_link', challenge_token_hash }`; the challenge hash is validated as 64 lowercase hex characters. Plaintext link tokens are never persisted and linking stays disabled.
-- `callback.language` maps `callbackQueryId` to the `callback_query_id` column and to `payload.callback_query_id`; payload keeps `kind` and validated `language`.
+- Corrected by REP-R04: `callback_query_id` is the single authoritative persisted callback identifier. `callback.language` payload is minimal `{ "kind": "language_callback", "language": "uz-Latn" | "ru" }`; it no longer duplicates the callback identifier.
 - BIGINT columns are returned as JavaScript `bigint` using string-safe parsing, never through `Number` conversion. A raw row with `update_id = 9007199254740993` round-tripped exactly as `9007199254740993n`.
 
 ## 4. Duplicate acceptance evidence
@@ -102,9 +102,9 @@ PostgreSQL tests verify:
 
 ### Delayed language update limitation
 
-Approved schema has no per-field language version column. The repository locks the chat row `FOR UPDATE`, reads the source inbox row and checks for another `processed` `callback.language` row for the same chat newer by `(received_at, update_id)`. In the deterministic test, the older delayed callback had a **larger** `update_id` but older `received_at`; it was rejected as `stale_update`, and the newer language remained. This verifies the guard does not assume `update_id` is permanently monotonic.
+Corrected by REP-R01/R02/R05: the repository locks the chat row `FOR UPDATE`, verifies the exact processing inbox row and transaction fence binding in PostgreSQL, derives the language from that verified row, and compares native TIMESTAMPTZ values with `(newer.received_at, newer.update_id) > (source.received_at, source.update_id)` inside PostgreSQL. No JavaScript Date conversion is used. The deterministic tests cover microsecond timestamps within one millisecond (`.123456` vs `.123457`), older received_at with larger `update_id`, identical received_at with update_id tie-break, newer update not classified stale, and delayed older retry blocked. No standalone language mutation path remains outside `completeWithDomain`.
 
-Residual limitation: the guard depends on the newer processed inbox row still existing within 30-day retention and on language updates running inside a transaction that also finalizes the inbox row. If retention cleanup removes the newer row, or callers update language outside the guarded transaction, a complete ordering guarantee is not possible from the approved schema. Recommendation: if a strict guarantee independent of inbox retention is required later, add a dedicated chat ordering field (for example `language_source_received_at TIMESTAMPTZ` or `language_source_update_id BIGINT`) through an authorized future migration. No sixth migration was created.
+Residual limitation: the guard depends on the newer processed inbox row still existing within 30-day retention. If retention cleanup removes the newer row, ordering cannot be proven from the approved schema. Receipt order is not the same as original user action order. Unusually delayed callbacks whose order cannot be proven should fail closed rather than overwrite chat state. Recommendation: if a strict guarantee independent of inbox retention is required later, add a durable per-chat ordering marker (for example `language_source_received_at TIMESTAMPTZ` or `language_source_update_id BIGINT`) through an authorized future migration. No sixth migration was created.
 
 ## 9. Retention and cleanup evidence
 
@@ -124,8 +124,7 @@ Local checks:
 - `pnpm --filter @xdealer/api build`: pass.
 - Targeted ESLint on changed TypeScript files: pass.
 - API unit tests: **1173 passed in 75 files** (baseline 1170 + 3 new repository unit tests). 0 failed, 0 skipped.
-- PostgreSQL integration tests: **192 passed in 15 files** (baseline 144 across 13 files + 23 schema tests + 25 new repository tests). 0 failed, 0 skipped.
-- New tests are reported separately: 3 repository unit tests and 25 PostgreSQL repository tests.
+- At original Phase 1B.2 delivery: PostgreSQL integration tests **192 passed in 15 files** (144 baseline + 23 schema + 25 repository tests). After the 2026-12-26 audit corrections, the repository file has **31 tests** and full PostgreSQL totals are **198 passed in 15 files**; full API unit totals from the combined correction and Phase 1B.3A task are **1254 passed in 78 files**. Final counts and command results are recorded in the ingress foundation report.
 
 ## 11. Migration and schema preservation
 

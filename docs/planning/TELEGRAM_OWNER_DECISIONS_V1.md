@@ -28,6 +28,10 @@ Approved on 2026-12-26 (Phase 1B decisions A-F):
 
 The Project Owner accepted Phase 1B.1 technical completion on 2026-12-26 for the two Telegram tables, fifth additive migration, Prisma models, schema tests and isolated verification. The same authorization covers Phase 1B.2 implementation of `TelegramInboxRepository`, `TelegramChatRepository`, their minimal types/mappers, unit tests, PostgreSQL integration/concurrency tests, documentation and verification report. It does not authorize production deployment, Database Freeze, live Telegram connectivity or later milestones. Local verification is recorded in `docs/database/TELEGRAM_PHASE_1B_REPOSITORY_IMPLEMENTATION_REPORT_V1.md`; no GitHub CI run is claimed by this task.
 
+## Phase 1B.2 audit corrections and Phase 1B.3A authorization (2026-12-26)
+
+The Project Owner authorized a bounded Phase 1B.2 correction (REP-R01 through REP-R05) and Phase 1B.3A strict webhook ingress foundations on 2026-12-26. Phase 1B.2 final owner acceptance remains pending until the correction evidence is reviewed. Phase 1B.3A covers independently testable strict JSON decoding, raw secret-header occurrence validation, content-type/encoding validation, bounded raw body reading, ingress validation orchestration, safe response contracts and Telegram environment configuration. The actual webhook endpoint stays inactive; webhook controller/repository integration, Nginx changes, poller, handlers, live connectivity, deployment and Database Freeze remain outside this authorization. Evidence is recorded in `docs/database/TELEGRAM_PHASE_1B_INGRESS_FOUNDATION_IMPLEMENTATION_REPORT_V1.md`.
+
 Still not authorized: real Telegram API connectivity, webhook registration, credential provisioning, webhook/poller/handler implementation, deployment, Database Freeze and any existing database access outside isolated disposable verification.
 
 Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
