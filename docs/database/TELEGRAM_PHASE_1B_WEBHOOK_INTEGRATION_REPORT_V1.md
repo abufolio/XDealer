@@ -18,7 +18,7 @@ Phase 1B.3B NestJS webhook integration, ingress corrections, conditional Telegra
 - WEB-R02: CONFIRMED. Service accepted the full ingress union. Narrowed to accepted and ignored results only.
 - WEB-R03: CONFIRMED. Broad message regex replaced with specific typed/message classification.
 - WEB-R04: CONFIRMED. Nginx 413 contract restored with requestId and timestamp; HSTS preserved in the 413 location.
-- WEB-R05: RESOLVED IN FOLLOW-UP. HTTP regression suite expanded to 22 tests; dedicated PostgreSQL-backed webhook suite added with 14 tests.
+- WEB-R05: RESOLVED IN FOLLOW-UP. HTTP regression suite: 23 tests. Database error classification suite: 11 tests. PostgreSQL-backed webhook suite: 14 tests. Strict JSON regression: 28 tests.
 - WEB-R06: VERIFIED. Real isolated Nginx -> API -> PostgreSQL drill completed.
 
 ## Numeric decoder correction
@@ -50,7 +50,7 @@ Observed results:
 
 ## Test totals
 
-- API unit: 1301 tests, 80 files, all passed (after regression coverage correction).
+- API unit: 1302 tests, 80 files, all passed (after final regression refinements).
 - PostgreSQL integration: 212 tests, 16 files, all passed (after regression coverage correction).
 - Nginx configuration: nginx -t passed.
 

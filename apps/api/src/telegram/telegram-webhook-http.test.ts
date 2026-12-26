@@ -55,6 +55,13 @@ describe('telegram webhook HTTP integration (enabled)', () => {
     const config = loadConfig(ENV);
     const logger = createAppLogger(config);
     app = await createApplication(config, logger, { testMode: true });
+    // Test-only probe for ordinary parser verification. Not registered in production.
+    const instance = app.getHttpAdapter().getInstance() as {
+      post: (path: string, handler: (req: { body: unknown }, res: { status: (n: number) => { json: (b: unknown) => void } }) => void) => void;
+    };
+    instance.post('/api/v1/__test/body', (request, response) => {
+      response.status(200).json({ body: request.body });
+    });
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address();
     if (typeof address !== 'object' || address === null) {
@@ -195,9 +202,14 @@ describe('telegram webhook HTTP integration (enabled)', () => {
   });
 
   it('does not return HTTP 200 early while repository acceptance is pending', async () => {
+    const started = deferred<void>();
     const gate = deferred<void>();
     const spy = vi.spyOn(TelegramInboxRepository.prototype, 'acceptUpdate').mockImplementation(
-      () => gate.promise.then(() => ({ accepted: true, row: { status: 'received' } as never })),
+      async () => {
+        started.resolve();
+        await gate.promise;
+        return { accepted: true, row: { status: 'received' } as never };
+      },
     );
     try {
       let resolved = false;
@@ -213,14 +225,52 @@ describe('telegram webhook HTTP integration (enabled)', () => {
         return response;
       });
 
-      // Microtask flush without resolving the deferred gate.
-      await Promise.resolve();
-      await Promise.resolve();
+      // Wait until the repository acceptance has actually started.
+      await started.promise;
+      expect(spy).toHaveBeenCalledTimes(1);
       expect(resolved).toBe(false);
 
       gate.resolve();
       const response = await fetchPromise;
+      expect(resolved).toBe(true);
       expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('does not report premature success when repository acceptance rejects', async () => {
+    const started = deferred<void>();
+    const gate = deferred<void>();
+    const spy = vi.spyOn(TelegramInboxRepository.prototype, 'acceptUpdate').mockImplementation(
+      async () => {
+        started.resolve();
+        await gate.promise;
+        throw new Error('boom');
+      },
+    );
+    try {
+      let resolved = false;
+      const fetchPromise = fetch(`${base}/api/v1/telegram/webhook`, {
+        method: 'POST',
+        headers: {
+          'X-Telegram-Bot-Api-Secret-Token': SECRET,
+          'Content-Type': 'application/json',
+        },
+        body: VALID_UPDATE,
+      }).then((response) => {
+        resolved = true;
+        return response;
+      });
+
+      await started.promise;
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(resolved).toBe(false);
+
+      gate.resolve();
+      const response = await fetchPromise;
+      expect(response.status).not.toBe(200);
     } finally {
       spy.mockRestore();
     }
@@ -334,20 +384,34 @@ describe('telegram webhook HTTP integration (enabled)', () => {
     expect([200, 204]).toContain(response.status);
   });
 
-  it('preserves normal JSON parser for non-webhook routes', async () => {
-    const response = await fetch(`${base}/api/v1/health`, {
-      method: 'GET',
+  it('parses a genuine JSON body through the ordinary parser', async () => {
+    const response = await fetch(`${base}/api/v1/__test/body`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ foo: 'bar', count: 7 }),
     });
     expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ body: { foo: 'bar', count: 7 } });
   });
 
-  it('preserves normal URL-encoded parser without crashing', async () => {
-    const response = await fetch(`${base}/api/v1/health`, {
-      method: 'GET',
+  it('parses a genuine URL-encoded body through the ordinary parser', async () => {
+    const response = await fetch(`${base}/api/v1/__test/body`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'foo=bar&count=7',
     });
     expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ body: { foo: 'bar', count: '7' } });
+  });
+
+  it('rejects malformed ordinary JSON', async () => {
+    const response = await fetch(`${base}/api/v1/__test/body`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{bad json',
+    });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(response.status).toBeLessThan(500);
   });
 });
 
