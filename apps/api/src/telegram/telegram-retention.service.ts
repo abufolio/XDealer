@@ -25,7 +25,7 @@ export class TelegramRetentionService {
     this.#maxBatches = maxBatches;
   }
 
-  async runOnce(): Promise<RetentionMaintenanceResult> {
+  async runOnce(isCancelled?: () => boolean): Promise<RetentionMaintenanceResult> {
     if (this.#running) {
       return { inboxDeleted: 0, chatsDeleted: 0 };
     }
@@ -34,11 +34,13 @@ export class TelegramRetentionService {
     let chatsDeleted = 0;
     try {
       for (let i = 0; i < this.#maxBatches; i += 1) {
+        if (isCancelled?.() === true) break;
         const deleted = await this.#inbox.cleanupTerminal(this.#batchSize);
         inboxDeleted += deleted.length;
         if (deleted.length < this.#batchSize) break;
       }
       for (let i = 0; i < this.#maxBatches; i += 1) {
+        if (isCancelled?.() === true) break;
         const deleted = await this.#chat.cleanupExpiredChats(this.#batchSize);
         chatsDeleted += deleted.length;
         if (deleted.length < this.#batchSize) break;

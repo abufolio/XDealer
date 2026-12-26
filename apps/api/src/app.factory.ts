@@ -19,6 +19,8 @@ import { REQUEST_ID_HEADER } from './common/request-id.js';
 import { RequestLoggingInterceptor } from './common/request-logging.interceptor.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { AppConfig } from './config/env.js';
+import type { TelegramWorkerHandler } from './telegram/telegram-worker.service.js';
+import type { TelegramBotApiTransport } from './telegram/telegram.types.js';
 import { createTelegramWebhookIngressMiddleware } from './telegram/telegram-webhook.middleware.js';
 import {
   createTrustProxyFunction,
@@ -132,17 +134,33 @@ export function configureApplication(
   }
 }
 
-function createRegisteredAppModule(options: { testMode?: boolean; httpMode?: boolean } = {}) {
+function createRegisteredAppModule(options: {
+  testMode?: boolean;
+  httpMode?: boolean;
+  telegramPollerHandler?: TelegramWorkerHandler;
+  telegramPollerTransport?: TelegramBotApiTransport;
+} = {}) {
   return AppModule.register({
     testMode: options.testMode === true,
     httpMode: options.httpMode !== false,
+    ...(options.telegramPollerHandler !== undefined
+      ? { telegramPollerHandler: options.telegramPollerHandler }
+      : {}),
+    ...(options.telegramPollerTransport !== undefined
+      ? { telegramPollerTransport: options.telegramPollerTransport }
+      : {}),
   });
 }
 
 export async function createApplication(
   config: AppConfig,
   logger: AppLogger,
-  options: { testMode?: boolean; httpMode?: boolean } = {},
+  options: {
+    testMode?: boolean;
+    httpMode?: boolean;
+    telegramPollerHandler?: TelegramWorkerHandler;
+    telegramPollerTransport?: TelegramBotApiTransport;
+  } = {},
 ): Promise<INestApplication> {
   const app = await NestFactory.create(createRegisteredAppModule(options), {
     logger,

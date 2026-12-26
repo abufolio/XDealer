@@ -11,6 +11,7 @@ export interface TelegramPollerStatus {
   readonly state: TelegramPollerLifecycleState;
   readonly inFlight: boolean;
   readonly consecutiveInfrastructureFailures: number;
+  readonly infrastructureFailureCount: number;
   readonly lastSuccessfulPollAt: Date | null;
   readonly lastProcessedAt: Date | null;
   readonly processedCount: number;

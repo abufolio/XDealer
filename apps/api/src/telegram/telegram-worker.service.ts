@@ -16,15 +16,15 @@ import {
 import type { TelegramBotApiTransport, TelegramSendMessageRequest, TelegramAnswerCallbackQueryRequest } from './telegram.types.js';
 
 export type TelegramWorkerResult =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'busy' }
-  | { readonly kind: 'processed' }
-  | { readonly kind: 'ignored'; readonly reason: string }
-  | { readonly kind: 'retry_scheduled'; readonly delaySeconds: number }
-  | { readonly kind: 'failed'; readonly errorCode: string }
-  | { readonly kind: 'lease_lost' }
-  | { readonly kind: 'infrastructure_error' }
-  | { readonly kind: 'uncertain_commit' };
+  | { readonly kind: 'idle'; readonly reclaimed?: boolean }
+  | { readonly kind: 'busy'; readonly reclaimed?: boolean }
+  | { readonly kind: 'processed'; readonly reclaimed?: boolean }
+  | { readonly kind: 'ignored'; readonly reason: string; readonly reclaimed?: boolean }
+  | { readonly kind: 'retry_scheduled'; readonly delaySeconds: number; readonly reclaimed?: boolean }
+  | { readonly kind: 'failed'; readonly errorCode: string; readonly reclaimed?: boolean }
+  | { readonly kind: 'lease_lost'; readonly reclaimed?: boolean }
+  | { readonly kind: 'infrastructure_error'; readonly reclaimed?: boolean }
+  | { readonly kind: 'uncertain_commit'; readonly reclaimed?: boolean };
 
 export type TelegramReplyIntent =
   | {
@@ -67,6 +67,7 @@ export class TelegramWorkerService {
 
   #running = false;
   #claimFirst = true;
+  #lastClaimWasReclaim = false;
 
   constructor(
     inbox: TelegramInboxRepository,
@@ -100,8 +101,19 @@ export class TelegramWorkerService {
       return { kind: 'busy' };
     }
     this.#running = true;
+    this.#lastClaimWasReclaim = false;
     try {
-      return await this.#runOnceInner();
+      const result = await this.#runOnceInner();
+      if (
+        this.#lastClaimWasReclaim &&
+        result.kind !== 'idle' &&
+        result.kind !== 'busy' &&
+        result.kind !== 'infrastructure_error' &&
+        result.kind !== 'uncertain_commit'
+      ) {
+        return { ...result, reclaimed: true } as TelegramWorkerResult;
+      }
+      return result;
     } finally {
       this.#running = false;
     }
@@ -112,16 +124,20 @@ export class TelegramWorkerService {
     this.#claimFirst = !this.#claimFirst;
 
     let row: TelegramInboxRow | null = null;
+    let claimedByReclaim = false;
     try {
       if (firstClaim) {
         row = await this.#inbox.claimNext(this.#workerId);
         if (row === null) {
           row = await this.#inbox.reclaimExpired(this.#workerId);
+          claimedByReclaim = row !== null;
         }
       } else {
         row = await this.#inbox.reclaimExpired(this.#workerId);
+        claimedByReclaim = row !== null;
         if (row === null) {
           row = await this.#inbox.claimNext(this.#workerId);
+          claimedByReclaim = false;
         }
       }
     } catch {
@@ -131,6 +147,7 @@ export class TelegramWorkerService {
     if (row === null) {
       return { kind: 'idle' };
     }
+    this.#lastClaimWasReclaim = claimedByReclaim;
 
     const fence: TelegramLeaseFence = {
       id: row.id,
@@ -221,7 +238,10 @@ export class TelegramWorkerService {
         }
         return { kind: 'retry_scheduled', delaySeconds: delay };
       }
-      if (classification === 'retryable_transaction') {
+      if (
+        classification === 'retryable_transaction' ||
+        classification === 'confirmed_rollback'
+      ) {
         if (row.attemptCount >= TELEGRAM_RETRY_MAX_ATTEMPTS) {
           try {
             const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_processing_failed' });
@@ -322,6 +342,9 @@ export class TelegramWorkerService {
 
     // Successful processing. Post-commit reply intent dispatch.
     const intent = handlerResult && typeof handlerResult === 'object' ? handlerResult.replyIntent : undefined;
+    // A typed reply intent with a configured transport is the single
+    // authoritative post-commit dispatch path. The legacy callback is not
+    // invoked in that case, which prevents duplicate dispatch.
     if (intent && this.#transport) {
       try {
         if (intent.kind === 'sendMessage') {
@@ -338,9 +361,7 @@ export class TelegramWorkerService {
       } catch {
         this.#log('telegram_post_commit_transport_exception');
       }
-    }
-
-    if (this.#postCommitReply) {
+    } else if (this.#postCommitReply) {
       try {
         await this.#postCommitReply(event);
       } catch {

@@ -76,10 +76,16 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
     return 'identity_conflict';
   }
 
-  const typed = error as { code?: unknown; commitOutcome?: unknown; stage?: unknown } | null;
+  const typed = error as {
+    code?: unknown;
+    commitOutcome?: unknown;
+    stage?: unknown;
+    rolledBack?: unknown;
+  } | null;
   const code = typeof typed?.code === 'string' ? typed.code : '';
   const commitOutcome = typed?.commitOutcome;
-  const stage = typed?.stage;
+  const stage = typeof typed?.stage === 'string' ? typed.stage : undefined;
+  const rolledBack = typed?.rolledBack === true;
 
   if (isDatabaseUnavailable(error)) {
     return 'infrastructure';
@@ -91,19 +97,16 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
     return 'identity_conflict';
   }
 
-  if (commitOutcome === 'uncertain') {
-    return 'uncertain_commit';
+  // A before-commit failure is a confirmed rollback and remains retryable.
+  if (stage === 'before_commit' || commitOutcome === 'rolled_back' || rolledBack) {
+    return 'confirmed_rollback';
   }
-  if (commitOutcome === 'rolled_back') {
-    return 'retryable_transaction';
+  // A genuinely uncertain commit must be distinguished from a rollback.
+  if (stage === 'after_commit' || commitOutcome === 'uncertain') {
+    return 'uncertain_commit';
   }
   if (stage === 'post_commit') {
     return 'post_commit_transport';
-  }
-
-  // Confirmed rollback marker.
-  if (typed && (typed as { rolledBack?: boolean }).rolledBack === true) {
-    return 'confirmed_rollback';
   }
 
   if (error instanceof Error) {

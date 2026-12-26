@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
@@ -6,25 +7,29 @@ import type { TelegramWorkerService } from './telegram-worker.service.js';
 import type { TelegramPollerConfig, TelegramPollerStatus, TelegramPollerLifecycleState } from './telegram-poller.types.js';
 import { DEFAULT_TELEGRAM_POLLER_CONFIG } from './telegram-poller.types.js';
 import { TelegramRetentionService } from './telegram-retention.service.js';
-import { nextInfrastructureDelaySeconds, resetInfrastructureBackoff, incrementInfrastructureBackoff } from './telegram-infrastructure-backoff.js';
+import {
+  nextInfrastructureDelaySeconds,
+  resetInfrastructureBackoff,
+  incrementInfrastructureBackoff,
+} from './telegram-infrastructure-backoff.js';
 
 export interface TelegramPollerOptions {
   readonly config?: TelegramPollerConfig;
   readonly handlerAvailable?: () => boolean;
   readonly workerFactory?: () => TelegramWorkerService;
-  readonly sleep?: (ms: number, signal?: { cancelled: boolean }) => Promise<void>;
+  readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly now?: () => Date;
   readonly jitter?: () => number;
 }
 
 @Injectable()
-export class TelegramPollerService {
+export class TelegramPollerService implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly #inbox: TelegramInboxRepository;
   readonly #chat: TelegramChatRepository;
   readonly #config: TelegramPollerConfig;
   readonly #handlerAvailable: () => boolean;
   readonly #workerFactory: () => TelegramWorkerService;
-  readonly #sleep: (ms: number, signal?: { cancelled: boolean }) => Promise<void>;
+  readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly #now: () => Date;
   readonly #jitter: () => number;
   readonly #retention: TelegramRetentionService;
@@ -33,6 +38,7 @@ export class TelegramPollerService {
   #started = false;
   #stopped = false;
   #loopPromise: Promise<void> | null = null;
+  #currentWorkPromise: Promise<void> | null = null;
   #inFlight = false;
   #worker: TelegramWorkerService | null = null;
   #infraState = { consecutiveFailures: 0 };
@@ -44,9 +50,11 @@ export class TelegramPollerService {
   #failedCount = 0;
   #reclaimedCount = 0;
   #leaseLostCount = 0;
+  #infrastructureFailureCount = 0;
   #maintenanceTimer: ReturnType<typeof setTimeout> | null = null;
+  #maintenancePromise: Promise<void> | null = null;
   #maintenanceRunning = false;
-  #cancelSleep = { cancelled: false };
+  #currentSleepController: AbortController | null = null;
 
   constructor(
     inbox: TelegramInboxRepository,
@@ -62,7 +70,26 @@ export class TelegramPollerService {
       (() => {
         throw new Error('Telegram poller worker factory is not configured.');
       });
-    this.#sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.#sleep =
+      options.sleep ??
+      (async (ms, signal) => {
+        if (signal?.aborted) return;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, ms);
+          const onAbort = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          };
+          if (signal !== undefined) {
+            signal.addEventListener('abort', onAbort, { once: true });
+            if (signal.aborted) onAbort();
+          }
+        });
+      });
     this.#now = options.now ?? (() => new Date());
     this.#jitter = options.jitter ?? (() => Math.floor(Math.random() * this.#config.infrastructureJitterMs));
     this.#retention = new TelegramRetentionService(inbox, chat, this.#config.cleanupBatchSize, this.#config.maxMaintenanceBatches);
@@ -77,6 +104,7 @@ export class TelegramPollerService {
       state: this.#state,
       inFlight: this.#inFlight,
       consecutiveInfrastructureFailures: this.#infraState.consecutiveFailures,
+      infrastructureFailureCount: this.#infrastructureFailureCount,
       lastSuccessfulPollAt: this.#lastSuccessfulPollAt,
       lastProcessedAt: this.#lastProcessedAt,
       processedCount: this.#processedCount,
@@ -88,11 +116,19 @@ export class TelegramPollerService {
     };
   }
 
+  async onApplicationBootstrap(): Promise<void> {
+    await this.start();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.stop();
+  }
+
   async start(): Promise<void> {
     if (this.#started) return;
     if (!this.#handlerAvailable()) {
       this.#state = 'disabled';
-      return; // fail closed
+      return;
     }
     this.#started = true;
     this.#stopped = false;
@@ -109,14 +145,34 @@ export class TelegramPollerService {
     }
     this.#stopped = true;
     this.#state = 'stopping';
-    this.#cancelSleep.cancelled = true;
+    this.#currentSleepController?.abort();
     if (this.#maintenanceTimer !== null) {
       clearTimeout(this.#maintenanceTimer);
       this.#maintenanceTimer = null;
     }
-    if (this.#loopPromise !== null) {
-      await this.#loopPromise;
+
+    const pending: Promise<void>[] = [];
+    if (this.#loopPromise !== null) pending.push(this.#loopPromise);
+    if (this.#currentWorkPromise !== null) pending.push(this.#currentWorkPromise);
+    if (this.#maintenancePromise !== null) pending.push(this.#maintenancePromise);
+
+    let drained = pending.length === 0;
+    const completed = Promise.all(pending).then(() => {
+      drained = true;
+    });
+    const timeout = new Promise<void>((resolve) => {
+      setTimeout(resolve, this.#config.shutdownDrainMs);
+    });
+    await Promise.race([completed, timeout]);
+
+    if (!drained) {
+      throw new Error('Telegram poller shutdown drain timed out.');
     }
+
+    this.#loopPromise = null;
+    this.#currentWorkPromise = null;
+    this.#maintenancePromise = null;
+
     this.#started = false;
     this.#state = 'stopped';
   }
@@ -124,91 +180,135 @@ export class TelegramPollerService {
   async #runLoop(): Promise<void> {
     this.#state = 'running';
     while (!this.#stopped) {
-      // finalize exhausted sweep before claim cycle
+      let resultKind = 'idle';
+      let sweepFailed = false;
       try {
         await this.#inbox.finalizeExhausted(this.#config.cleanupBatchSize);
       } catch {
-        // infra failure handled below
+        sweepFailed = true;
       }
 
-      if (this.#stopped) break;
-      this.#inFlight = true;
-      let resultKind: string;
-      try {
-        const worker = this.#worker as TelegramWorkerService;
-        const result = await worker.runOnce();
-        resultKind = result.kind;
-        this.#lastSuccessfulPollAt = this.#now();
-        resetInfrastructureBackoff(this.#infraState);
-        switch (result.kind) {
-          case 'processed':
-            this.#processedCount += 1;
-            this.#lastProcessedAt = this.#now();
-            break;
-          case 'ignored':
-            this.#ignoredCount += 1;
-            break;
-          case 'retry_scheduled':
-            this.#retryCount += 1;
-            break;
-          case 'failed':
-            this.#failedCount += 1;
-            break;
-          case 'lease_lost':
-            this.#leaseLostCount += 1;
-            break;
-          default:
-            break;
-        }
-      } catch {
+      if (sweepFailed) {
         resultKind = 'infrastructure_error';
         incrementInfrastructureBackoff(this.#infraState);
-      } finally {
-        this.#inFlight = false;
+        this.#infrastructureFailureCount += 1;
+      } else if (!this.#stopped) {
+        this.#inFlight = true;
+        const work = (async () => {
+          try {
+            const worker = this.#worker as TelegramWorkerService;
+            const result = await worker.runOnce();
+            resultKind = result.kind;
+            const successfulCycle =
+              result.kind !== 'busy' &&
+              result.kind !== 'uncertain_commit' &&
+              result.kind !== 'infrastructure_error';
+            if (result.kind === 'infrastructure_error') {
+              incrementInfrastructureBackoff(this.#infraState);
+              this.#infrastructureFailureCount += 1;
+            }
+            if (successfulCycle) {
+              this.#lastSuccessfulPollAt = this.#now();
+              resetInfrastructureBackoff(this.#infraState);
+            }
+            switch (result.kind) {
+              case 'processed':
+                this.#processedCount += 1;
+                this.#lastProcessedAt = this.#now();
+                break;
+              case 'ignored':
+                this.#ignoredCount += 1;
+                break;
+              case 'retry_scheduled':
+                this.#retryCount += 1;
+                break;
+              case 'failed':
+                this.#failedCount += 1;
+                break;
+              case 'lease_lost':
+                this.#leaseLostCount += 1;
+                break;
+              default:
+                break;
+            }
+            if (result.reclaimed === true) {
+              this.#reclaimedCount += 1;
+            }
+          } catch {
+            resultKind = 'infrastructure_error';
+            incrementInfrastructureBackoff(this.#infraState);
+            this.#infrastructureFailureCount += 1;
+          } finally {
+            this.#inFlight = false;
+            this.#currentWorkPromise = null;
+          }
+        })();
+        this.#currentWorkPromise = work;
+        await work;
       }
 
       if (this.#stopped) break;
 
       if (resultKind === 'idle') {
         this.#state = 'idle';
-        this.#cancelSleep = { cancelled: false };
-        await this.#sleep(this.#config.idleIntervalMs, this.#cancelSleep);
-        if (this.#cancelSleep.cancelled) continue;
+        await this.#sleepFor(this.#config.idleIntervalMs);
+        if (this.#stopped) continue;
         this.#state = 'running';
       } else if (resultKind === 'infrastructure_error') {
         this.#state = 'backoff';
-        const delay = nextInfrastructureDelaySeconds(this.#infraState, this.#jitter());
-        this.#cancelSleep = { cancelled: false };
-        await this.#sleep(delay * 1000, this.#cancelSleep);
-        if (this.#cancelSleep.cancelled) continue;
+        let delaySeconds: number;
+        try {
+          delaySeconds = nextInfrastructureDelaySeconds(this.#infraState, this.#jitter());
+        } catch {
+          delaySeconds = 30;
+        }
+        await this.#sleepFor(delaySeconds * 1000);
+        if (this.#stopped) continue;
         this.#state = 'running';
       } else {
-        // yield to event loop under sustained traffic
-        this.#cancelSleep = { cancelled: false };
-        await this.#sleep(0, this.#cancelSleep);
+        await this.#sleepFor(0);
         this.#state = 'running';
       }
     }
     this.#state = 'stopped';
   }
 
+  async #sleepFor(ms: number): Promise<void> {
+    const controller = new AbortController();
+    this.#currentSleepController = controller;
+    try {
+      await this.#sleep(ms, controller.signal);
+    } finally {
+      this.#currentSleepController = null;
+    }
+  }
+
   #scheduleMaintenance(): void {
     const tick = async (): Promise<void> => {
       if (this.#stopped) return;
-      if (!this.#maintenanceRunning) {
-        this.#maintenanceRunning = true;
-        try {
-          await this.#retention.runOnce();
-        } catch {
-          // maintenance failure must not terminate worker
-        } finally {
-          this.#maintenanceRunning = false;
-        }
+      if (this.#maintenancePromise === null) {
+        const promise = (async () => {
+          this.#maintenanceRunning = true;
+          try {
+            await this.#retention.runOnce(() => this.#stopped);
+          } catch {
+            // Maintenance failure must not stop polling.
+          } finally {
+            this.#maintenanceRunning = false;
+            this.#maintenancePromise = null;
+          }
+        })();
+        this.#maintenancePromise = promise;
+        await promise;
       }
       if (!this.#stopped) {
-        this.#maintenanceTimer = setTimeout(tick, this.#config.maintenanceIntervalMs);
+        this.#maintenanceTimer = setTimeout(() => {
+          void tick();
+        }, this.#config.maintenanceIntervalMs);
       }
     };
-    this.#maintenanceTimer = setTimeout(tick, this.#config.maintenanceIntervalMs);
+    this.#maintenanceTimer = setTimeout(() => {
+      void tick();
+    }, this.#config.maintenanceIntervalMs);
   }
 }

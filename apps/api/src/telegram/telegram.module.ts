@@ -1,34 +1,69 @@
 import { Module } from '@nestjs/common';
-import type { DynamicModule } from '@nestjs/common';
+import type { DynamicModule, Provider } from '@nestjs/common';
 
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
+import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramWebhookController } from './telegram-webhook.controller.js';
 import { TelegramWebhookService } from './telegram-webhook.service.js';
+import { TelegramPollerService } from './telegram-poller.service.js';
+import { TelegramWorkerService } from './telegram-worker.service.js';
+import type { TelegramWorkerHandler } from './telegram-worker.service.js';
+import type { TelegramBotApiTransport } from './telegram.types.js';
 
 export interface TelegramModuleOptions {
   readonly enabled?: boolean;
   readonly http?: boolean;
+  readonly poller?: boolean;
+  readonly pollerHandler?: TelegramWorkerHandler;
+  readonly pollerTransport?: TelegramBotApiTransport;
+  readonly pollerHandlerAvailable?: () => boolean;
 }
 
-/**
- * Conditional Telegram HTTP boundary.
- *
- * The module stays inactive unless explicitly enabled. Controllers are only
- * registered for HTTP application contexts, so CLI contexts never expose the
- * webhook route.
- */
 @Module({})
 export class TelegramModule {
   static register(options: TelegramModuleOptions = {}): DynamicModule {
     const enabled = options.enabled === true;
     const http = options.http !== false;
+    const poller = enabled && options.poller === true;
+    const providers: Provider[] = [];
+    if (enabled) {
+      providers.push(TelegramInboxRepository, TelegramWebhookService, TelegramChatRepository);
+    }
+    if (poller) {
+      providers.push({
+        provide: TelegramPollerService,
+        inject: [TelegramInboxRepository, TelegramChatRepository],
+        useFactory: (inbox: TelegramInboxRepository, chat: TelegramChatRepository) => {
+          const handlerAvailable =
+            options.pollerHandlerAvailable ?? (() => options.pollerHandler !== undefined);
+          return new TelegramPollerService(inbox, chat, {
+            handlerAvailable,
+            ...(options.pollerHandler !== undefined
+              ? {
+                  workerFactory: () =>
+                    new TelegramWorkerService(inbox, chat, {
+                      handler: options.pollerHandler as TelegramWorkerHandler,
+                      ...(options.pollerTransport !== undefined ? { transport: options.pollerTransport } : {}),
+                      jitter: () => 0,
+                    }),
+                }
+              : {}),
+          });
+        },
+      });
+    }
+
     return {
       module: TelegramModule,
       imports: enabled ? [PrismaModule] : [],
       controllers: enabled && http ? [TelegramWebhookController] : [],
-      providers: enabled ? [TelegramInboxRepository, TelegramWebhookService] : [],
-      exports: enabled ? [TelegramWebhookService] : [],
+      providers,
+      exports: enabled
+        ? poller
+          ? [TelegramWebhookService, TelegramPollerService]
+          : [TelegramWebhookService]
+        : [],
     };
   }
 }
