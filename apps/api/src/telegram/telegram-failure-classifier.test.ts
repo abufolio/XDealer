@@ -33,4 +33,15 @@ describe('telegram failure classifier', () => {
   it('classifies unknown as unexpected', () => {
     expect(classifyWorkerError(new Error('boom'))).toBe('unexpected');
   });
+
+  it('classifies confirmed rollback before uncertain commit', () => {
+    expect(classifyWorkerError({ stage: 'before_commit' })).toBe('confirmed_rollback');
+    expect(classifyWorkerError({ rolledBack: true })).toBe('confirmed_rollback');
+    expect(classifyWorkerError({ commitOutcome: 'rolled_back' })).toBe('confirmed_rollback');
+  });
+
+  it('classifies genuinely uncertain commit', () => {
+    expect(classifyWorkerError({ stage: 'after_commit' })).toBe('uncertain_commit');
+    expect(classifyWorkerError({ commitOutcome: 'uncertain' })).toBe('uncertain_commit');
+  });
 });
