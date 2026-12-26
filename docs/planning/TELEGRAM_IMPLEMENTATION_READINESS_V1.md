@@ -268,7 +268,7 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 |---|---|---|
 | Pure TypeScript foundation | GO | None. Can proceed without DB, secrets or Telegram connectivity. |
 | Mock Bot API integration | GO | None. Requires the transport interface and mock implementation only. |
-| Durable PostgreSQL inbox | NO-GO | ODT-03 schema approval, migration review, retention approval and target preflight. DB-001 and DB-002 are closed. |
+| Durable PostgreSQL inbox | NO-GO for runtime | Phase 1B.1 schema, fifth migration and PostgreSQL verification are technically complete pending final owner acceptance. Runtime repository/poller/webhook implementation and target preflight remain open. DB-001 and DB-002 are closed. |
 | Account linking | NO-GO | Database approval plus ODT-02, ODT-03, ODT-09 and ODT-14. |
 | Telegram session exchange | NO-GO | Database approval plus ODT-02, ODT-03 and ODT-14. |
 | Mini App integration | NO-GO | ODT-01 and ODT-07; no Mini App activation without owner approval. |
@@ -327,8 +327,8 @@ Phase 1A adds isolated TypeScript components and mock-based tests only. It does 
 Owner approvals recorded on 2026-12-25:
 
 - ODT-01, ODT-02, ODT-04, ODT-05, ODT-06, ODT-07, ODT-08, ODT-09, ODT-10, ODT-12, ODT-13, ODT-14, ODT-15 and ODT-16 are approved.
-- ODT-03 and ODT-11 remain unresolved.
-- Database, schema, migration and retention approvals remain required before durable inbox work.
+- ODT-03, ODT-11 operational policy, retention, poller defaults, ingress contract and final schema were approved on 2026-12-26 (decisions A-F with corrections TG-R01 through TG-R08). Phase 1B.1 schema is implemented and verified; runtime work remains open.
+- Actual live Telegram connectivity, credential provisioning, webhook registration and operational verification remain pending separate authorization.
 - `initData` redaction and verification remain required before account linking or session exchange.
 - Real Telegram connectivity, webhook registration, production deployment and Mini App activation remain blocked.
 - Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
@@ -535,8 +535,8 @@ Approved decisions:
 
 Unresolved decisions:
 
-- ODT-03: Database schema, migrations and durable storage authorization.
-- ODT-11: BotFather ownership, bot username, token custody, rotation and operational connectivity.
+- ODT-03: approved 2026-12-26 for exactly two tables, one additive fifth migration and isolated verification; Phase 1B.1 technically complete pending final owner acceptance.
+- ODT-11: operational policy approved 2026-12-26; actual credential provisioning, live connectivity and operational verification remain pending separate authorization.
 
 Approval boundary:
 

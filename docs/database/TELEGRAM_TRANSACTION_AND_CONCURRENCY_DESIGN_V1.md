@@ -56,7 +56,7 @@ Canonical claim SQL: see `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1
 
 ### 3.2 Claim transaction
 
-1. Select one eligible `received` row with `next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp()` and `attempt_count < max` using `FOR UPDATE SKIP LOCKED`.
+1. Select one eligible `received` row with `COALESCE(next_attempt_at, received_at) <= clock_timestamp()` and `attempt_count < max`, ordered by `COALESCE(next_attempt_at, received_at), id`, using `FOR UPDATE SKIP LOCKED` (TG-R05 fairness correction).
 2. Increment `fencing_token`.
 3. Set `status = 'processing'`.
 4. Set `lease_owner` and `lease_expires_at`.

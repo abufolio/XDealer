@@ -1,6 +1,6 @@
 # Telegram Schema Proposal V1
 
-> **Canonical Phase 1B correction (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5 is the canonical Phase 1B schema. The original Phase 1B sections below had nullable-identity, status, timestamp, redundant-index and CHECK-consistency gaps. Sections 3 and 4 are replaced by a pointer summary; Phase 2 and Phase 5 proposals below remain draft planning only.
+> **Canonical Phase 1B implementation (2026-12-26):** Decisions A-F were approved with corrections TG-R01 through TG-R08. The canonical Phase 1B schema is implemented by migration `20261226130000_add_telegram_chat_and_webhook_inbox`; evidence is in `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md`. `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5 remains the canonical contract. The original Phase 1B sections below had nullable-identity, status, timestamp, redundant-index and CHECK-consistency gaps. Sections 3 and 4 are replaced by a pointer summary; Phase 2 and Phase 5 proposals below remain draft planning only.
 
 - **Status:** Documentation only. No schema, migration or database change is authorized.
 - **Branch:** `feat/telegram-bot-mvp`
@@ -92,7 +92,7 @@ The canonical Phase 1B `telegram_chats` table has 11 fields, 3 CHECK constraints
 
 ## 4. `telegram_webhook_updates` — superseded summary
 
-The canonical Phase 1B `telegram_webhook_updates` table has 20 fields and 9 CHECK constraints. Changes from the draft above: `event_type` and `reason_code` are nullable with a bounded ignored reason allowlist and identity/status/lease/terminal consistency CHECKs; `telegram_user_id` and `telegram_chat_id` are nullable only for ignored rows; `processed_at`/`failed_at` are replaced by one `terminal_at`; UUID PK plus unique `update_id` is retained; speculative user/event/received-at indexes are removed; claim, lease and cleanup partial indexes replace the single status index. Full contract: `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5.2 and Section 7.
+The canonical Phase 1B `telegram_webhook_updates` table has 20 fields and 12 CHECK constraints (15 CHECK constraints across both new tables after TG-R01 through TG-R04). Changes from the draft above: `event_type` and `reason_code` are nullable with a bounded ignored reason allowlist and identity/status/lease/terminal consistency CHECKs; `telegram_user_id` and `telegram_chat_id` are nullable only for ignored rows; `processed_at`/`failed_at` are replaced by one `terminal_at`; UUID PK plus unique `update_id` is retained; speculative user/event/received-at indexes are removed; claim, lease and cleanup partial indexes replace the single status index. Full contract: `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5.2 and Section 7.
 
 Original draft defect record: the old draft allowed `ignored` rows with no usable Telegram identity to fail NOT NULL identity columns; the old claim query could select terminal `failed` rows; retry logic incremented `attempt_count` twice; cleanup SQL was invalid PostgreSQL; and terminal timestamp handling was split across three columns.
 
@@ -365,11 +365,11 @@ Draft models for link challenges, replay markers and notification tables follow 
 
 TTL, eligibility expiry and physical deletion are separate concepts. Eligibility expiry controls whether a row can be used. TTL controls when it becomes eligible for cleanup. Physical deletion happens in bounded cleanup jobs.
 
-## 12. Blockers
+## 12. Blockers after Phase 1B.1
 
-- ODT-03 remains unresolved.
-- DB-001 is owner-accepted (closed 2026-12-25).
-- Migration review and clean migration drill are required.
-- Retention values are proposed, not approved.
-- Prisma partial index and constraint-name behavior remain unverified.
-- No schema, migration or database operation is authorized.
+- ODT-03 approved 2026-12-26 for Phase 1B.1; Phase 1B.1 technical completion is recorded separately from final owner acceptance.
+- DB-001 closed 2026-12-25; DB-002 closed 2026-12-26.
+- Fifth migration reviewed, replayed cleanly and upgraded from populated baseline; retained as evidence in the Phase 1B.1 implementation report.
+- Retention values approved 2026-12-26 (Phase 2/5 implementation not authorized).
+- Prisma partial unique/index behavior verified; the claim expression index and CHECK constraints remain documented custom SQL verified through PostgreSQL catalogs.
+- Phase 1B runtime implementation, live Telegram connectivity, deployment and Database Freeze remain not authorized.

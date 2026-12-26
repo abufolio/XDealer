@@ -1,24 +1,30 @@
 # Telegram Owner Decisions V1
 
-- **Status:** Readiness document. No decision is approved.
+- **Status:** Decision register. Decisions A-F for Phase 1B were approved by the Project Owner on 2026-12-26 (ODT-03 and ODT-11 operational policy included). Live Telegram connectivity remains not authorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Purpose:** Prepare owner decisions required for Phase 1B and later phases.
 - **Rule:** Architecture approval is not authorization for schema changes, migrations, database operations, real Telegram calls or deployment.
 
 ## Phase 1B canonical decision package
 
-The consolidated Phase 1B owner decision package (ODT-03 scope, ODT-11 custody and rotation, retention, poller defaults, ingress contract, final two-table schema) is in `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 11. Those items remain proposed, not approved. ODT-03 and ODT-11 stay unresolved.
+The consolidated Phase 1B owner decision package (ODT-03 scope, ODT-11 operational policy, retention, poller defaults, ingress contract, final two-table schema with corrections TG-R01 through TG-R08) is in `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 11. The Project Owner approved A-F on 2026-12-26. Actual live connectivity, credential provisioning and operational verification remain pending separate explicit authorization.
 
-## Approval status recorded 2026-12-25
+## Approval status recorded 2026-12-25 and 2026-12-26
 
-Approved:
+Approved on 2026-12-25:
 
 - ODT-01, ODT-02, ODT-04, ODT-05, ODT-06, ODT-07, ODT-08, ODT-09, ODT-10, ODT-12, ODT-13, ODT-14, ODT-15, ODT-16.
 
-Unresolved:
+Approved on 2026-12-26 (Phase 1B decisions A-F):
 
-- ODT-03: database schema, migrations and durable storage authorization.
-- ODT-11: BotFather ownership, bot username, token custody, rotation and operational connectivity.
+- A / ODT-03: exactly `telegram_chats`, `telegram_webhook_updates`, one additive fifth migration, User back-relation and isolated PostgreSQL 16 verification. No existing SQL table modification. No Phase 2 or Phase 5 tables.
+- B / ODT-11 operational policy: `@X_DealerBot`, Project Owner owns the bot, one bot for development and pilot, test bot deferred, backend-only secret custody, separate Bot API token and webhook secret, no credentials in Git/logs/AI conversations, documented rotation procedure, owner-only Telegram ID allowlist for initial live testing. Live connectivity, credential provisioning and real webhook registration remain pending separate explicit authorization.
+- C / Retention: 30 days after `terminal_at` for terminal updates; 30 days after `unlinked_at` for unlinked chats; 30 days after `users.deleted_at` for soft-deleted user chats; 30 days after `last_interaction_at` for never-linked guest chats; active linked chats while legitimately linked; 24 hours after expiry/consumption for link challenges; 10 minutes after expiry for replay markers; 90 days after terminal state for notification records. Phase 2/5 implementation is not authorized.
+- D / Poller defaults: single in-process poller, 1 s poll, 30 s lease, handler target below 2 s, max 5 attempts, backoff 2/4/8/16 s, jitter 0–999 ms, cleanup batch 100; increment `attempt_count` once per claim/reclaim; terminal states never auto-reclaimed; never shorten a legitimate Telegram `retry_after` to 60 seconds; preserve ODT-16.
+- E / Webhook ingress: exact path, header-only secret auth, 65,536-byte limit, strict UTF-8/JSON with duplicate-key rejection at every depth, raw duplicate secret-header rejection, compression rejection, safe error codes, no raw payload or credential logging. Nginx may return 413 before API authentication. Implementation is a later milestone.
+- F / Final schema approved with TG-R01 through TG-R08 corrections. Phase 1B.1 implementation is covered by `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md`.
+
+Still not authorized: real Telegram API connectivity, webhook registration, credential provisioning, webhook/poller/handler implementation, deployment, Database Freeze and any existing database access outside isolated disposable verification.
 
 Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
 
@@ -28,7 +34,7 @@ DB-003 is COMPLETE — migration replay confirmed.
 DB-004, DB-005 and DB-006 remain OPEN.
 No production-readiness gate is waived.
 
-## Confirmed operational decisions (partial; ODT-11 remains unresolved)
+## Confirmed operational decisions (ODT-11 operational policy approved 2026-12-26; live connectivity pending)
 
 Recorded on 2026-12-25 by the Project Owner. These confirm only the bot
 identity and topology. They do not approve token custody, rotation or
@@ -41,12 +47,11 @@ Confirmed:
 - One Telegram bot for the current development and initial pilot period.
 - A separate test bot is deferred.
 
-ODT-11 stays in the unresolved list. Token custody, rotation procedure and
-operational connectivity remain open and block real Telegram use.
+ODT-11 operational policy (backend-only custody, rotation procedure, owner Telegram ID allowlist, separate Bot API token and webhook secret) is approved on 2026-12-26. Actual credential provisioning, live connectivity, webhook registration and operational verification remain pending separate explicit authorization and block real Telegram use.
 
-## Proposed operational safeguards (not approved)
+## Approved operational safeguards (2026-12-26)
 
-Documented as proposals only. None is approved or implemented.
+Approved as operational policy; actual provisioning and live connectivity remain pending.
 
 - Backend-only secret storage.
 - No credentials in source control.

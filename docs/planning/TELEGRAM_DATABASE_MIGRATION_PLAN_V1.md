@@ -29,16 +29,16 @@ Use small, additive migrations. Do not combine Phase 1B, Phase 2 and Phase 5 tab
 
 ### Prerequisites
 
-- ODT-03 approval (proposed wording in canonical specification Section 11A).
+- ODT-03 approved 2026-12-26 (decision A + F with corrections TG-R01 through TG-R08).
 - DB-001 CLOSED (owner-accepted 2026-12-25); DB-002 CLOSED (owner-accepted 2026-12-26).
-- Retention policy approval for cleanup behavior (canonical Section 11C).
+- Retention policy approved 2026-12-26 (decision C).
 - Migration review.
 - Clean migration drill.
 
 ### Constraint validation
 
 - Verify `update_id` uniqueness and the bounded ignored reason allowlist.
-- Verify all 12 CHECK constraints (3 on chats, 9 on updates) by name and validation status.
+- Verify all 15 CHECK constraints (3 on chats, 12 on updates) by name and validation status.
 - Verify 4 unique indexes (3 chats, 1 updates) and 5 non-unique partial indexes by name and predicate.
 - Verify the single foreign key to `users` has ON DELETE SET NULL.
 
@@ -230,5 +230,5 @@ Before production use:
 - Architecture approval does not authorize migrations.
 - Architecture approval does not authorize database operations.
 - DB-001 is CLOSED (owner-accepted 2026-12-25). DB-002 is CLOSED (owner-accepted 2026-12-26). DB-003 is COMPLETE.
-- ODT-03 and retention approval remain unresolved.
+- ODT-03, retention, poller defaults, ingress contract and schema were approved on 2026-12-26 (decisions A-F with TG-R01 through TG-R08). Phase 1B.1 fifth migration is implemented and verified; Phase 1B runtime remains not implemented.
 - No migration execution is authorized by this document.

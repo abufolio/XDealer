@@ -1,11 +1,11 @@
 # Telegram Phase 1B Final Implementation Specification V1
 
-- **Status:** Canonical implementation specification and reconciliation (documentation only).
-- **Date:** 2026-12-26
-- **Branch:** `docs/telegram-phase-1b-final-spec`
+- **Status:** Canonical implementation specification. Decisions A-F were approved by the Project Owner on 2026-12-26 with technical corrections TG-R01 through TG-R08.
+- **Date:** 2026-12-26 (approval and correction update)
+- **Branch:** `docs/telegram-phase-1b-final-spec`; implementation branch `feat/telegram-phase-1b-schema`
 - **Baseline:** `origin/main` at `c7273f62d251a1cf2bc0b070b91992d0a23f082a` (4 migrations, 20 tables, 17 CHECK constraints, 144 PostgreSQL tests, 1471 total CI tests).
 - **Authority:** This document is the canonical Phase 1B contract. Where earlier Telegram documents conflict, this document controls. Earlier documents keep historical context and point here.
-- **Approval boundary:** This document does not approve ODT-03, ODT-11, retention values, a migration, database operations, real Telegram connectivity, or deployment. Database Freeze remains NO-GO.
+- **Approval boundary:** Decisions A-F are approved as recorded in Section 11. Approval covers only the two tables, one additive fifth migration, Prisma models, schema tests and isolated PostgreSQL 16 verification. Webhook implementation, poller, handlers, real Telegram connectivity, credential provisioning, webhook registration, deployment and Database Freeze remain not authorized. Database Freeze remains NO-GO.
 - **Scope:** Resolves TG-01 through TG-08 and the lease/fencing finding. Phase 1B is limited to two new tables: `telegram_chats` and `telegram_webhook_updates`.
 
 ## 0. Authoritative documents after this reconciliation
@@ -73,7 +73,7 @@ API precedence order (first match wins):
 6. Database acceptance unavailable (pool/connection/query failure) → **503**.
 7. New durable acceptance, authenticated duplicate, or durable ignored record → **200**.
 
-At the Nginx edge, `client_max_body_size 64k` may reject an oversized request with 413 before the API reads the secret. The status code stays 413. Use an explicit JSON 413 body at the edge to match the API shape.
+At the Nginx edge, `client_max_body_size 64k` can reject an oversized request with 413 before the API authenticates the secret. Document this behavior. The status code stays 413. Use an explicit JSON 413 body at the edge to match the API shape.
 
 Safe response bodies (no echo of header, body, IDs or errors):
 
@@ -117,7 +117,7 @@ Rules:
 - Never increment on duplicate acceptance.
 - Never exceed the configured cap (MVP default 5): claim and reclaim require `attempt_count < 5`.
 
-MVP operational defaults (proposed, pending owner decision D):
+MVP operational defaults (approved as decision D on 2026-12-26):
 
 - Single in-process poller (ODT-05).
 - Poll interval: 1 second.
@@ -125,7 +125,8 @@ MVP operational defaults (proposed, pending owner decision D):
 - Target handler budget: below 2 seconds.
 - Maximum attempts: 5.
 - Exponential backoff after attempts 1–4: 2, 4, 8, 16 seconds, plus bounded jitter 0–999 ms (injectable for deterministic tests).
-- Safe `retry_after`: only for transport rate limits. Delay is `clamp(retryAfterSeconds, backoff, 60 s)`. Invalid or huge values are capped at 60 s.
+- Cleanup batch size: 100.
+- Safe `retry_after` correction: never shorten a legitimate Telegram `retry_after` to 60 seconds. Schedule `max(backoff, retry_after)` when the delay is bounded. For unusually long provider-directed delays, use safe bounded scheduling (for example a stored future `next_attempt_at` or explicit deferred review) and never retry earlier than Telegram allows. Invalid or negative values fall back to normal bounded backoff. Preserve ODT-16.
 
 Crash during the final allowed attempt:
 
@@ -150,19 +151,21 @@ Crash during the final allowed attempt:
 
 All timestamps use `clock_timestamp()` for lease and finalization checks. Transaction-start `now()` can stay stale during a long transaction and accept an expired lease.
 
-**Durable idempotent acceptance** (one statement, autocommit or inside caller transaction):
+**Durable idempotent acceptance** (one statement, autocommit or inside caller transaction). TG-R08: capture one timestamp and use it for both `received_at` and a directly ignored row's `terminal_at`; do not call `clock_timestamp()` twice:
 
 ```sql
+WITH accepted AS (
+  SELECT clock_timestamp() AS at
+)
 INSERT INTO telegram_webhook_updates (
   id, update_id, update_type, schema_version, event_type, reason_code,
   telegram_user_id, telegram_chat_id, callback_query_id, payload,
   status, attempt_count, fencing_token, received_at, terminal_at
 )
-VALUES (
-  $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
-  $11, 0, 0, clock_timestamp(),
-  CASE WHEN $11 = 'ignored' THEN clock_timestamp() ELSE NULL END
-)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+       $11, 0, 0, accepted.at,
+       CASE WHEN $11 = 'ignored' THEN accepted.at ELSE NULL END
+FROM accepted
 ON CONFLICT (update_id) DO NOTHING
 RETURNING id, status;
 ```
@@ -171,7 +174,7 @@ RETURNING id, status;
 - Zero rows: duplicate. Read the existing row without writing; return 200.
 - Never use `ON CONFLICT DO UPDATE`.
 
-**Initial claim** (single statement; transaction committed before handler work):
+**Initial claim** (single statement; transaction committed before handler work). TG-R05 corrects fairness: order by effective ready time, so due retries cannot be postponed indefinitely by new updates:
 
 ```sql
 WITH candidate AS (
@@ -179,8 +182,8 @@ WITH candidate AS (
   FROM telegram_webhook_updates
   WHERE status = 'received'
     AND attempt_count < 5
-    AND (next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp())
-  ORDER BY next_attempt_at NULLS FIRST, received_at, id
+    AND COALESCE(next_attempt_at, received_at) <= clock_timestamp()
+  ORDER BY COALESCE(next_attempt_at, received_at), id
   FOR UPDATE SKIP LOCKED
   LIMIT 1
 )
@@ -339,7 +342,7 @@ Zero rows on any conditional finalization, retry, failure, ignored or renewal me
 
 ## 4. TG-05 and TG-04 — Retention and cleanup
 
-### 4.1 Proposed retention policy (not approved)
+### 4.1 Approved retention policy (owner approved C, 2026-12-26)
 
 | Data | Anchor timestamp | Retention | Phase |
 |---|---|---|---|
@@ -353,7 +356,7 @@ Zero rows on any conditional finalization, retry, failure, ignored or renewal me
 | Replay markers | `expires_at` | 10 minutes after expiry | 2 |
 | Notification intents and deliveries | terminal time | 90 days | 5 |
 
-All values above are proposals requiring owner decision C. No approval is recorded here.
+These values are approved as decision C on 2026-12-26. Approval of future-phase retention does not authorize implementation of Phase 2 or Phase 5 now.
 
 ### 4.2 Timestamp design rules
 
@@ -376,6 +379,8 @@ User deletion:
 - If a hard user deletion path is ever added, `ON DELETE SET NULL` clears `user_id` but does **not** set `unlinked_at`. To prevent indefinite retention, the guest fallback rule (`user_id IS NULL AND unlinked_at IS NULL AND last_interaction_at < cutoff`) deletes the row after 30 days of inactivity. Any future hard-delete module must also set `unlinked_at` in the same transaction for clean semantics. This is an explicit future dependency, not implemented here.
 
 Re-link: a chat row has unique `telegram_chat_id`, unique `telegram_user_id`, and at most one linked row per `user_id`. Re-link clears `unlinked_at` and sets `user_id`.
+
+Future unlink and deletion requirement (not implemented in Phase 1B.1): an explicit unlink transaction must set `user_id = NULL`, set `unlinked_at = clock_timestamp()`, and set `notifications_enabled = false` before or with the unlink. Account deletion handling must do the same for affected chats or rely on soft-deletion cleanup, and must not keep notifications enabled for deleted users. No notification CHECK constraint is added that would break `ON DELETE SET NULL`. Account linking, unlink and deletion handlers are later milestones.
 
 ### 4.3 Reference cleanup SQL (PostgreSQL 16, batch 100)
 
@@ -496,13 +501,16 @@ Constraints:
 - CHECK `telegram_webhook_updates_reason_code_check`: `reason_code IS NULL OR reason_code IN ('unsupported_update_type', 'unsupported_chat_type', 'unsupported_message', 'unsupported_command', 'unsupported_callback', 'linking_disabled')`.
 - CHECK `telegram_webhook_updates_reason_pair_check`: `(status = 'ignored') = (reason_code IS NOT NULL)`.
 - CHECK `telegram_webhook_updates_terminal_pair_check`: `(status IN ('processed', 'ignored', 'failed')) = (terminal_at IS NOT NULL)`.
-- CHECK `telegram_webhook_updates_lease_pair_check`: `(status = 'processing') = (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)`.
+- CHECK `telegram_webhook_updates_lease_pair_check` (TG-R01): `((status = 'processing' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL) OR (status <> 'processing' AND lease_owner IS NULL AND lease_expires_at IS NULL))`.
+- CHECK `telegram_webhook_updates_next_attempt_check` (TG-R02): `next_attempt_at IS NULL OR status = 'received'`.
+- CHECK `telegram_webhook_updates_payload_object_check` (TG-R03): `jsonb_typeof(payload) = 'object'` (payload stays NOT NULL).
+- CHECK `telegram_webhook_updates_update_id_check` (TG-R04): `update_id > 0`.
 
 Indexes:
 
 - PK `id`.
 - Unique constraint `update_id`.
-- Partial index `telegram_webhook_updates_received_claim_idx ON (next_attempt_at, received_at, id) WHERE status = 'received'`.
+- Partial expression index (TG-R05) `telegram_webhook_updates_received_claim_idx ON ((COALESCE(next_attempt_at, received_at)), id) WHERE status = 'received'`. This expression index is custom SQL; Prisma schema does not safely represent it, so it is verified through PostgreSQL catalogs.
 - Partial index `telegram_webhook_updates_processing_lease_idx ON (lease_expires_at, received_at, id) WHERE status = 'processing'`.
 - Partial index `telegram_webhook_updates_terminal_cleanup_idx ON (terminal_at, id) WHERE status IN ('processed', 'ignored', 'failed')`.
 
@@ -578,6 +586,22 @@ Required implementation strategy:
 
 Logging/rejection rules: never log the body, headers, update JSON, message text, tokens or secrets. Log route, outcome code, request ID, duration and safe error code only. All rejection paths use the safe bodies in Section 2.3.
 
+### 5.4 Prisma back-relation (TG-R07)
+
+The existing `User` model gets only the back-relation `telegramChats TelegramChat[]`. A list relation is used because PostgreSQL enforces at most one linked chat per user with the partial unique index `telegram_chats_user_id_linked_unique`; Prisma one-to-one syntax requires full uniqueness on the foreign key and cannot represent the partial predicate. No SQL column, index or constraint is added to `users`. The database partial index remains the enforcement point.
+
+### 5.5 Foreign-key locking and deployment (TG-R06)
+
+Adding the FK `telegram_chats.user_id -> users(id)` requires a lock on the referenced `users` table. Adding the two new Telegram tables does not modify existing tables, but it is not lock-free on `users`. PostgreSQL takes a `SHARE ROW EXCLUSIVE` lock on the referenced table while it adds the foreign-key constraint. This lock blocks concurrent writes to `users` for the duration of the constraint creation.
+
+Deployment rules:
+
+- Run the migration in a low-traffic maintenance window for environments with active writes.
+- Set a bounded `lock_timeout` (for example `SET LOCAL lock_timeout = '5s'`) inside the migration transaction so lock contention fails fast instead of queueing all later queries behind the lock.
+- Keep the migration transaction short. Do not mix it with data backfill or runtime work.
+- After a timeout failure, retry during a quieter window; do not use `db push` or edit migration history.
+- The two tables start empty and no existing rows are touched.
+
 ## 7. Additional finding — Lease and fencing corrections
 
 - Every conditional finalization, retry, failure, ignore and renewal checks: exact `id`, `status = 'processing'`, `lease_owner = worker`, `fencing_token = token`, and `lease_expires_at > clock_timestamp()`.
@@ -591,19 +615,19 @@ Logging/rejection rules: never log the body, headers, update JSON, message text,
 
 | Parameter | Value | Status |
 |---|---|---|
-| Webhook path | `POST /api/v1/telegram/webhook` | Proposed with TG-01 contract |
-| Secret header | `X-Telegram-Bot-Api-Secret-Token` | Proposed (ODT-06 approved header auth) |
+| Webhook path | `POST /api/v1/telegram/webhook` | Approved E |
+| Secret header | `X-Telegram-Bot-Api-Secret-Token` | Approved E (ODT-06) |
 | Secret format | 1–256 chars `A-Z a-z 0-9 _ -` | Reuse Phase 1A validator |
-| Body limit | 65,536 bytes at Nginx and API | Proposed with ingress decision E |
-| Content type | `application/json` (optional `charset=utf-8`) | Proposed |
-| Compression | Reject non-identity `Content-Encoding` with 415 | Proposed |
-| Poll interval | 1 s | Proposed default D |
-| Lease duration | 30 s | Proposed default D |
-| Handler budget | < 2 s | Proposed default D |
-| Max attempts | 5 | Proposed default D |
-| Backoff | 2, 4, 8, 16 s + 0–999 ms jitter | Proposed default D |
-| `retry_after` | clamp to `[backoff, 60 s]`, transport only | Proposed default D |
-| Claim order | `next_attempt_at NULLS FIRST, received_at, id` | Canonical |
+| Body limit | 65,536 bytes at Nginx and API | Approved E |
+| Content type | `application/json` (optional `charset=utf-8`) | Approved E |
+| Compression | Reject non-identity `Content-Encoding` with 415 | Approved E |
+| Poll interval | 1 s | Approved D |
+| Lease duration | 30 s | Approved D |
+| Handler budget | < 2 s | Approved D |
+| Max attempts | 5 | Approved D |
+| Backoff | 2, 4, 8, 16 s + 0–999 ms jitter | Approved D |
+| `retry_after` | Never shorten a legitimate `retry_after`; bounded scheduling or explicit deferral | Approved D with correction |
+| Claim order | `COALESCE(next_attempt_at, received_at), id` | Approved F TG-R05 |
 
 ## 9. Schema and index inventory summary
 
@@ -616,7 +640,7 @@ Logging/rejection rules: never log the body, headers, update JSON, message text,
 | Non-unique partial indexes | 5 (2 chats cleanup, 3 updates claim/lease/cleanup) |
 | Explicit indexes excluding primary keys | 9 |
 | Foreign keys | 1 (`telegram_chats.user_id -> users.id`, ON DELETE SET NULL) |
-| CHECK constraints | 12 (3 chats, 9 updates) |
+| CHECK constraints | 15 (3 chats, 12 updates) |
 | Existing tables modified | 0 |
 
 ## 10. Canonical test matrix
@@ -647,7 +671,7 @@ HTTP integration tests (full app, no real Telegram):
 - Existing API suite remains green (global parser regression test at existing body behavior).
 
 PostgreSQL integration tests:
-- All 12 CHECK constraints accept valid and reject invalid rows (exact constraint name, SQLSTATE 23514).
+- All 15 new CHECK constraints accept valid and reject invalid rows (exact constraint name, SQLSTATE 23514).
 - Unique `update_id`; partial unique linked chat per user; unique chat and Telegram user IDs.
 - Idempotent acceptance under concurrency creates one row.
 - Concurrent workers claim distinct eligible rows with `FOR UPDATE SKIP LOCKED`.
@@ -664,7 +688,7 @@ PostgreSQL integration tests:
 - Cleanup deletes only terminal rows older than cutoff, in bounded batches, and never active/retryable/newly finalized rows.
 - Chat unlink sets `user_id = NULL` and `unlinked_at`; re-link clears `unlinked_at`; one linked chat per user enforced; FK SET NULL behavior documented and does not set `unlinked_at`; guest fallback cleanup applies.
 - Soft-deleted user chat cleanup uses `users.deleted_at`.
-- Migration replay: 4 existing migrations + 1 additive Telegram migration applies cleanly on disposable PostgreSQL 16; second deploy no-op; existing 1471 tests still pass; new constraints/indexes verified by catalog; count changes: 22 tables, 17+12=29 CHECK constraints, index counts +9.
+- Migration replay: 4 existing migrations + 1 additive Telegram migration applies cleanly on disposable PostgreSQL 16; second deploy no-op; existing 1471 tests still pass; new constraints/indexes verified by catalog; count changes: 22 tables, 17+15=32 CHECK constraints, index counts +9.
 
 Infrastructure tests:
 - Nginx config policy: webhook exact location has 64k limit and JSON 413 body; no per-IP webhook limiter; duplicate secret header forwarded through real Nginx to API returns 401; oversized body through Nginx returns 413; normal API routes keep `client_max_body_size 25m`.
@@ -672,7 +696,9 @@ Infrastructure tests:
 - Mock Bot API transport only in automated tests; no real Telegram requests.
 - CI PostgreSQL job applies migrations and runs the full suite.
 
-## 11. Owner decision package (proposed, not approved)
+## 11. Owner decision package (approved 2026-12-26 with corrections)
+
+Approval record: the Project Owner approved decisions A-F on 2026-12-26 with technical corrections TG-R01 through TG-R08. Decision E keeps the 413-at-Nginx-before-authentication note. Decision D corrects `retry_after` so a legitimate provider delay is never shortened to 60 seconds. Decision F adopts the corrected expressions in Sections 3 and 5. Text below records the original proposal and final wording; the approval record above controls.
 
 ### A. ODT-03 — Phase 1B schema and migration authorization
 
@@ -701,7 +727,7 @@ Infrastructure tests:
 
 ### D. Poller operational defaults
 
-- Recommended option: single in-process poller (ODT-05 approved), 1 s poll, 30 s lease, <2 s handler budget, max 5 attempts, backoff 2/4/8/16 s, jitter 0–999 ms, bounded `retry_after` clamp 60 s.
+- Recommended option: single in-process poller (ODT-05 approved), 1 s poll, 30 s lease, <2 s handler budget, max 5 attempts, backoff 2/4/8/16 s, jitter 0–999 ms, no shortening of a legitimate `retry_after`; use bounded scheduling or explicit deferral for long provider delays.
 - Justification: simple, matches single-instance pilot, bounded work and recovery.
 - Proposed approval wording: "Approve the Phase 1B poller defaults in Section 3.2 and Section 8 of the final specification."
 - Remaining risks: multi-instance behavior later requires shared claim (already DB-based) and monitoring.
@@ -717,19 +743,19 @@ Infrastructure tests:
 
 ### F. Final two-table database schema proposal
 
-- Recommended option: Section 5 schema (31 fields, 12 CHECK constraints, 4 unique indexes, 5 partial non-unique indexes, 1 FK).
+- Recommended option: Section 5 schema as corrected by TG-R01 through TG-R08 (31 fields, 15 CHECK constraints, 4 unique indexes, 5 partial non-unique indexes, 1 FK).
 - Justification: minimal, no existing table change, supports lifecycle, fencing, ignored compatibility and retention.
 - Proposed approval wording: "Approve the canonical two-table schema in Section 5 as the Phase 1B migration contract."
 - Remaining risks: exact Prisma representation and generated SQL must be reviewed in 1B.1; catalog verification required.
 - Required before: schema implementation (1B.1).
 
-Do not read this package as approval. ODT-03, ODT-11, retention and these decisions remain unapproved until the Project Owner records a decision.
+Approval record: ODT-03 (A), ODT-11 operational policy (B), retention (C), poller defaults (D), webhook ingress (E) and final schema with corrections (F) are approved on 2026-12-26. Actual live Telegram connectivity, credential provisioning and operational verification remain pending separate explicit authorization.
 
 ## 12. Implementation sequence (after owner approval)
 
 | Milestone | Scope | Dependencies | Expected files | Acceptance |
 |---|---|---|---|---|
-| 1B.1 | Two-table additive migration, Prisma models, constraint tests, disposable replay | ODT-03 (A), schema approval (F), retention policy direction (C) | `apps/api/prisma/schema.prisma`, new migration directory, new `*.pg.test.ts`, vitest config entry | 5 migrations apply cleanly; 22 tables; 29 CHECK constraints; catalog checks; second deploy no-op |
+| 1B.1 | Two-table additive migration, Prisma models, constraint tests, disposable replay | Approved A, F with corrections, C | `apps/api/prisma/schema.prisma`, new migration directory, new `*.pg.test.ts`, vitest config entry | 5 migrations apply cleanly; 22 tables; 32 CHECK constraints; catalog checks; second deploy no-op |
 | 1B.2 | Durable inbox repository and chat state repository using Section 3 SQL | 1B.1 | `apps/api/src/telegram/*repository*.ts`, PG tests | Concurrent idempotent acceptance, claim, reclaim, fencing, exhaustion, cleanup tests pass |
 | 1B.3 | Webhook controller, raw header duplicate check, strict JSON decoder, 64 KiB API ingress, Nginx route, safe errors and redaction | 1B.2, ingress approval (E), ODT-06 | `apps/api/src/telegram/telegram.controller.ts`, parser module, app factory parser order, Nginx config, HTTP tests | All 400/401/413/415/503/200 cases and duplicate header/body boundary tests pass |
 | 1B.4 | In-process poller, lease renewal, retry/backoff, exhaustion sweep, graceful shutdown, mock transport wiring | 1B.2, defaults approval (D), ODT-05 | poller/handler service files, shutdown hooks | `test:pg` + concurrency tests; idle loop stoppable; no transaction around network call |
@@ -740,9 +766,11 @@ Do not read this package as approval. ODT-03, ODT-11, retention and these decisi
 
 No circular requirements: ODT-03 and schema approval unlock 1B.1; ODT-11 is only needed at 1B.8. DB-004, DB-005 and DB-006 are not prerequisites for the basic Phase 1B inbox.
 
-## 13. Open items and non-approvals
+## 13. Open items and non-approvals after 2026-12-26 approval
 
-- ODT-03, ODT-11, retention policy, poller defaults, ingress contract and final schema in Section 11 are proposed only.
+- Decisions A-F are approved on 2026-12-26, with technical corrections TG-R01 through TG-R08. ODT-03 and ODT-11 operational policy are approved; live connectivity, credential provisioning and operational verification remain pending separate authorization.
+- Retention values are approved. Phase 2 and Phase 5 implementation is not authorized.
+- Schema approval covers only the two tables and one additive fifth migration. Webhook, poller, handlers and Nginx changes remain later milestones.
 - Database Freeze remains NO-GO; no production deployment is authorized.
 - Account linking, `initData` session exchange, notifications and Mini App activation remain out of Phase 1B.
-- No real Telegram API call, webhook registration, secret use or database operation is performed by this document.
+- The only database operations authorized are isolated disposable PostgreSQL 16 verification databases.
