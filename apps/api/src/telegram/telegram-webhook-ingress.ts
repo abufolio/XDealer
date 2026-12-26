@@ -77,6 +77,11 @@ export type TelegramWebhookIngressRejectionReason =
   | 'invalid_json'
   | 'invalid_update';
 
+export type TelegramWebhookDurablyAcceptableResult = Extract<
+  TelegramWebhookIngressResult,
+  { readonly kind: 'accepted' | 'ignored' }
+>;
+
 export type TelegramWebhookIngressResult =
   | {
       readonly kind: 'accepted';
