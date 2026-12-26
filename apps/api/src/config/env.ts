@@ -100,6 +100,7 @@ export interface OtpDeliveryConfig {
 
 export interface TelegramConfig {
   readonly enabled: boolean;
+  readonly pollerEnabled: boolean;
   readonly botToken: string | undefined;
   readonly webhookSecret: string | undefined;
 }
@@ -920,6 +921,18 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let telegramPollerEnabled = false;
+  const rawTelegramPollerEnabled = readOptional(source, 'TELEGRAM_POLLER_ENABLED', add);
+  if (rawTelegramPollerEnabled !== undefined) {
+    if (rawTelegramPollerEnabled === 'true') {
+      telegramPollerEnabled = true;
+    } else if (rawTelegramPollerEnabled === 'false') {
+      telegramPollerEnabled = false;
+    } else {
+      add({ key: 'TELEGRAM_POLLER_ENABLED', reason: 'must be true or false' });
+    }
+  }
+
   let telegramBotToken: string | undefined;
   const rawTelegramBotToken = readOptional(source, 'TELEGRAM_BOT_TOKEN', add);
   if (rawTelegramBotToken !== undefined) {
@@ -983,6 +996,13 @@ export function validateConfig(source: EnvSource): AppConfig {
       });
     }
   }
+  if (telegramPollerEnabled && !telegramEnabled) {
+    add({
+      key: 'TELEGRAM_POLLER_ENABLED',
+      reason: 'requires TELEGRAM_ENABLED=true',
+    });
+  }
+
   if (
     rawTelegramBotToken !== undefined &&
     rawTelegramWebhookSecret !== undefined &&
@@ -1028,6 +1048,7 @@ export function validateConfig(source: EnvSource): AppConfig {
     },
     telegram: {
       enabled: telegramEnabled,
+      pollerEnabled: telegramPollerEnabled,
       botToken: telegramBotToken,
       webhookSecret: telegramWebhookSecret,
     },
