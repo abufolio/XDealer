@@ -23,6 +23,51 @@ export type TelegramWorkerIgnoredReason = (typeof TELEGRAM_WORKER_IGNORED_REASON
 
 export type TelegramDbClient = PrismaService | Prisma.TransactionClient;
 
+/** Snapshot of the inbox row whose lease is being finalized in the current transaction. */
+export interface TelegramInboxCompletionSource {
+  readonly id: string;
+  readonly updateId: bigint;
+  readonly updateType: string;
+  readonly schemaVersion: number;
+  readonly eventType: string | null;
+  readonly telegramUserId: bigint | null;
+  readonly telegramChatId: bigint | null;
+  readonly callbackQueryId: string | null;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly leaseOwner: string;
+  readonly fencingToken: bigint;
+}
+
+export interface TelegramCompletionBinding {
+  readonly inboxId: string;
+  readonly updateId: bigint;
+  readonly leaseOwner: string;
+  readonly fencingToken: bigint;
+}
+
+/** Only completeWithDomain registers a binding for its transaction. */
+const activeCompletionBindings = new WeakMap<object, TelegramCompletionBinding>();
+
+export function registerTelegramCompletionBinding(
+  tx: object,
+  binding: TelegramCompletionBinding,
+): void {
+  if (activeCompletionBindings.has(tx)) {
+    throw new Error('Telegram completion binding already exists for this transaction.');
+  }
+  activeCompletionBindings.set(tx, binding);
+}
+
+export function getTelegramCompletionBinding(
+  tx: object,
+): TelegramCompletionBinding | undefined {
+  return activeCompletionBindings.get(tx);
+}
+
+export function clearTelegramCompletionBinding(tx: object): void {
+  activeCompletionBindings.delete(tx);
+}
+
 export class TelegramRepositoryValidationError extends Error {
   constructor(
     readonly code: string,

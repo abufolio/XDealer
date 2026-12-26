@@ -39,6 +39,18 @@ describe('Telegram repository input validation without a database', () => {
     await expect(inbox.acceptUpdate({ ...validEvent, eventType: 'callback.language', updateType: 'message' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(inbox.acceptUpdate({ ...validEvent, payload: { kind: 'command', command: 'help' } })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(inbox.acceptUpdate({ ...validEvent, eventType: 'command.start.link', payload: { kind: 'start_link', challengeTokenHash: 'not-a-hash' } })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, telegramUserId: 99 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    const callback = {
+      updateId: 101,
+      updateType: 'callback_query',
+      schemaVersion: 1,
+      eventType: 'callback.language',
+      telegramUserId: 100,
+      chatId: 100,
+      payload: { kind: 'language_callback', language: 'ru', callbackQueryId: 'cb-1' },
+    };
+    await expect(inbox.acceptUpdate({ ...callback, telegramUserId: 99 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...callback, chatId: 99 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
   });
 
   it('rejects invalid ignored input, fences, retry delays and error codes before DB access', async () => {
@@ -56,12 +68,37 @@ describe('Telegram repository input validation without a database', () => {
     await expect(inbox.completeWithDomain({ ...validFence, id: 'not-a-uuid' }, async () => 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
   });
 
-  it('rejects invalid chat identities, language values and cleanup batch sizes before DB access', async () => {
+  it('rejects invalid chat identities, unguarded language mutations and cleanup batch sizes before DB access', async () => {
     await expect(chats.ensurePrivateChat({ telegramChatId: 10, telegramUserId: 11 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(chats.ensurePrivateChat({ telegramChatId: 0, telegramUserId: 0 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(chats.findByTelegramChatId(Number.MAX_SAFE_INTEGER + 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
-    await expect(chats.applyLanguagePreference({ telegramChatId: 10, telegramUserId: 10 }, 'en' as never, 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
-    await expect(chats.applyLanguagePreference({ telegramChatId: 10, telegramUserId: 10 }, 'ru', 0)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    const source = {
+      id: '10000000-0000-4000-8000-000000000002',
+      updateId: 12n,
+      updateType: 'callback_query',
+      schemaVersion: 1,
+      eventType: 'callback.language',
+      telegramUserId: 10n,
+      telegramChatId: 10n,
+      callbackQueryId: 'cb-12',
+      payload: { kind: 'language_callback', language: 'ru' },
+      leaseOwner: 'worker-a',
+      fencingToken: 1n,
+    };
+    await expect(
+      chats.applyLanguagePreference(
+        { telegramChatId: 10, telegramUserId: 10 },
+        source,
+        {} as never,
+      ),
+    ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(
+      chats.applyLanguagePreference(
+        { telegramChatId: 10, telegramUserId: 10 },
+        { ...source, updateId: 0n },
+        {} as never,
+      ),
+    ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(chats.cleanupExpiredChats(101)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
   });
 });

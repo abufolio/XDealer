@@ -9,14 +9,19 @@ import {
   assertBatchSize,
   assertSafePositiveInteger,
   assertUuid,
+  getTelegramCompletionBinding,
   isRecord,
   parseBigIntColumn,
   parseDateColumn,
   parseNullableDateColumn,
   parseNullableString,
+  parseJsonObject,
+  parseNumberColumn,
   parseString,
   type TelegramDbClient,
+  type TelegramInboxCompletionSource,
 } from './telegram-repository.shared.js';
+import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
 import type { TelegramLocale } from './telegram.types.js';
 
 export interface TelegramPrivateChatIdentity {
@@ -62,6 +67,21 @@ const CHAT_RETURNING_COLUMNS = Prisma.raw(
     '"last_interaction_at", "unlinked_at", "created_at"',
 );
 
+type RawInboxLanguageSource = {
+  id: unknown;
+  update_id: unknown;
+  update_type: unknown;
+  schema_version: unknown;
+  event_type: unknown;
+  telegram_user_id: unknown;
+  telegram_chat_id: unknown;
+  callback_query_id: unknown;
+  payload: unknown;
+  status: unknown;
+  lease_owner: unknown;
+  fencing_token: unknown;
+};
+
 function mapChatRow(raw: RawChatRow): TelegramChatRow {
   const id = parseString(raw.id);
   assertUuid(id, 'CHAT_ID');
@@ -102,21 +122,39 @@ function validatePrivateIdentity(input: unknown): {
   return { chatId: BigInt(chatId), userId: BigInt(userId) };
 }
 
-function validateLocale(value: unknown): TelegramLocale {
-  if (value !== 'uz-Latn' && value !== 'ru') {
-    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_INVALID');
+function validateCompletionSourceShape(source: unknown): TelegramInboxCompletionSource {
+  if (!isRecord(source)) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
   }
-  return value;
+  assertUuid(source.id, 'INBOX_ID');
+  const updateId = source.updateId;
+  if (typeof updateId !== 'bigint' || updateId <= 0n || updateId > 9223372036854775807n) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+  }
+  const leaseOwner = source.leaseOwner;
+  if (typeof leaseOwner !== 'string' || leaseOwner.length === 0) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+  }
+  const fencingToken = source.fencingToken;
+  if (typeof fencingToken !== 'bigint' || fencingToken <= 0n) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+  }
+  const payload = source.payload;
+  if (!isRecord(payload)) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+  }
+  return source as unknown as TelegramInboxCompletionSource;
 }
 
-function validateSourceUpdateId(value: unknown): bigint {
-  if (typeof value === 'bigint') {
-    if (value <= 0n || value > 9223372036854775807n) {
-      throw new TelegramRepositoryValidationError('TELEGRAM_UPDATE_ID_INVALID');
-    }
-    return value;
+function languageFromPayload(payload: Readonly<Record<string, unknown>>): TelegramLocale {
+  if (payload.kind !== 'language_callback') {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
   }
-  return BigInt(assertSafePositiveInteger(value, 'UPDATE_ID'));
+  const language = payload.language;
+  if (language !== 'uz-Latn' && language !== 'ru') {
+    throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+  }
+  return language;
 }
 
 /**
@@ -283,42 +321,98 @@ export class TelegramChatRepository {
   }
 
   /**
-   * Apply a language callback with a stale-update guard.
+   * Apply the language stored in a verified inbox language callback.
    *
-   * The chat row is locked FOR UPDATE, then the source inbox row is checked.
-   * If a newer processed language callback for this chat exists by
-   * (received_at, update_id), the older delayed retry does not overwrite the
-   * newer language choice. received_at is the primary ordering key; update_id
-   * is only a tie-breaker, so this does not assume update_id is permanently
-   * monotonic. The guard depends on the processed inbox row still being
-   * retained (30-day retention). A complete guarantee independent of inbox
-   * retention would need a dedicated chat ordering field and a future
-   * migration; none is created here.
+   * This method is intentionally usable only inside an active
+   * completeWithDomain transaction. The source snapshot must match the
+   * transaction's registered fence binding and the locked processing inbox
+   * row. The language is derived from that verified row, never from caller
+   * input. Timestamp ordering runs entirely inside PostgreSQL with native
+   * TIMESTAMPTZ microsecond precision, using (received_at, update_id) tuple
+   * comparison. received_at is primary; update_id is a deterministic
+   * tie-breaker only. The guard depends on retained processed inbox history
+   * (30-day retention); see the specification for the residual limitation.
    */
   async applyLanguagePreference(
     identity: TelegramPrivateChatIdentity | unknown,
-    language: TelegramLocale | unknown,
-    sourceUpdateId: number | bigint,
-    tx?: Prisma.TransactionClient,
+    source: TelegramInboxCompletionSource | unknown,
+    tx: Prisma.TransactionClient,
   ): Promise<TelegramLanguageApplyResult> {
     const { chatId, userId } = validatePrivateIdentity(identity);
-    const locale = validateLocale(language);
-    const sourceId = validateSourceUpdateId(sourceUpdateId);
-    if (tx !== undefined) {
-      return this.applyLanguagePreferenceInTransaction(tx, chatId, userId, locale, sourceId);
+    const verifiedSource = validateCompletionSourceShape(source);
+    if (typeof tx !== 'object' || tx === null) {
+      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_COMPLETION_REQUIRED');
     }
-    return this.transaction((innerTx) =>
-      this.applyLanguagePreferenceInTransaction(innerTx, chatId, userId, locale, sourceId),
-    );
-  }
+    const binding = getTelegramCompletionBinding(tx);
+    if (
+      binding === undefined ||
+      binding.inboxId !== verifiedSource.id ||
+      binding.updateId !== verifiedSource.updateId ||
+      binding.leaseOwner !== verifiedSource.leaseOwner ||
+      binding.fencingToken !== verifiedSource.fencingToken
+    ) {
+      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_COMPLETION_REQUIRED');
+    }
 
-  private async applyLanguagePreferenceInTransaction(
-    tx: Prisma.TransactionClient,
-    chatId: bigint,
-    userId: bigint,
-    language: TelegramLocale,
-    sourceUpdateId: bigint,
-  ): Promise<TelegramLanguageApplyResult> {
+    const sourceRows = await tx.$queryRaw<RawInboxLanguageSource[]>(Prisma.sql`
+      SELECT
+        "id", "update_id", "update_type", "schema_version", "event_type",
+        "telegram_user_id", "telegram_chat_id", "callback_query_id", "payload",
+        "status", "lease_owner", "lease_expires_at", "fencing_token"
+      FROM "telegram_webhook_updates"
+      WHERE "id" = ${verifiedSource.id}::uuid
+        AND "update_id" = ${verifiedSource.updateId}::bigint
+        AND "status" = 'processing'
+        AND "lease_owner" = ${verifiedSource.leaseOwner}
+        AND "fencing_token" = ${verifiedSource.fencingToken}::bigint
+        AND "lease_expires_at" > clock_timestamp()
+    `);
+    if (sourceRows.length !== 1) {
+      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+    }
+    const row = sourceRows[0] as RawInboxLanguageSource;
+    const rowId = parseString(row.id);
+    const rowUpdateId = parseBigIntColumn(row.update_id);
+    const rowSchemaVersion = parseNumberColumn(row.schema_version);
+    const rowEventType = parseNullableString(row.event_type);
+    const rowUpdateType = parseString(row.update_type);
+    const rowUserId = row.telegram_user_id === null ? null : parseBigIntColumn(row.telegram_user_id);
+    const rowChatId = row.telegram_chat_id === null ? null : parseBigIntColumn(row.telegram_chat_id);
+    const rowCallbackQueryId = parseNullableString(row.callback_query_id);
+    const rowPayload = parseJsonObject(row.payload);
+    const rowStatus = parseString(row.status);
+    const rowLeaseOwner = parseNullableString(row.lease_owner);
+    const rowFencingToken = parseBigIntColumn(row.fencing_token);
+    const payloadLanguage = languageFromPayload(rowPayload);
+    const sourcePayloadLanguage = languageFromPayload(verifiedSource.payload);
+
+    if (
+      rowId !== verifiedSource.id ||
+      rowUpdateId !== verifiedSource.updateId ||
+      rowSchemaVersion !== TELEGRAM_SCHEMA_VERSION ||
+      verifiedSource.schemaVersion !== rowSchemaVersion ||
+      rowUpdateType !== 'callback_query' ||
+      verifiedSource.updateType !== rowUpdateType ||
+      rowEventType !== 'callback.language' ||
+      verifiedSource.eventType !== rowEventType ||
+      rowUserId !== chatId ||
+      rowChatId !== chatId ||
+      verifiedSource.telegramUserId !== rowUserId ||
+      verifiedSource.telegramChatId !== rowChatId ||
+      rowStatus !== 'processing' ||
+      rowLeaseOwner !== verifiedSource.leaseOwner ||
+      rowFencingToken !== verifiedSource.fencingToken ||
+      rowCallbackQueryId === null ||
+      rowCallbackQueryId.length < 1 ||
+      rowCallbackQueryId.length > 256 ||
+      verifiedSource.callbackQueryId !== rowCallbackQueryId ||
+      sourcePayloadLanguage !== payloadLanguage ||
+      Object.prototype.hasOwnProperty.call(rowPayload, 'callback_query_id') ||
+      Object.prototype.hasOwnProperty.call(verifiedSource.payload, 'callback_query_id')
+    ) {
+      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
+    }
+
     await this.ensurePrivateChat(
       { telegramChatId: Number(chatId), telegramUserId: Number(userId) },
       tx,
@@ -335,41 +429,20 @@ export class TelegramChatRepository {
     }
     const current = mapChatRow(lockedRows[0] as RawChatRow);
 
-    const sourceRows = await tx.$queryRaw<
-      { update_id: unknown; telegram_chat_id: unknown; event_type: unknown; received_at: unknown }[]
-    >(Prisma.sql`
-      SELECT "update_id", "telegram_chat_id", "event_type", "received_at"
-      FROM "telegram_webhook_updates"
-      WHERE "update_id" = ${sourceUpdateId}::bigint
-    `);
-    if (sourceRows.length !== 1) {
-      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
-    }
-    const source = sourceRows[0] as {
-      update_id: unknown;
-      telegram_chat_id: unknown;
-      event_type: unknown;
-      received_at: unknown;
-    };
-    if (
-      parseString(source.event_type) !== 'callback.language' ||
-      parseBigIntColumn(source.telegram_chat_id) !== chatId
-    ) {
-      throw new TelegramRepositoryValidationError('TELEGRAM_LANGUAGE_SOURCE_INVALID');
-    }
-    const sourceReceivedAt = parseDateColumn(source.received_at);
-
+    // Compare native PostgreSQL timestamptz values in SQL. JavaScript Date
+    // would truncate microseconds and could mis-order callbacks within one
+    // millisecond.
     const newer = await tx.$queryRaw<{ update_id: unknown }[]>(Prisma.sql`
-      SELECT "update_id"
-      FROM "telegram_webhook_updates"
-      WHERE "telegram_chat_id" = ${chatId}::bigint
-        AND "event_type" = 'callback.language'
-        AND "status" = 'processed'
-        AND "update_id" <> ${sourceUpdateId}::bigint
-        AND (
-          "received_at" > ${sourceReceivedAt}::timestamptz
-          OR ("received_at" = ${sourceReceivedAt}::timestamptz AND "update_id" > ${sourceUpdateId}::bigint)
-        )
+      SELECT newer."update_id"
+      FROM "telegram_webhook_updates" newer
+      INNER JOIN "telegram_webhook_updates" source
+        ON source."update_id" = ${verifiedSource.updateId}::bigint
+      WHERE newer."telegram_chat_id" = ${chatId}::bigint
+        AND newer."telegram_user_id" = ${userId}::bigint
+        AND newer."event_type" = 'callback.language'
+        AND newer."status" = 'processed'
+        AND newer."update_id" <> source."update_id"
+        AND (newer."received_at", newer."update_id") > (source."received_at", source."update_id")
       LIMIT 1
     `);
     if (newer.length > 0) {
@@ -378,7 +451,7 @@ export class TelegramChatRepository {
 
     const updated = await tx.$queryRaw<RawChatRow[]>(Prisma.sql`
       UPDATE "telegram_chats"
-      SET "language" = ${language},
+      SET "language" = ${payloadLanguage},
           "last_interaction_at" = GREATEST("last_interaction_at", clock_timestamp())
       WHERE "telegram_chat_id" = ${chatId}::bigint
         AND "telegram_user_id" = ${userId}::bigint

@@ -5,7 +5,11 @@ import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
 
 import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
-import { TelegramLeaseLostError, TelegramIdentityConflictError } from './telegram-repository.shared.js';
+import {
+  TelegramIdentityConflictError,
+  TelegramLeaseLostError,
+  TelegramRepositoryValidationError,
+} from './telegram-repository.shared.js';
 
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
 if (DATABASE_URL.length === 0) {
@@ -143,11 +147,17 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
     fencingToken?: bigint;
     eventType?: string | null;
     payload?: unknown;
+    updateType?: string;
+    userId?: bigint | null;
+    schemaVersion?: number;
+    callbackQueryId?: string | null;
   }): Promise<void> {
     const status = overrides.status ?? 'received';
     const eventType = overrides.eventType === undefined
       ? (status === 'ignored' ? null : 'command.start')
       : overrides.eventType;
+    const chatId = overrides.chatId === undefined ? 700001n : overrides.chatId;
+    const userId = overrides.userId === undefined ? chatId : overrides.userId;
     await main.prisma.$executeRawUnsafe(
       `INSERT INTO "telegram_webhook_updates" (
         "id","update_id","update_type","schema_version","event_type","reason_code",
@@ -155,16 +165,20 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
         "attempt_count","next_attempt_at","lease_owner","lease_expires_at","fencing_token",
         "received_at","processing_started_at","terminal_at","last_error_code"
       ) VALUES (
-        $1::uuid,$2::bigint,'message',1,$3,$4,
-        $5::bigint,$5::bigint,NULL,$6::jsonb,$7,
-        $8,$9,$10,$11,$12::bigint,
-        $13,$14,$15,NULL
+        $1::uuid,$2::bigint,$3,$4,$5,$6,
+        $7::bigint,$8::bigint,$9,$10::jsonb,$11,
+        $12,$13,$14,$15,$16::bigint,
+        $17,$18,$19,NULL
       )`,
       overrides.id,
       overrides.updateId,
+      overrides.updateType ?? 'message',
+      overrides.schemaVersion ?? 1,
       eventType,
       overrides.reason ?? null,
-      overrides.chatId === undefined ? 700001n : overrides.chatId,
+      userId,
+      chatId,
+      overrides.callbackQueryId ?? null,
       JSON.stringify(overrides.payload ?? {}),
       status,
       overrides.attemptCount ?? 0,
@@ -176,6 +190,67 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       status === 'processing' ? new Date(TS) : null,
       overrides.terminalAt ?? null,
     );
+  }
+
+  async function markProcessing(
+    id: string,
+    worker = 'worker-a',
+    fencingToken = 1n,
+  ): Promise<{ id: string; leaseOwner: string; fencingToken: bigint }> {
+    await main.prisma.$executeRawUnsafe(
+      `UPDATE "telegram_webhook_updates"
+       SET "status" = 'processing',
+           "attempt_count" = 1,
+           "fencing_token" = $2::bigint,
+           "lease_owner" = $3,
+           "lease_expires_at" = clock_timestamp() + interval '30 seconds',
+           "processing_started_at" = COALESCE("processing_started_at", clock_timestamp()),
+           "next_attempt_at" = NULL,
+           "terminal_at" = NULL,
+           "last_error_code" = NULL
+       WHERE "id" = $1::uuid`,
+      id,
+      fencingToken,
+      worker,
+    );
+    return { id, leaseOwner: worker, fencingToken };
+  }
+
+  async function languageRowId(updateId: number): Promise<string> {
+    const rows = await main.prisma.$queryRawUnsafe<{ id: string }[]>(
+      'SELECT "id"::text AS id FROM "telegram_webhook_updates" WHERE "update_id" = $1::bigint',
+      BigInt(updateId),
+    );
+    const row = rows[0];
+    if (row === undefined) {
+      throw new Error(`Missing inbox row for update ${updateId}`);
+    }
+    return row.id;
+  }
+
+  async function seedProcessingLanguage(
+    id: string,
+    updateId: bigint,
+    chatId: bigint,
+    language: 'uz-Latn' | 'ru',
+    receivedAt = new Date(),
+  ): Promise<{ id: string; leaseOwner: string; fencingToken: bigint }> {
+    await seedInboxRaw({
+      id,
+      updateId,
+      chatId,
+      status: 'processing',
+      eventType: 'callback.language',
+      updateType: 'callback_query',
+      callbackQueryId: `cb-${updateId}`,
+      payload: { kind: 'language_callback', language },
+      leaseOwner: 'worker-a',
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      attemptCount: 1,
+      fencingToken: 1n,
+      receivedAt,
+    });
+    return { id, leaseOwner: 'worker-a', fencingToken: 1n };
   }
 
   describe('A. Acceptance', () => {
@@ -198,8 +273,17 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(callback.row.payload).toEqual({
         kind: 'language_callback',
         language: 'ru',
-        callback_query_id: 'callback-123',
       });
+      expect(JSON.stringify(callback.row.payload)).not.toContain('callback-123');
+      expect(callback.row.payload).not.toHaveProperty('callback_query_id');
+
+      const callbackUz = await main.inbox.acceptUpdate(languageEvent(1004, 800002, 'uz-Latn', 'callback-456'));
+      expect(callbackUz.row.callbackQueryId).toBe('callback-456');
+      expect(callbackUz.row.payload).toEqual({
+        kind: 'language_callback',
+        language: 'uz-Latn',
+      });
+      expect(JSON.stringify(callbackUz.row.payload)).not.toContain('callback-456');
 
       const link = await main.inbox.acceptUpdate(startLinkEvent(1003, 800003));
       expect(link.row.eventType).toBe('command.start.link');
@@ -545,8 +629,8 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
 
       await main.inbox.acceptUpdate(languageEvent(3010, 830010, 'ru'));
       const fence = await claimFor(3010, 'worker-a');
-      const applied = await main.inbox.completeWithDomain(fence, (tx) =>
-        main.chat.applyLanguagePreference(identity, 'ru', 3010, tx),
+      const applied = await main.inbox.completeWithDomain(fence, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx),
       );
       expect(applied.applied).toBe(true);
       expect(applied.chat.language).toBe('ru');
@@ -641,39 +725,50 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(started.botBlockedAt!.getTime()).toBeGreaterThanOrEqual(started.botStartedAt!.getTime());
     });
 
-    it('blocks a delayed older language callback from overwriting a newer processed choice, even when older update_id is larger', async () => {
+    it('compares language order in PostgreSQL with microsecond precision and blocks a delayed older callback with larger update_id', async () => {
       const identity = { telegramChatId: 830040, telegramUserId: 830040 };
       await main.chat.ensurePrivateChat(identity);
-      const olderDelayed = await main.inbox.acceptUpdate(languageEvent(3102, 830040, 'ru'));
-      const newer = await main.inbox.acceptUpdate(languageEvent(3101, 830040, 'uz-Latn'));
-      const olderReceived = new Date(Date.now() - 120_000);
-      const newerReceived = new Date(Date.now() - 60_000);
+      await main.inbox.acceptUpdate(languageEvent(3202, 830040, 'ru', 'cb-3202'));
+      await main.inbox.acceptUpdate(languageEvent(3201, 830040, 'uz-Latn', 'cb-3201'));
+      const olderId = await languageRowId(3202);
+      const newerId = await languageRowId(3201);
+      // Both timestamps are inside the same millisecond. A JavaScript Date
+      // would truncate both to .123 and mis-order by update_id.
       await main.prisma.$executeRawUnsafe(
-        'UPDATE "telegram_webhook_updates" SET "received_at" = $2 WHERE "id" = $1::uuid',
-        olderDelayed.row.id,
-        olderReceived,
+        `UPDATE "telegram_webhook_updates"
+         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         WHERE "id" = $1::uuid`,
+        olderId,
       );
       await main.prisma.$executeRawUnsafe(
-        'UPDATE "telegram_webhook_updates" SET "received_at" = $2 WHERE "id" = $1::uuid',
-        newer.row.id,
-        newerReceived,
+        `UPDATE "telegram_webhook_updates"
+         SET "received_at" = '2026-12-26T10:00:00.123457+00'::timestamptz
+         WHERE "id" = $1::uuid`,
+        newerId,
       );
+      const micros = await main.prisma.$queryRawUnsafe<{ older: string; newer: string }[]>(
+        `SELECT
+           to_char((SELECT "received_at" FROM "telegram_webhook_updates" WHERE "id" = $1::uuid), 'US') AS older,
+           to_char((SELECT "received_at" FROM "telegram_webhook_updates" WHERE "id" = $2::uuid), 'US') AS newer`,
+        olderId,
+        newerId,
+      );
+      expect(micros[0]).toEqual({ older: '123456', newer: '123457' });
 
-      const olderFence = await claimFor(3102, 'worker-a');
-      await expireLease(olderFence.id);
-      const newerFence = await main.inbox.claimNext('worker-b');
-      expect(newerFence?.updateId).toBe(3101n);
+      const olderFence = await markProcessing(olderId, 'worker-older');
+      const newerFence = await markProcessing(newerId, 'worker-newer');
       const newerResult = await main.inbox.completeWithDomain(
-        { id: newerFence!.id, leaseOwner: 'worker-b', fencingToken: newerFence!.fencingToken },
-        (tx) => main.chat.applyLanguagePreference(identity, 'uz-Latn', 3101, tx),
+        newerFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
       );
       expect(newerResult.applied).toBe(true);
+      if (newerResult.applied) {
+        expect(newerResult.chat.language).toBe('uz-Latn');
+      }
 
-      const delayedReclaimed = await main.inbox.reclaimExpired('worker-a2');
-      expect(delayedReclaimed?.updateId).toBe(3102n);
       const delayedResult = await main.inbox.completeWithDomain(
-        { id: delayedReclaimed!.id, leaseOwner: 'worker-a2', fencingToken: delayedReclaimed!.fencingToken },
-        (tx) => main.chat.applyLanguagePreference(identity, 'ru', 3102, tx),
+        olderFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
       );
       expect(delayedResult.applied).toBe(false);
       if (!delayedResult.applied) {
@@ -681,6 +776,272 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       }
       const chat = await main.chat.findByTelegramChatId(830040);
       expect(chat?.language).toBe('uz-Latn');
+    });
+
+    it('uses update_id as a deterministic tie-break only when received_at is identical', async () => {
+      const identity = { telegramChatId: 830041, telegramUserId: 830041 };
+      await main.chat.ensurePrivateChat(identity);
+      await main.inbox.acceptUpdate(languageEvent(3302, 830041, 'uz-Latn', 'cb-3302'));
+      await main.inbox.acceptUpdate(languageEvent(3303, 830041, 'ru', 'cb-3303'));
+      const olderId = await languageRowId(3302);
+      const newerId = await languageRowId(3303);
+      await main.prisma.$executeRawUnsafe(
+        `UPDATE "telegram_webhook_updates"
+         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
+        olderId,
+        newerId,
+      );
+      const olderFence = await markProcessing(olderId, 'worker-older');
+      const newerFence = await markProcessing(newerId, 'worker-newer');
+      const newerResult = await main.inbox.completeWithDomain(
+        newerFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
+      );
+      expect(newerResult.applied).toBe(true);
+      const olderResult = await main.inbox.completeWithDomain(
+        olderFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
+      );
+      expect(olderResult.applied).toBe(false);
+      if (!olderResult.applied) {
+        expect(olderResult.reason).toBe('stale_update');
+      }
+      const chat = await main.chat.findByTelegramChatId(830041);
+      expect(chat?.language).toBe('ru');
+    });
+
+    it('does not classify a newer callback as stale when an older callback was processed first', async () => {
+      const identity = { telegramChatId: 830042, telegramUserId: 830042 };
+      await main.chat.ensurePrivateChat(identity);
+      await main.inbox.acceptUpdate(languageEvent(3311, 830042, 'ru', 'cb-3311'));
+      await main.inbox.acceptUpdate(languageEvent(3312, 830042, 'uz-Latn', 'cb-3312'));
+      const olderId = await languageRowId(3311);
+      const newerId = await languageRowId(3312);
+      await main.prisma.$executeRawUnsafe(
+        `UPDATE "telegram_webhook_updates"
+         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
+        olderId,
+        newerId,
+      );
+      const olderFence = await markProcessing(olderId, 'worker-older');
+      const newerFence = await markProcessing(newerId, 'worker-newer');
+      const olderResult = await main.inbox.completeWithDomain(
+        olderFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
+      );
+      expect(olderResult.applied).toBe(true);
+      const newerResult = await main.inbox.completeWithDomain(
+        newerFence,
+        (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
+      );
+      expect(newerResult.applied).toBe(true);
+      if (newerResult.applied) {
+        expect(newerResult.chat.language).toBe('uz-Latn');
+      }
+    });
+  });
+
+  describe('F. Language provenance and completion binding', () => {
+    it('rejects a wrong or mismatched completion source and rolls back the transaction', async () => {
+      const identity = { telegramChatId: 850001, telegramUserId: 850001 };
+      await main.chat.ensurePrivateChat(identity);
+      const sourceA = await seedProcessingLanguage(uuid(201), 3401n, 850001n, 'ru');
+      const sourceB = await seedProcessingLanguage(uuid(202), 3402n, 850002n, 'uz-Latn');
+      await expect(
+        main.inbox.completeWithDomain(sourceA, (tx, source) =>
+          main.chat.applyLanguagePreference(
+            identity,
+            { ...source, id: sourceB.id, updateId: 3402n },
+            tx,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850001))?.language).toBeNull();
+      const rowA = await main.prisma.$queryRawUnsafe<{ status: string; lease_owner: string; fencing_token: string }[]>(
+        'SELECT "status","lease_owner","fencing_token"::text FROM "telegram_webhook_updates" WHERE "id" = $1::uuid',
+        sourceA.id,
+      );
+      expect(rowA[0]).toEqual({ status: 'processing', lease_owner: 'worker-a', fencing_token: '1' });
+      expect((await main.chat.findByTelegramChatId(850002))).toBeNull();
+
+      let called = false;
+      await expect(
+        main.inbox.completeWithDomain(
+          { id: uuid(203), leaseOwner: 'worker-a', fencingToken: 1n },
+          async () => {
+            called = true;
+            return 1;
+          },
+        ),
+      ).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(called).toBe(false);
+    });
+
+    it('rejects wrong event type, wrong chat, wrong user and wrong language without committing', async () => {
+      const identity = { telegramChatId: 850010, telegramUserId: 850010 };
+      await main.chat.ensurePrivateChat(identity);
+      await seedInboxRaw({
+        id: uuid(204),
+        updateId: 3410n,
+        chatId: 850010n,
+        status: 'processing',
+        eventType: 'command.start',
+        updateType: 'message',
+        payload: { kind: 'command', command: 'start' },
+        leaseOwner: 'worker-a',
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        attemptCount: 1,
+        fencingToken: 1n,
+      });
+      await expect(
+        main.inbox.completeWithDomain(
+          { id: uuid(204), leaseOwner: 'worker-a', fencingToken: 1n },
+          (tx, source) => main.chat.applyLanguagePreference(identity, source, tx),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850010))?.language).toBeNull();
+
+      const languageIdentity = { telegramChatId: 850020, telegramUserId: 850020 };
+      await main.chat.ensurePrivateChat(languageIdentity);
+      const languageSource = await seedProcessingLanguage(uuid(205), 3420n, 850020n, 'ru');
+      await expect(
+        main.inbox.completeWithDomain(languageSource, (tx, source) =>
+          main.chat.applyLanguagePreference(
+            { telegramChatId: 850021, telegramUserId: 850021 },
+            source,
+            tx,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850020))?.language).toBeNull();
+
+      const wrongUserIdentity = { telegramChatId: 850022, telegramUserId: 850022 };
+      await main.chat.ensurePrivateChat(wrongUserIdentity);
+      const wrongUserSource = { id: uuid(206), leaseOwner: 'worker-a', fencingToken: 1n };
+      await seedInboxRaw({
+        id: uuid(206),
+        updateId: 3421n,
+        chatId: 850022n,
+        userId: 850099n,
+        status: 'processing',
+        eventType: 'callback.language',
+        updateType: 'callback_query',
+        callbackQueryId: 'cb-3421',
+        payload: { kind: 'language_callback', language: 'ru' },
+        leaseOwner: 'worker-a',
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        attemptCount: 1,
+        fencingToken: 1n,
+      });
+      await expect(
+        main.inbox.completeWithDomain(wrongUserSource, (tx, source) =>
+          main.chat.applyLanguagePreference(wrongUserIdentity, source, tx),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850022))?.language).toBeNull();
+
+      const languageMismatchIdentity = { telegramChatId: 850030, telegramUserId: 850030 };
+      await main.chat.ensurePrivateChat(languageMismatchIdentity);
+      const languageMismatchSource = await seedProcessingLanguage(uuid(207), 3430n, 850030n, 'uz-Latn');
+      await expect(
+        main.inbox.completeWithDomain(languageMismatchSource, (tx, source) =>
+          main.chat.applyLanguagePreference(
+            languageMismatchIdentity,
+            { ...source, payload: { kind: 'language_callback', language: 'ru' } },
+            tx,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850030))?.language).toBeNull();
+
+      const invalidStoredLanguageIdentity = { telegramChatId: 850031, telegramUserId: 850031 };
+      await main.chat.ensurePrivateChat(invalidStoredLanguageIdentity);
+      const invalidStoredLanguage = await seedProcessingLanguage(uuid(208), 3431n, 850031n, 'ru');
+      await main.prisma.$executeRawUnsafe(
+        'UPDATE "telegram_webhook_updates" SET "payload" = $2::jsonb WHERE "id" = $1::uuid',
+        invalidStoredLanguage.id,
+        JSON.stringify({ kind: 'language_callback', language: 'en' }),
+      );
+      await expect(
+        main.inbox.completeWithDomain(invalidStoredLanguage, (tx, source) =>
+          main.chat.applyLanguagePreference(invalidStoredLanguageIdentity, source, tx),
+        ),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850031))?.language).toBeNull();
+    });
+
+    it('rejects stale fence, expired lease and terminal source before any domain mutation', async () => {
+      const identity = { telegramChatId: 850040, telegramUserId: 850040 };
+      await main.chat.ensurePrivateChat(identity);
+      const staleSource = await seedProcessingLanguage(uuid(210), 3440n, 850040n, 'ru');
+      let called = false;
+      await expect(
+        main.inbox.completeWithDomain(
+          { id: staleSource.id, leaseOwner: staleSource.leaseOwner, fencingToken: 2n },
+          async () => {
+            called = true;
+            return 1;
+          },
+        ),
+      ).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(called).toBe(false);
+
+      await main.prisma.$executeRawUnsafe(
+        `UPDATE "telegram_webhook_updates"
+         SET "lease_expires_at" = clock_timestamp() - interval '1 second'
+         WHERE "id" = $1::uuid`,
+        staleSource.id,
+      );
+      await expect(
+        main.inbox.completeWithDomain(staleSource, async () => {
+          called = true;
+          return 1;
+        }),
+      ).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(called).toBe(false);
+
+      const terminalSource = await seedProcessingLanguage(uuid(211), 3441n, 850040n, 'ru');
+      await main.prisma.$executeRawUnsafe(
+        `UPDATE "telegram_webhook_updates"
+         SET "status" = 'processed',
+             "terminal_at" = clock_timestamp(),
+             "lease_owner" = NULL,
+             "lease_expires_at" = NULL
+         WHERE "id" = $1::uuid`,
+        terminalSource.id,
+      );
+      await expect(
+        main.inbox.completeWithDomain(terminalSource, async () => {
+          called = true;
+          return 1;
+        }),
+      ).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(called).toBe(false);
+      expect((await main.chat.findByTelegramChatId(850040))?.language).toBeNull();
+    });
+
+    it('prevents unguarded standalone language mutations outside completeWithDomain', async () => {
+      const identity = { telegramChatId: 850050, telegramUserId: 850050 };
+      await main.chat.ensurePrivateChat(identity);
+      const snapshot = {
+        id: uuid(220),
+        updateId: 3450n,
+        updateType: 'callback_query',
+        schemaVersion: 1,
+        eventType: 'callback.language',
+        telegramUserId: 850050n,
+        telegramChatId: 850050n,
+        callbackQueryId: 'cb-3450',
+        payload: { kind: 'language_callback', language: 'ru' },
+        leaseOwner: 'worker-a',
+        fencingToken: 1n,
+      };
+      await expect(
+        main.chat.transaction((tx) => main.chat.applyLanguagePreference(identity, snapshot, tx)),
+      ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+      expect((await main.chat.findByTelegramChatId(850050))?.language).toBeNull();
     });
   });
 

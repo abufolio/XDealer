@@ -10,6 +10,8 @@ import {
   TELEGRAM_WORKER_IGNORED_REASONS,
   TelegramLeaseLostError,
   TelegramRepositoryValidationError,
+  clearTelegramCompletionBinding,
+  registerTelegramCompletionBinding,
   assertBatchSize,
   assertChallengeHash,
   assertDelaySeconds,
@@ -27,6 +29,7 @@ import {
   parseNumberColumn,
   parseString,
   type TelegramDbClient,
+  type TelegramInboxCompletionSource,
   type TelegramDirectIgnoredReason,
   type TelegramWorkerIgnoredReason,
 } from './telegram-repository.shared.js';
@@ -175,6 +178,9 @@ function projectAcceptedEvent(input: unknown): ProjectedAcceptedEvent {
   const updateId = assertSafePositiveInteger(input.updateId, 'UPDATE_ID');
   const telegramUserId = assertSafePositiveInteger(input.telegramUserId, 'TELEGRAM_USER_ID');
   const chatId = assertSafePositiveInteger(input.chatId, 'TELEGRAM_CHAT_ID');
+  if (chatId !== telegramUserId) {
+    throw new TelegramRepositoryValidationError('TELEGRAM_PRIVATE_CHAT_IDENTITY_INVALID');
+  }
   const eventType = input.eventType;
   if (
     typeof eventType !== 'string' ||
@@ -255,7 +261,6 @@ function projectAcceptedEvent(input: unknown): ProjectedAcceptedEvent {
     payload: Object.freeze({
       kind: 'language_callback',
       language,
-      callback_query_id: callbackQueryId,
     }),
   };
 }
@@ -614,22 +619,66 @@ export class TelegramInboxRepository {
 
   /**
    * Safe completion wrapper for a domain mutation and inbox finalization.
-   * Throws TelegramLeaseLostError when the fenced completion updates no row,
-   * so the entire transaction, including the domain mutation, rolls back.
-   * The callback must not perform network calls.
+   *
+   * The source row is locked and verified against the exact fence before the
+   * domain mutation runs. The callback receives an immutable snapshot of that
+   * same source row, and only this transaction is registered as an active
+   * completion binding. A zero-row completion or lease loss throws
+   * TelegramLeaseLostError and rolls back the entire transaction, including
+   * the domain mutation. The callback must not perform network calls.
    */
   async completeWithDomain<T>(
     fence: TelegramLeaseFence,
-    domainMutation: (tx: Prisma.TransactionClient) => Promise<T>,
+    domainMutation: (tx: Prisma.TransactionClient, source: TelegramInboxCompletionSource) => Promise<T>,
   ): Promise<T> {
-    validateFence(fence);
+    const valid = validateFence(fence);
     return this.transaction(async (tx) => {
-      const result = await domainMutation(tx);
-      const completed = await this.complete(fence, tx);
-      if (!completed) {
+      const sourceRows = await tx.$queryRaw<RawInboxRow[]>(Prisma.sql`
+        SELECT ${INBOX_RETURNING_COLUMNS}
+        FROM "telegram_webhook_updates"
+        WHERE "id" = ${valid.id}::uuid
+          AND "status" = 'processing'
+          AND "lease_owner" = ${valid.leaseOwner}
+          AND "fencing_token" = ${valid.fencingToken}::bigint
+          AND "lease_expires_at" > clock_timestamp()
+        FOR UPDATE
+      `);
+      if (sourceRows.length !== 1) {
         throw new TelegramLeaseLostError();
       }
-      return result;
+      const row = mapInboxRow(sourceRows[0] as RawInboxRow);
+      if (row.leaseOwner === null) {
+        throw new TelegramLeaseLostError();
+      }
+      const source: TelegramInboxCompletionSource = Object.freeze({
+        id: row.id,
+        updateId: row.updateId,
+        updateType: row.updateType,
+        schemaVersion: row.schemaVersion,
+        eventType: row.eventType,
+        telegramUserId: row.telegramUserId,
+        telegramChatId: row.telegramChatId,
+        callbackQueryId: row.callbackQueryId,
+        payload: row.payload,
+        leaseOwner: row.leaseOwner,
+        fencingToken: row.fencingToken,
+      });
+      registerTelegramCompletionBinding(tx, {
+        inboxId: source.id,
+        updateId: source.updateId,
+        leaseOwner: source.leaseOwner,
+        fencingToken: source.fencingToken,
+      });
+      try {
+        const result = await domainMutation(tx, source);
+        const completed = await this.complete(fence, tx);
+        if (!completed) {
+          throw new TelegramLeaseLostError();
+        }
+        return result;
+      } finally {
+        clearTelegramCompletionBinding(tx);
+      }
     });
   }
 
