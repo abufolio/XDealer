@@ -1,6 +1,6 @@
 # Telegram Phase 1B Integration Gate V1
 
-- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are owner-accepted. Phase 1B.3B webhook controller/route/Nginx wiring is implemented and verified on branch feat/telegram-phase-1b-webhook-integration, including real isolated proxy verification; owner technical acceptance recorded 2026-12-26 subject to final validation and merge. Poller and handlers remain unauthorized.
+- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are owner-accepted. Phase 1B.3B webhook controller/route/Nginx wiring is implemented and verified; owner technical acceptance recorded 2026-12-26. Phase 1B.4A worker engine is implemented on branch feat/telegram-phase-1b-worker-engine. Poller runtime, timers and handlers remain unauthorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
 - **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook, lifecycle, retry, retention, schema, body limit, fencing and owner decision contracts. This gate document keeps prerequisite status only.
