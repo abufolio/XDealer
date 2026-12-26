@@ -77,7 +77,7 @@ describe('telegram webhook HTTP integration', () => {
 
   it('maps database failure to 503', async () => {
     const spy = vi.spyOn(TelegramInboxRepository.prototype, 'acceptUpdate').mockRejectedValue(
-      new Error('database unavailable'),
+      new Error('connection refused'),
     );
     const response = await fetch(`${base}/api/v1/telegram/webhook`, {
       method: 'POST',
