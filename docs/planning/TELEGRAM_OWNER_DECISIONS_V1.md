@@ -32,6 +32,10 @@ The Project Owner accepted Phase 1B.1 technical completion on 2026-12-26 for the
 
 The Project Owner accepted Phase 1B.2 and Phase 1B.3A technical completion on 2026-12-26 and authorized Phase 1B.3B NestJS webhook integration, explicit parser ordering, controller/service, conditional TelegramModule registration, durable inbox acceptance, exact Nginx location, HTTP/PostgreSQL/proxy verification, documentation, focused commits and push. Live Telegram connectivity, real credentials, deployment, poller implementation and later phases remain unauthorized. Database Freeze remains NO-GO.
 
+## Phase 1B.3B final owner acceptance (2026-12-26)
+
+The Project Owner accepted the technical completion of Telegram Phase 1B.1, Phase 1B.2, Phase 1B.3A and Phase 1B.3B on 2026-12-26. Phase 1B.3B acceptance is subject to final successful validation and merge conditions in the authorized final regression task. PR #4 on branch feat/telegram-phase-1b-webhook-integration contains the implementation. Live Telegram connectivity, real credentials, deployment, poller implementation, Phase 1B.4 and later phases remain unauthorized. Database Freeze remains NO-GO.
+
 ## Phase 1B.2 audit corrections and Phase 1B.3A authorization (2026-12-26)
 
 The Project Owner authorized a bounded Phase 1B.2 correction (REP-R01 through REP-R05) and Phase 1B.3A strict webhook ingress foundations on 2026-12-26. Phase 1B.2 final owner acceptance was granted on 2026-12-26 after review of the correction evidence, and Phase 1B.3B was authorized separately. Phase 1B.3A covers independently testable strict JSON decoding, raw secret-header occurrence validation, content-type/encoding validation, bounded raw body reading, ingress validation orchestration, safe response contracts and Telegram environment configuration. The actual webhook endpoint stays inactive; webhook controller/repository integration, Nginx changes, poller, handlers, live connectivity, deployment and Database Freeze remain outside this authorization. Evidence is recorded in `docs/database/TELEGRAM_PHASE_1B_INGRESS_FOUNDATION_IMPLEMENTATION_REPORT_V1.md`.

@@ -268,7 +268,7 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 |---|---|---|
 | Pure TypeScript foundation | GO | None. Can proceed without DB, secrets or Telegram connectivity. |
 | Mock Bot API integration | GO | None. Requires the transport interface and mock implementation only. |
-| Durable PostgreSQL inbox | NO-GO for runtime | Phase 1B.1 schema is owner-accepted. Phase 1B.2 repository audit corrections and Phase 1B.3A ingress foundations are owner-accepted; Phase 1B.3B is authorized. Phase 1B.3B webhook controller/route/Nginx wiring, poller/handlers, live connectivity and target preflight remain open. DB-001 and DB-002 are closed. |
+| Durable PostgreSQL inbox | PARTIAL / OWNER-ACCEPTED THROUGH 1B.3B | Phase 1B.1 schema, Phase 1B.2 repositories and audit corrections, Phase 1B.3A ingress foundations and Phase 1B.3B webhook integration are owner-accepted. Phase 1B.3B controller/route/Nginx wiring is implemented and verified. Poller, handlers, live connectivity, deployment and Database Freeze remain pending or NO-GO. |
 | Account linking | NO-GO | Database approval plus ODT-02, ODT-03, ODT-09 and ODT-14. |
 | Telegram session exchange | NO-GO | Database approval plus ODT-02, ODT-03 and ODT-14. |
 | Mini App integration | NO-GO | ODT-01 and ODT-07; no Mini App activation without owner approval. |
