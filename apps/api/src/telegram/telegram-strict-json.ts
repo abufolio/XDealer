@@ -31,7 +31,7 @@ const NUMBER_PATTERN = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEX4_PATTERN = /^[0-9a-fA-F]{4}$/;
 
 /** Whether a JSON number token is mathematically an integer. */
-function isExactIntegerToken(token: string): boolean {
+export function isExactIntegerToken(token: string): boolean {
   const normalized = token.toLowerCase();
   const exponentIndex = normalized.indexOf('e');
   const mantissa = exponentIndex === -1 ? normalized : normalized.slice(0, exponentIndex);

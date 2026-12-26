@@ -4,6 +4,7 @@ import {
   TELEGRAM_STRICT_JSON_MAX_DEPTH,
   TELEGRAM_STRICT_JSON_MAX_NODES,
   decodeTelegramStrictJson,
+  isExactIntegerToken,
 } from './telegram-strict-json.js';
 
 function bytes(value: string): Uint8Array {
@@ -269,6 +270,76 @@ describe('decodeTelegramStrictJson', () => {
       ok: false,
       reason: 'payload_too_large',
     });
+  });
+});
+
+describe('numeric decoder regression (Phase 1B.3B)', () => {
+  it('classifies 1e-1 as non-integer', () => {
+    expect(isExactIntegerToken('1e-1')).toBe(false);
+    const result = decodeTelegramStrictJson(Buffer.from('{"n":1e-1}'));
+    expect(result.ok).toBe(true);
+  });
+
+  it('classifies 1e-2 as non-integer', () => {
+    expect(isExactIntegerToken('1e-2')).toBe(false);
+    const result = decodeTelegramStrictJson(Buffer.from('{"n":1e-2}'));
+    expect(result.ok).toBe(true);
+  });
+
+  it('accepts 0e-100', () => {
+    const result = decodeTelegramStrictJson(Buffer.from('{"update_id":0e-100}'));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.update_id).toBe(0);
+    }
+  });
+
+  it('accepts exactly representable decimal integers', () => {
+    for (const token of ['1.0', '2.00', '42.000']) {
+      const result = decodeTelegramStrictJson(Buffer.from(`{"n":${token}}`));
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it('accepts exact exponent-form integers', () => {
+    for (const token of ['1e3', '1.25e2', '1e0']) {
+      const result = decodeTelegramStrictJson(Buffer.from(`{"n":${token}}`));
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it('rejects fractional values that round to integer values', () => {
+    for (const token of ['1.00000000000000001', '1.99999999999999999']) {
+      expect(decodeTelegramStrictJson(Buffer.from(`{"update_id":${token}}`))).toEqual({
+        ok: false,
+        reason: 'malformed_json',
+      });
+    }
+  });
+
+  it('keeps unsafe identifiers as decoded numbers for normalizer rejection', () => {
+    const result = decodeTelegramStrictJson(Buffer.from(`{"update_id":${Number.MAX_SAFE_INTEGER + 1}}`));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(typeof result.value.update_id).toBe('number');
+    }
+  });
+
+  it('accepts valid unrelated decimal values', () => {
+    const result = decodeTelegramStrictJson(Buffer.from('{"ratio":1.25}'));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.ratio).toBe(1.25);
+    }
+  });
+
+  it('classifies integer tokens correctly', () => {
+    expect(isExactIntegerToken('0e-100')).toBe(true);
+    expect(isExactIntegerToken('1.0')).toBe(true);
+    expect(isExactIntegerToken('1e3')).toBe(true);
+    expect(isExactIntegerToken('1.25e2')).toBe(true);
+    expect(isExactIntegerToken('1.00000000000000001')).toBe(false);
+    expect(isExactIntegerToken('1.25')).toBe(false);
   });
 });
 
