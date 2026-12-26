@@ -1,6 +1,6 @@
 # DB-002 Fixture Remediation Plan V2
 
-- **Status:** Fixture compatibility corrected and verified in an isolated disposable PostgreSQL 16 database (2026-12-26). Existing migration regression: PASS (12 files, 130 tests). Proposed six CHECK constraints: NOT installed. Existing database data compatibility: UNKNOWN. DB-002 migration: PENDING separate authorization.
+- **Status:** Fixture compatibility corrected and verified in an isolated disposable PostgreSQL 16 database (2026-12-26). Existing migration regression: PASS (12 files, 130 tests). Later update 2026-12-26: the six CHECK constraints are now implemented in migration `20261226120000_add_identity_company_audit_check_constraints` and verified (13 files, 144 tests). DB-002 technical implementation complete; owner acceptance separate. Database Freeze NO-GO. See `DB_002_CHECK_CONSTRAINT_IMPLEMENTATION_REPORT_V1.md`.
 - **Branch:** `chore/db-002-independent-review-corrections`
 - **Baseline:** `af12a49a6c029c99537d8922f3fb3cdb36421659`
 - **Scope:** Bound fixture remediation needed before the DB-002 migration. Documentation only.
