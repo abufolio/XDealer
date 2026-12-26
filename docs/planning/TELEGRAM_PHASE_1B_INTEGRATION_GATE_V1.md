@@ -1,6 +1,6 @@
 # Telegram Phase 1B Integration Gate V1
 
-- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are technically complete pending owner acceptance (see `docs/database/TELEGRAM_PHASE_1B_INGRESS_FOUNDATION_IMPLEMENTATION_REPORT_V1.md`). Phase 1B.3B webhook controller/route/Nginx wiring, poller and handlers are not implemented.
+- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are owner-accepted. Phase 1B.3B webhook controller/route/Nginx wiring is implemented on branch feat/telegram-phase-1b-webhook-integration; poller and handlers remain unauthorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
 - **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook, lifecycle, retry, retention, schema, body limit, fencing and owner decision contracts. This gate document keeps prerequisite status only.
@@ -208,7 +208,7 @@ Required before implementation:
 - Architecture approval does not authorize database operations.
 - Architecture approval does not authorize real Telegram calls.
 - Architecture approval does not authorize deployment.
-- Phase 1B.1 schema is owner-accepted. Phase 1B.2 audit correction evidence and Phase 1B.3A ingress foundations are technically complete pending owner acceptance. Phase 1B.3B controller/route/Nginx wiring, poller, handlers, live connectivity and deployment remain not implemented or authorized.
+- Phase 1B.1 schema is owner-accepted. Phase 1B.2 audit correction evidence and Phase 1B.3A ingress foundations are owner-accepted; Phase 1B.3B webhook integration is authorized. Phase 1B.3B controller/route/Nginx wiring, poller, handlers, live connectivity and deployment remain not implemented or authorized.
 
 ## 6. Current status
 
