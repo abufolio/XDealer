@@ -30,16 +30,24 @@ export function computeRetryDelaySeconds(attempt: number, jitterMs = 0): RetryDe
   return { delaySeconds, terminal: false };
 }
 
-export function applyRetryAfter(delaySeconds: number, retryAfterSeconds: number): number {
+/**
+ * Combine a computed backoff delay with a provider-directed retry_after value.
+ *
+ * Invalid retry_after values (undefined, zero, negative, NaN, Infinity,
+ * non-number, malformed) fall back to the ordinary bounded backoff. A valid
+ * delay is applied as max(backoff, retryAfter). A combined delay that exceeds
+ * the representable repository bound is rejected.
+ */
+export function applyRetryAfter(delaySeconds: number, retryAfterSeconds: unknown): number {
+  if (typeof retryAfterSeconds !== 'number' || !Number.isFinite(retryAfterSeconds) || retryAfterSeconds <= 0) {
+    // Invalid retry_after: keep ordinary backoff unchanged.
+    if (!Number.isFinite(delaySeconds) || delaySeconds <= 0) {
+      throw new Error('Telegram retry delay is invalid.');
+    }
+    return delaySeconds;
+  }
   if (!Number.isFinite(delaySeconds) || delaySeconds <= 0) {
     throw new Error('Telegram retry delay is invalid.');
-  }
-  if (
-    typeof retryAfterSeconds !== 'number' ||
-    !Number.isFinite(retryAfterSeconds) ||
-    retryAfterSeconds <= 0
-  ) {
-    throw new Error('Telegram retry_after is invalid.');
   }
   const combined = Math.max(delaySeconds, retryAfterSeconds);
   if (combined > MAX_DELAY_SECONDS) {

@@ -69,6 +69,7 @@ export interface TelegramAcceptIgnoredInput {
   readonly reason: TelegramIgnoredReason;
 }
 
+export type { TelegramInboxCompletionSource } from './telegram-repository.shared.js';
 export interface TelegramLeaseFence {
   readonly id: string;
   readonly leaseOwner: string;

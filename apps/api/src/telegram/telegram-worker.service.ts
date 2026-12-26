@@ -1,17 +1,19 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Prisma } from '../generated/prisma/client.js';
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
-import type { TelegramInboxRow, TelegramLeaseFence } from './telegram-inbox.repository.js';
+import type { TelegramInboxRow, TelegramLeaseFence, TelegramInboxCompletionSource } from './telegram-inbox.repository.js';
 import { validateStoredEvent } from './telegram-worker-event.js';
-import { computeRetryDelaySeconds, applyRetryAfter } from './telegram-retry-policy.js';
+import type { TelegramWorkerStoredEvent } from './telegram-worker-event.js';
+import { computeRetryDelaySeconds, applyRetryAfter, TELEGRAM_RETRY_MAX_ATTEMPTS } from './telegram-retry-policy.js';
 import {
   TelegramWorkerRetryableError,
   TelegramWorkerPermanentError,
   TelegramWorkerIgnoredError,
   classifyWorkerError,
 } from './telegram-failure-classifier.js';
-import type { TelegramBotApiTransport } from './telegram.types.js';
+import type { TelegramBotApiTransport, TelegramSendMessageRequest, TelegramAnswerCallbackQueryRequest } from './telegram.types.js';
 
 export type TelegramWorkerResult =
   | { readonly kind: 'idle' }
@@ -24,20 +26,33 @@ export type TelegramWorkerResult =
   | { readonly kind: 'infrastructure_error' }
   | { readonly kind: 'uncertain_commit' };
 
-export interface TelegramWorkerHandler {
-  (
-    tx: unknown,
-    source: unknown,
-    event: unknown,
-  ): Promise<void>;
+export type TelegramReplyIntent =
+  | {
+      readonly kind: 'sendMessage';
+      readonly request: TelegramSendMessageRequest;
+    }
+  | {
+      readonly kind: 'answerCallbackQuery';
+      readonly request: TelegramAnswerCallbackQueryRequest;
+    };
+
+export interface TelegramWorkerHandlerResult {
+  readonly replyIntent?: TelegramReplyIntent;
 }
+
+export type TelegramWorkerHandler = (
+  tx: Prisma.TransactionClient,
+  source: TelegramInboxCompletionSource,
+  event: TelegramWorkerStoredEvent,
+) => Promise<TelegramWorkerHandlerResult | void>;
 
 export interface TelegramWorkerOptions {
   readonly workerId?: string;
   readonly transport?: TelegramBotApiTransport;
   readonly handler?: TelegramWorkerHandler;
   readonly jitter?: () => number;
-  readonly postCommitReply?: (event: unknown) => Promise<void>;
+  readonly postCommitReply?: (event: TelegramWorkerStoredEvent) => Promise<void>;
+  readonly log?: (message: string) => void;
 }
 
 export class TelegramWorkerService {
@@ -45,9 +60,10 @@ export class TelegramWorkerService {
   readonly #chat: TelegramChatRepository;
   readonly #workerId: string;
   readonly #transport: TelegramBotApiTransport | undefined;
-  readonly #handler: TelegramWorkerHandler;
+  readonly #handler: TelegramWorkerHandler | undefined;
   readonly #jitter: () => number;
-  readonly #postCommitReply: ((event: unknown) => Promise<void>) | undefined;
+  readonly #postCommitReply: ((event: TelegramWorkerStoredEvent) => Promise<void>) | undefined;
+  readonly #log: (message: string) => void;
 
   #running = false;
   #claimFirst = true;
@@ -61,16 +77,25 @@ export class TelegramWorkerService {
     this.#chat = chat;
     this.#workerId = options.workerId ?? `worker-${randomUUID()}`;
     this.#transport = options.transport;
-    this.#handler = options.handler ?? (async () => undefined);
+    this.#handler = options.handler;
     this.#jitter = options.jitter ?? (() => Math.floor(Math.random() * 1000));
     this.#postCommitReply = options.postCommitReply;
+    this.#log = options.log ?? (() => undefined);
   }
 
   get workerId(): string {
     return this.#workerId;
   }
 
+  get hasHandler(): boolean {
+    return this.#handler !== undefined;
+  }
+
   async runOnce(): Promise<TelegramWorkerResult> {
+    // Missing handler: no claim, no reclaim, no attempt increment.
+    if (this.#handler === undefined) {
+      return { kind: 'idle' };
+    }
     if (this.#running) {
       return { kind: 'busy' };
     }
@@ -87,16 +112,20 @@ export class TelegramWorkerService {
     this.#claimFirst = !this.#claimFirst;
 
     let row: TelegramInboxRow | null = null;
-    if (firstClaim) {
-      row = await this.#inbox.claimNext(this.#workerId);
-      if (row === null) {
-        row = await this.#inbox.reclaimExpired(this.#workerId);
-      }
-    } else {
-      row = await this.#inbox.reclaimExpired(this.#workerId);
-      if (row === null) {
+    try {
+      if (firstClaim) {
         row = await this.#inbox.claimNext(this.#workerId);
+        if (row === null) {
+          row = await this.#inbox.reclaimExpired(this.#workerId);
+        }
+      } else {
+        row = await this.#inbox.reclaimExpired(this.#workerId);
+        if (row === null) {
+          row = await this.#inbox.claimNext(this.#workerId);
+        }
       }
+    } catch {
+      return { kind: 'infrastructure_error' };
     }
 
     if (row === null) {
@@ -110,11 +139,10 @@ export class TelegramWorkerService {
     };
 
     // Stored event validation.
-    let event: ReturnType<typeof validateStoredEvent>;
+    let event: TelegramWorkerStoredEvent;
     try {
       event = validateStoredEvent(row);
     } catch {
-      // Terminal failure for invalid stored data.
       try {
         const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_stored_event_invalid' });
         if (!ok) {
@@ -139,10 +167,11 @@ export class TelegramWorkerService {
       return { kind: 'ignored', reason: 'linking_disabled' };
     }
 
-    // Process through transactional completion.
+    const handler = this.#handler as TelegramWorkerHandler;
+    let handlerResult: TelegramWorkerHandlerResult | void;
     try {
-      await this.#inbox.completeWithDomain(fence, async (tx, source) => {
-        await this.#handler(tx, source, event);
+      handlerResult = await this.#inbox.completeWithDomain(fence, async (tx, source) => {
+        return await handler(tx, source, event);
       });
     } catch (error) {
       const classification = classifyWorkerError(error);
@@ -150,33 +179,8 @@ export class TelegramWorkerService {
         return { kind: 'lease_lost' };
       }
       if (classification === 'retry' && error instanceof TelegramWorkerRetryableError) {
-        const attempt = row.attemptCount;
-        let delay: number;
-        try {
-          const base = computeRetryDelaySeconds(
-            Math.min(attempt, 4),
-            this.#boundedJitter(),
-          );
-          if (base.terminal) {
-            // Should not happen for attempts <5; fall through to fail.
-            throw new Error('terminal');
-          }
-          delay = base.delaySeconds;
-          if (error.retryAfterSeconds !== undefined) {
-            delay = applyRetryAfter(delay, error.retryAfterSeconds);
-          }
-        } catch {
-          // Unrepresentable delay: terminal review.
-          try {
-            const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_retry_delay_unrepresentable' });
-            if (!ok) return { kind: 'lease_lost' };
-          } catch {
-            return { kind: 'infrastructure_error' };
-          }
-          return { kind: 'failed', errorCode: 'telegram_retry_delay_unrepresentable' };
-        }
-        // If attempt is 5, terminal fail instead of retry.
-        if (row.attemptCount >= 5) {
+        // Terminal attempt cap checked BEFORE computing delay.
+        if (row.attemptCount >= TELEGRAM_RETRY_MAX_ATTEMPTS) {
           try {
             const ok = await this.#inbox.fail({ ...fence, errorCode: error.errorCode || 'telegram_processing_failed' });
             if (!ok) return { kind: 'lease_lost' };
@@ -185,11 +189,68 @@ export class TelegramWorkerService {
           }
           return { kind: 'failed', errorCode: error.errorCode || 'telegram_processing_failed' };
         }
+        let delay: number;
+        try {
+          const base = computeRetryDelaySeconds(
+            Math.min(row.attemptCount, TELEGRAM_RETRY_MAX_ATTEMPTS - 1),
+            this.#boundedJitter(),
+          );
+          if (base.terminal) {
+            throw new Error('terminal');
+          }
+          delay = base.delaySeconds;
+          if (error.retryAfterSeconds !== undefined) {
+            delay = applyRetryAfter(delay, error.retryAfterSeconds);
+          }
+        } catch {
+          try {
+            const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_retry_delay_unrepresentable' });
+            if (!ok) return { kind: 'lease_lost' };
+          } catch {
+            return { kind: 'infrastructure_error' };
+          }
+          return { kind: 'failed', errorCode: 'telegram_retry_delay_unrepresentable' };
+        }
         try {
           const ok = await this.#inbox.scheduleRetry({ ...fence, delaySeconds: delay, errorCode: error.errorCode || 'telegram_processing_failed' });
           if (!ok) {
             return { kind: 'lease_lost' };
           }
+        } catch {
+          return { kind: 'infrastructure_error' };
+        }
+        return { kind: 'retry_scheduled', delaySeconds: delay };
+      }
+      if (classification === 'retryable_transaction') {
+        if (row.attemptCount >= TELEGRAM_RETRY_MAX_ATTEMPTS) {
+          try {
+            const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_processing_failed' });
+            if (!ok) return { kind: 'lease_lost' };
+          } catch {
+            return { kind: 'infrastructure_error' };
+          }
+          return { kind: 'failed', errorCode: 'telegram_processing_failed' };
+        }
+        let delay: number;
+        try {
+          const base = computeRetryDelaySeconds(
+            Math.min(row.attemptCount, TELEGRAM_RETRY_MAX_ATTEMPTS - 1),
+            this.#boundedJitter(),
+          );
+          if (base.terminal) throw new Error('terminal');
+          delay = base.delaySeconds;
+        } catch {
+          try {
+            const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_retry_delay_unrepresentable' });
+            if (!ok) return { kind: 'lease_lost' };
+          } catch {
+            return { kind: 'infrastructure_error' };
+          }
+          return { kind: 'failed', errorCode: 'telegram_retry_delay_unrepresentable' };
+        }
+        try {
+          const ok = await this.#inbox.scheduleRetry({ ...fence, delaySeconds: delay, errorCode: 'telegram_processing_failed' });
+          if (!ok) return { kind: 'lease_lost' };
         } catch {
           return { kind: 'infrastructure_error' };
         }
@@ -213,6 +274,15 @@ export class TelegramWorkerService {
         }
         return { kind: 'failed', errorCode: 'telegram_stored_event_invalid' };
       }
+      if (classification === 'identity_conflict') {
+        try {
+          const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_identity_conflict' });
+          if (!ok) return { kind: 'lease_lost' };
+        } catch {
+          return { kind: 'infrastructure_error' };
+        }
+        return { kind: 'failed', errorCode: 'telegram_identity_conflict' };
+      }
       if (classification === 'permanent') {
         const code =
           error instanceof TelegramWorkerPermanentError
@@ -226,12 +296,19 @@ export class TelegramWorkerService {
         }
         return { kind: 'failed', errorCode: code };
       }
-      // infrastructure or uncertain commit
-      // Reconcile.
+      if (classification === 'unexpected') {
+        try {
+          const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_processing_failed' });
+          if (!ok) return { kind: 'lease_lost' };
+        } catch {
+          return { kind: 'infrastructure_error' };
+        }
+        return { kind: 'failed', errorCode: 'telegram_processing_failed' };
+      }
+      // infrastructure or uncertain commit: reconcile.
       try {
-        const fresh = await this.#inboxRowById(row.id);
+        const fresh = await this.#inbox.findById(row.id);
         if (fresh !== null && fresh.status === 'processed') {
-          // Committed; do not repeat. No post-commit reply here (uncertain).
           return { kind: 'processed' };
         }
       } catch {
@@ -243,16 +320,33 @@ export class TelegramWorkerService {
       return { kind: 'uncertain_commit' };
     }
 
-    // Successful processing.
+    // Successful processing. Post-commit reply intent dispatch.
+    const intent = handlerResult && typeof handlerResult === 'object' ? handlerResult.replyIntent : undefined;
+    if (intent && this.#transport) {
+      try {
+        if (intent.kind === 'sendMessage') {
+          const result = await this.#transport.sendMessage(intent.request);
+          if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
+            this.#log('telegram_post_commit_transport_nonfatal');
+          }
+        } else if (intent.kind === 'answerCallbackQuery') {
+          const result = await this.#transport.answerCallbackQuery(intent.request);
+          if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
+            this.#log('telegram_post_commit_transport_nonfatal');
+          }
+        }
+      } catch {
+        this.#log('telegram_post_commit_transport_exception');
+      }
+    }
+
     if (this.#postCommitReply) {
       try {
         await this.#postCommitReply(event);
       } catch {
-        // Keep processed; record safe operational evidence only.
-        // No retry, no status change.
+        // Keep processed; no retry.
       }
     }
-    // Transport post-commit not driven here; handler owns transport calls if any.
     return { kind: 'processed' };
   }
 
@@ -262,9 +356,5 @@ export class TelegramWorkerService {
       return 0;
     }
     return value;
-  }
-
-  async #inboxRowById(id: string): Promise<TelegramInboxRow | null> {
-    return this.#inbox.findById(id);
   }
 }

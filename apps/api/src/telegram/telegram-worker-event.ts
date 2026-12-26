@@ -74,12 +74,49 @@ export function bigintToSafeNumber(value: bigint, field: string): number {
   return numberValue;
 }
 
+const ALLOWED_COMMAND_FIELDS = new Set(['kind', 'command']);
+const ALLOWED_START_LINK_FIELDS = new Set(['kind', 'challenge_token_hash']);
+const ALLOWED_LANGUAGE_FIELDS = new Set(['kind', 'language']);
+
+function assertExactFields(payload: Record<string, unknown>, allowed: Set<string>, label: string): void {
+  for (const key of Object.keys(payload)) {
+    if (!allowed.has(key)) {
+      throw new Error(`Telegram inbox ${label} payload has unexpected field ${key}.`);
+    }
+  }
+  for (const key of allowed) {
+    if (!Object.prototype.hasOwnProperty.call(payload, key)) {
+      throw new Error(`Telegram inbox ${label} payload is missing ${key}.`);
+    }
+  }
+}
+
+function assertUpdateId(value: bigint): bigint {
+  if (typeof value !== 'bigint' || value <= 0n || value > 9223372036854775807n) {
+    throw new Error('Telegram inbox update id is invalid.');
+  }
+  return value;
+}
+
+function assertAttemptCount(value: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 5) {
+    throw new Error('Telegram inbox attempt count is invalid.');
+  }
+  return value;
+}
+
 export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStoredEvent {
   if (row.status !== 'processing') {
     throw new Error('Telegram inbox row is not processing.');
   }
   if (row.leaseOwner === null) {
     throw new Error('Telegram inbox row has no lease owner.');
+  }
+  if (row.leaseExpiresAt === null) {
+    throw new Error('Telegram inbox row has no lease expiry.');
+  }
+  if (row.leaseExpiresAt.getTime() <= Date.now()) {
+    throw new Error('Telegram inbox lease has expired.');
   }
   if (row.schemaVersion !== TELEGRAM_SCHEMA_VERSION) {
     throw new Error('Telegram inbox schema version is unsupported.');
@@ -95,21 +132,27 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
   const fencingToken = assertPositiveBigInt(row.fencingToken, 'FENCING_TOKEN');
   const id = assertUuid(row.id, 'INBOX_ID');
   const leaseOwner = row.leaseOwner;
+  const updateId = assertUpdateId(row.updateId);
+  const attemptCount = assertAttemptCount(row.attemptCount);
 
   const common = {
     rowId: id,
-    updateId: row.updateId,
+    updateId,
     telegramUserId,
     telegramChatId,
     fencingToken,
     leaseOwner,
-    attemptCount: row.attemptCount,
+    attemptCount,
   };
 
   const eventType = row.eventType;
   const payload = row.payload;
+  if (!isRecord(payload)) {
+    throw new Error('Telegram inbox payload is invalid.');
+  }
 
   if (row.updateType === 'message' && payload.kind === 'command') {
+    assertExactFields(payload, ALLOWED_COMMAND_FIELDS, 'command');
     const command = payload.command;
     if (command !== 'start' && command !== 'help' && command !== 'settings') {
       throw new Error('Telegram inbox command payload is invalid.');
@@ -127,6 +170,7 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
   }
 
   if (row.updateType === 'message' && payload.kind === 'start_link') {
+    assertExactFields(payload, ALLOWED_START_LINK_FIELDS, 'start_link');
     if (eventType !== 'command.start.link') {
       throw new Error('Telegram inbox event type does not match payload.');
     }
@@ -135,6 +179,7 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
   }
 
   if (row.updateType === 'callback_query' && payload.kind === 'language_callback') {
+    assertExactFields(payload, ALLOWED_LANGUAGE_FIELDS, 'language_callback');
     if (eventType !== 'callback.language') {
       throw new Error('Telegram inbox event type does not match payload.');
     }
@@ -151,7 +196,11 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
     ) {
       throw new Error('Telegram inbox callback query id is invalid.');
     }
-    if (payload.callbackQueryId !== undefined) {
+    // Reject duplicate callback identifiers under both forms.
+    if (
+      Object.prototype.hasOwnProperty.call(payload, 'callbackQueryId') ||
+      Object.prototype.hasOwnProperty.call(payload, 'callback_query_id')
+    ) {
       throw new Error('Telegram inbox payload must not duplicate callback query id.');
     }
     return { ...common, kind: 'callback.language', callbackQueryId, language };

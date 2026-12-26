@@ -1,5 +1,6 @@
 import { isDatabaseUnavailable } from './telegram-webhook.service.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { TelegramIdentityConflictError } from './telegram-repository.shared.js';
 
 export class TelegramWorkerRetryableError extends Error {
   constructor(
@@ -27,12 +28,32 @@ export class TelegramWorkerIgnoredError extends Error {
 
 export type TelegramWorkerFailureKind =
   | 'retry'
+  | 'retryable_transaction'
   | 'permanent'
   | 'ignored'
   | 'lease_lost'
   | 'invalid_event'
+  | 'identity_conflict'
   | 'infrastructure'
-  | 'uncertain_commit';
+  | 'confirmed_rollback'
+  | 'uncertain_commit'
+  | 'unexpected'
+  | 'post_commit_transport';
+
+const DATABASE_UNAVAILABLE_CODES = new Set([
+  'P1001',
+  'P1002',
+  'P1008',
+  'P1017',
+  'P2024',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]);
+
+const IDENTITY_CONFLICT_CODES = new Set(['P2002']);
 
 export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
   if (error instanceof Error && error.name === 'TelegramLeaseLostError') {
@@ -47,25 +68,53 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
   if (error instanceof TelegramWorkerIgnoredError) {
     return 'ignored';
   }
+  // TelegramRepositoryValidationError
   if (error instanceof Error && error.name === 'TelegramRepositoryValidationError') {
     return 'invalid_event';
   }
+  if (error instanceof TelegramIdentityConflictError) {
+    return 'identity_conflict';
+  }
+
+  const typed = error as { code?: unknown; commitOutcome?: unknown; stage?: unknown } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : '';
+  const commitOutcome = typed?.commitOutcome;
+  const stage = typed?.stage;
+
   if (isDatabaseUnavailable(error)) {
     return 'infrastructure';
   }
-  if (error instanceof Error) {
-    const typed = error as Error & { code?: unknown };
-    const code = typeof typed.code === 'string' ? typed.code : '';
-    if (code.startsWith('P') || code === 'ECONNRESET') {
-      return 'infrastructure';
-    }
+  if (DATABASE_UNAVAILABLE_CODES.has(code)) {
+    return 'infrastructure';
   }
-  return 'uncertain_commit';
+  if (IDENTITY_CONFLICT_CODES.has(code)) {
+    return 'identity_conflict';
+  }
+
+  if (commitOutcome === 'uncertain') {
+    return 'uncertain_commit';
+  }
+  if (commitOutcome === 'rolled_back') {
+    return 'retryable_transaction';
+  }
+  if (stage === 'post_commit') {
+    return 'post_commit_transport';
+  }
+
+  // Confirmed rollback marker.
+  if (typed && (typed as { rolledBack?: boolean }).rolledBack === true) {
+    return 'confirmed_rollback';
+  }
+
+  if (error instanceof Error) {
+    return 'unexpected';
+  }
+  return 'unexpected';
 }
 
 export function isInfrastructureError(error: unknown): boolean {
-  return classifyWorkerError(error) === 'infrastructure';
+  const kind = classifyWorkerError(error);
+  return kind === 'infrastructure';
 }
 
-// Keep Prisma import referenced for type safety in callers.
 export type { Prisma };
