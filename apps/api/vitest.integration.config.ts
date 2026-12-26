@@ -17,6 +17,7 @@ export default defineConfig({
       'src/database/partial-unique-indexes.pg.test.ts',
       'src/database/check-constraints.pg.test.ts',
       'src/telegram/telegram-schema.pg.test.ts',
+      'src/telegram/telegram-repositories.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,

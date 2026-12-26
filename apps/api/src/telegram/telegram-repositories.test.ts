@@ -1,0 +1,67 @@
+import { describe, it, expect } from 'vitest';
+
+import { TelegramChatRepository } from './telegram-chat.repository.js';
+import { TelegramInboxRepository } from './telegram-inbox.repository.js';
+import { TelegramRepositoryValidationError } from './telegram-repository.shared.js';
+
+const noDb = {
+  $queryRaw: () => {
+    throw new Error('database must not be called for invalid input');
+  },
+  $transaction: () => {
+    throw new Error('database must not be called for invalid input');
+  },
+};
+
+describe('Telegram repository input validation without a database', () => {
+  const inbox = new TelegramInboxRepository(noDb as never);
+  const chats = new TelegramChatRepository(noDb as never);
+  const validEvent = {
+    updateId: 100,
+    updateType: 'message',
+    schemaVersion: 1,
+    eventType: 'command.start',
+    telegramUserId: 100,
+    chatId: 100,
+    payload: { kind: 'command', command: 'start' },
+  };
+  const validFence = {
+    id: '10000000-0000-4000-8000-000000000001',
+    leaseOwner: 'worker-a',
+    fencingToken: 1n,
+  };
+
+  it('rejects a raw Telegram Update shape and unsupported normalized events before DB access', async () => {
+    await expect(inbox.acceptUpdate({ update_id: 1, message: { text: '/start' } })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, schemaVersion: 2 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, updateId: 0 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, updateId: Number.MAX_SAFE_INTEGER + 1 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, eventType: 'callback.language', updateType: 'message' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, payload: { kind: 'command', command: 'help' } })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptUpdate({ ...validEvent, eventType: 'command.start.link', payload: { kind: 'start_link', challengeTokenHash: 'not-a-hash' } })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+  });
+
+  it('rejects invalid ignored input, fences, retry delays and error codes before DB access', async () => {
+    await expect(inbox.acceptIgnoredUpdate({ updateId: null, reason: 'unsupported_message' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptIgnoredUpdate({ updateId: 1, reason: 'unknown_reason' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.acceptIgnoredUpdate({ updateId: -1, reason: 'unsupported_message' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.renewLease({ ...validFence, fencingToken: 0n })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.complete({ ...validFence, leaseOwner: 'bad owner' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.scheduleRetry({ ...validFence, delaySeconds: 0, errorCode: 'retryable' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.scheduleRetry({ ...validFence, delaySeconds: 2, errorCode: 'Provider error body' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.fail({ ...validFence, errorCode: '' })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.ignore({ ...validFence, reasonCode: 'unsupported_message_extra' as never })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.finalizeExhausted(101)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.cleanupTerminal(0)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(inbox.completeWithDomain({ ...validFence, id: 'not-a-uuid' }, async () => 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+  });
+
+  it('rejects invalid chat identities, language values and cleanup batch sizes before DB access', async () => {
+    await expect(chats.ensurePrivateChat({ telegramChatId: 10, telegramUserId: 11 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(chats.ensurePrivateChat({ telegramChatId: 0, telegramUserId: 0 })).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(chats.findByTelegramChatId(Number.MAX_SAFE_INTEGER + 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(chats.applyLanguagePreference({ telegramChatId: 10, telegramUserId: 10 }, 'en' as never, 1)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(chats.applyLanguagePreference({ telegramChatId: 10, telegramUserId: 10 }, 'ru', 0)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+    await expect(chats.cleanupExpiredChats(101)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+  });
+});
