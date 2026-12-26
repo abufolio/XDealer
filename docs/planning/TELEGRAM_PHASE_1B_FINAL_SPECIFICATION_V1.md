@@ -1,11 +1,11 @@
 # Telegram Phase 1B Final Implementation Specification V1
 
-- **Status:** Canonical implementation specification. Decisions A-F were approved by the Project Owner on 2026-12-26 with technical corrections TG-R01 through TG-R08.
+- **Status:** Canonical implementation specification. Decisions A-F were approved by the Project Owner on 2026-12-26 with technical corrections TG-R01 through TG-R08. Phase 1B.1 technical completion was accepted by the Project Owner on 2026-12-26, and Phase 1B.2 durable inbox/chat repositories were authorized on 2026-12-26.
 - **Date:** 2026-12-26 (approval and correction update)
 - **Branch:** `docs/telegram-phase-1b-final-spec`; implementation branch `feat/telegram-phase-1b-schema`
 - **Baseline:** `origin/main` at `c7273f62d251a1cf2bc0b070b91992d0a23f082a` (4 migrations, 20 tables, 17 CHECK constraints, 144 PostgreSQL tests, 1471 total CI tests).
 - **Authority:** This document is the canonical Phase 1B contract. Where earlier Telegram documents conflict, this document controls. Earlier documents keep historical context and point here.
-- **Approval boundary:** Decisions A-F are approved as recorded in Section 11. Approval covers only the two tables, one additive fifth migration, Prisma models, schema tests and isolated PostgreSQL 16 verification. Webhook implementation, poller, handlers, real Telegram connectivity, credential provisioning, webhook registration, deployment and Database Freeze remain not authorized. Database Freeze remains NO-GO.
+- **Approval boundary:** Decisions A-F are approved as recorded in Section 11, and Phase 1B.2 repository implementation was authorized on 2026-12-26. Phase 1B.1 acceptance covers the two tables, fifth additive migration, Prisma models and schema tests. Phase 1B.2 covers the inbox/chat repositories and their tests only. Webhook implementation, poller, handlers, real Telegram connectivity, credential provisioning, webhook registration, deployment and Database Freeze remain not authorized. Database Freeze remains NO-GO.
 - **Scope:** Resolves TG-01 through TG-08 and the lease/fencing finding. Phase 1B is limited to two new tables: `telegram_chats` and `telegram_webhook_updates`.
 
 ## 0. Authoritative documents after this reconciliation
@@ -232,22 +232,31 @@ WHERE u.id = candidate.id
 RETURNING u.*;
 ```
 
-**Attempt exhaustion and stranded-row recovery** (run each poll cycle before claim):
+**Attempt exhaustion and stranded-row recovery** (Phase 1B.2 refinement; run each poll cycle before claim). The sweep is bounded to at most 100 rows per batch, deterministically ordered, and locks candidates with `FOR UPDATE SKIP LOCKED` so concurrent workers do not block each other:
 
 ```sql
-UPDATE telegram_webhook_updates
+WITH doomed AS (
+  SELECT id
+  FROM telegram_webhook_updates
+  WHERE (status = 'processing' AND lease_expires_at <= clock_timestamp() AND attempt_count >= 5)
+     OR (status = 'received' AND attempt_count >= 5)
+  ORDER BY COALESCE(next_attempt_at, received_at), id
+  FOR UPDATE SKIP LOCKED
+  LIMIT 100
+)
+UPDATE telegram_webhook_updates u
 SET status = 'failed',
     terminal_at = clock_timestamp(),
     lease_owner = NULL,
     lease_expires_at = NULL,
     next_attempt_at = NULL,
     last_error_code = COALESCE(
-      last_error_code,
-      CASE WHEN status = 'processing' THEN 'lease_expired' ELSE 'attempts_exhausted' END
+      u.last_error_code,
+      CASE WHEN u.status = 'processing' THEN 'lease_expired' ELSE 'attempts_exhausted' END
     )
-WHERE (status = 'processing' AND lease_expires_at <= clock_timestamp() AND attempt_count >= 5)
-   OR (status = 'received' AND attempt_count >= 5)
-RETURNING id;
+FROM doomed d
+WHERE u.id = d.id
+RETURNING u.id;
 ```
 
 **Conditional successful completion** (same transaction as domain mutations):
@@ -339,6 +348,12 @@ RETURNING id;
 ```
 
 Zero rows on any conditional finalization, retry, failure, ignored or renewal means the worker lost the lease. Stop work. If a domain mutation shared the transaction, roll back the whole transaction.
+
+### 3.5 Phase 1B.2 chat language ordering refinement
+
+`telegram_chats` has no per-field language version column. `TelegramChatRepository.applyLanguagePreference` therefore locks the chat row `FOR UPDATE`, reads the source `callback.language` inbox row, and rejects the update as `stale_update` when another processed `callback.language` row for the same chat is newer by `(received_at, update_id)`. `received_at` is the primary ordering key and `update_id` is only a tie-breaker; this does not assume `update_id` is permanently monotonic.
+
+Guarantee: a delayed retry of an older callback does not overwrite a newer processed language choice while the newer inbox row is retained (30-day retention) and language updates run in a transaction that also finalizes the inbox row. Residual limitation: if the newer inbox row has already been cleaned up, or a caller updates language outside this guarded transaction, ordering cannot be proven from the approved schema. A complete guarantee independent of inbox retention would need a dedicated chat field and a future migration (for example `language_source_received_at TIMESTAMPTZ` or `language_source_update_id BIGINT`); no sixth migration is created in Phase 1B.2.
 
 ## 4. TG-05 and TG-04 — Retention and cleanup
 
@@ -755,8 +770,8 @@ Approval record: ODT-03 (A), ODT-11 operational policy (B), retention (C), polle
 
 | Milestone | Scope | Dependencies | Expected files | Acceptance |
 |---|---|---|---|---|
-| 1B.1 | Two-table additive migration, Prisma models, constraint tests, disposable replay | Approved A, F with corrections, C | `apps/api/prisma/schema.prisma`, new migration directory, new `*.pg.test.ts`, vitest config entry | 5 migrations apply cleanly; 22 tables; 32 CHECK constraints; catalog checks; second deploy no-op |
-| 1B.2 | Durable inbox repository and chat state repository using Section 3 SQL | 1B.1 | `apps/api/src/telegram/*repository*.ts`, PG tests | Concurrent idempotent acceptance, claim, reclaim, fencing, exhaustion, cleanup tests pass |
+| 1B.1 | Two-table additive migration, Prisma models, constraint tests, disposable replay — **owner-accepted 2026-12-26** | Approved A, F with corrections, C | `apps/api/prisma/schema.prisma`, new migration directory, new `*.pg.test.ts`, vitest config entry | Accepted; evidence in `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md` |
+| 1B.2 | Durable inbox repository and chat state repository using Section 3 SQL — **technically complete pending final owner acceptance** | 1B.1 | `apps/api/src/telegram/telegram-inbox.repository.ts`, `telegram-chat.repository.ts`, shared helpers, unit + PG tests | 25 repository PG tests, 3 repository unit tests; all pass; evidence in `docs/database/TELEGRAM_PHASE_1B_REPOSITORY_IMPLEMENTATION_REPORT_V1.md` |
 | 1B.3 | Webhook controller, raw header duplicate check, strict JSON decoder, 64 KiB API ingress, Nginx route, safe errors and redaction | 1B.2, ingress approval (E), ODT-06 | `apps/api/src/telegram/telegram.controller.ts`, parser module, app factory parser order, Nginx config, HTTP tests | All 400/401/413/415/503/200 cases and duplicate header/body boundary tests pass |
 | 1B.4 | In-process poller, lease renewal, retry/backoff, exhaustion sweep, graceful shutdown, mock transport wiring | 1B.2, defaults approval (D), ODT-05 | poller/handler service files, shutdown hooks | `test:pg` + concurrency tests; idle loop stoppable; no transaction around network call |
 | 1B.5 | Chat state and command handlers (`/start`, `/help`, `/settings`, language callback, linking-disabled response) | 1B.3, 1B.4, ODT-02 approved | handler files, response wiring | Unit + mock integration tests; no account linking; no raw payload logged |
@@ -770,7 +785,7 @@ No circular requirements: ODT-03 and schema approval unlock 1B.1; ODT-11 is only
 
 - Decisions A-F are approved on 2026-12-26, with technical corrections TG-R01 through TG-R08. ODT-03 and ODT-11 operational policy are approved; live connectivity, credential provisioning and operational verification remain pending separate authorization.
 - Retention values are approved. Phase 2 and Phase 5 implementation is not authorized.
-- Schema approval covers only the two tables and one additive fifth migration. Webhook, poller, handlers and Nginx changes remain later milestones.
+- Schema approval covers only the two tables and one additive fifth migration. Phase 1B.2 inbox/chat repositories are technically complete pending final owner acceptance; webhook, poller, handlers and Nginx changes remain later milestones.
 - Database Freeze remains NO-GO; no production deployment is authorized.
 - Account linking, `initData` session exchange, notifications and Mini App activation remain out of Phase 1B.
 - The only database operations authorized are isolated disposable PostgreSQL 16 verification databases.

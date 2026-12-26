@@ -1,6 +1,6 @@
 # Telegram Phase 1B Integration Gate V1
 
-- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification are technically complete pending final owner acceptance (see `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md`). Phase 1B runtime (webhook, repository, poller, handlers) is not implemented.
+- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories and PostgreSQL tests are technically complete pending final owner acceptance (see `docs/database/TELEGRAM_PHASE_1B_REPOSITORY_IMPLEMENTATION_REPORT_V1.md`). Phase 1B runtime (webhook, poller, handlers) is not implemented.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
 - **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook, lifecycle, retry, retention, schema, body limit, fencing and owner decision contracts. This gate document keeps prerequisite status only.
@@ -55,7 +55,7 @@ Notification, link challenge and replay tables remain in later phases.
 | ODT-03 | Approved 2026-12-26 | Two tables, one additive fifth migration, User back-relation and isolated PostgreSQL 16 verification authorized. |
 | ODT-11 | Operational policy approved 2026-12-26 | `@X_DealerBot`, Project Owner ownership, one bot, backend-only custody, separate token and webhook secret, rotation procedure and owner-only Telegram ID allowlist approved. Live connectivity, credential provisioning and webhook registration remain pending separate authorization. |
 | Retention approval | Approved 2026-12-26 | 30-day terminal updates, 30-day unlinked/deleted/guest chats, 24-hour link challenges, 10-minute replay markers, 90-day notifications. Phase 2/5 implementation not authorized. |
-| Technical prerequisites | Phase 1B.1 schema verified | DB-001 CLOSED — owner-accepted 2026-12-25. DB-002 CLOSED — owner-accepted 2026-12-26. Fifth migration, clean replay, populated upgrade, atomicity rollback and schema tests completed. Runtime concurrency tests for repository/poller remain later milestones. DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
+| Technical prerequisites | Phase 1B.1 schema verified | DB-001 CLOSED — owner-accepted 2026-12-25. DB-002 CLOSED — owner-accepted 2026-12-26. Fifth migration, clean replay, populated upgrade, atomicity rollback and schema tests completed. Phase 1B.2 inbox/chat repositories, unit tests and 25 PostgreSQL integration/concurrency tests are completed. Poller runtime concurrency tests remain a later milestone. DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
 | Implementation dependencies | Open | ODT-02 architecture, ODT-05 poller model, ODT-06 webhook secret, ODT-12 native fetch, ODT-13 safe logging, ODT-14 redaction source. |
 
 ## 1C. Precise gate matrix (independent review correction)
@@ -208,7 +208,7 @@ Required before implementation:
 - Architecture approval does not authorize database operations.
 - Architecture approval does not authorize real Telegram calls.
 - Architecture approval does not authorize deployment.
-- Phase 1B.1 schema is technically complete pending final owner acceptance. Phase 1B runtime implementation, live connectivity and deployment remain not implemented or authorized.
+- Phase 1B.1 schema is owner-accepted. Phase 1B.2 repositories are technically complete pending final owner acceptance. Webhook, poller, handlers, live connectivity and deployment remain not implemented or authorized.
 
 ## 6. Current status
 

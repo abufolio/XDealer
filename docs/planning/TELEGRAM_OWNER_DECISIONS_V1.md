@@ -24,6 +24,10 @@ Approved on 2026-12-26 (Phase 1B decisions A-F):
 - E / Webhook ingress: exact path, header-only secret auth, 65,536-byte limit, strict UTF-8/JSON with duplicate-key rejection at every depth, raw duplicate secret-header rejection, compression rejection, safe error codes, no raw payload or credential logging. Nginx may return 413 before API authentication. Implementation is a later milestone.
 - F / Final schema approved with TG-R01 through TG-R08 corrections. Phase 1B.1 implementation is covered by `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md`.
 
+## Phase 1B.1 acceptance and Phase 1B.2 authorization (2026-12-26)
+
+The Project Owner accepted Phase 1B.1 technical completion on 2026-12-26 for the two Telegram tables, fifth additive migration, Prisma models, schema tests and isolated verification. The same authorization covers Phase 1B.2 implementation of `TelegramInboxRepository`, `TelegramChatRepository`, their minimal types/mappers, unit tests, PostgreSQL integration/concurrency tests, documentation and verification report. It does not authorize production deployment, Database Freeze, live Telegram connectivity or later milestones. Local verification is recorded in `docs/database/TELEGRAM_PHASE_1B_REPOSITORY_IMPLEMENTATION_REPORT_V1.md`; no GitHub CI run is claimed by this task.
+
 Still not authorized: real Telegram API connectivity, webhook registration, credential provisioning, webhook/poller/handler implementation, deployment, Database Freeze and any existing database access outside isolated disposable verification.
 
 Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
