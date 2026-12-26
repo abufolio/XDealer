@@ -263,6 +263,31 @@ describe('structured logging', () => {
     expect(String(first['msg']).includes('initData=[REDACTED]')).toBe(true);
   });
 
+  it('redacts Telegram bot token and webhook secret when config is logged', () => {
+    const token = `123456789:${'B'.repeat(35)}`;
+    const secret = 'synthetic_logger_webhook_secret';
+    const config = validateConfig({
+      NODE_ENV: 'development',
+      PORT: '4000',
+      API_BASE_URL: 'http://localhost:4000',
+      WEB_BASE_URL: 'http://localhost:3000',
+      CORS_ORIGINS: 'http://localhost:3000',
+      DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
+      TELEGRAM_ENABLED: 'true',
+      TELEGRAM_BOT_TOKEN: token,
+      TELEGRAM_WEBHOOK_SECRET: secret,
+    });
+    const { lines, stream } = capture();
+    const log = createAppLogger(config, stream);
+
+    log.log('telegram config loaded', { telegram: config.telegram });
+
+    const raw = lines.join('');
+    expect(raw).not.toContain(token);
+    expect(raw).not.toContain(secret);
+    expect(raw).toContain(REDACTED);
+  });
+
   it('never serializes URL-encoded Telegram initData free-text values', () => {
     const { lines, log } = loggerWith('info');
     const fakeHash = 'fedcba9876543210'.repeat(4);

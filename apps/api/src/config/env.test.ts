@@ -7,6 +7,7 @@ import {
   loadConfig,
   validateConfig,
 } from './env.js';
+import { redactValue } from '../logging/redaction.js';
 
 /** Minimal valid environment. Tests override single keys from here. */
 function validEnv(): Record<string, string> {
@@ -626,5 +627,150 @@ describe('OTP delivery and rate-limit production configuration', () => {
     const config = validateConfig(validEnv());
     expect(config.otpRateLimit.backend).toBe('auto');
     expect(config.otpDelivery.provider).toBe('disabled');
+  });
+});
+
+describe('Telegram configuration', () => {
+  const BOT_TOKEN = `123456789:${'A'.repeat(35)}`;
+  const WEBHOOK_SECRET = 'synthetic_webhook-secret_123';
+
+  it('is disabled by default without any Telegram credentials', () => {
+    const config = validateConfig(validEnv());
+    expect(config.telegram).toEqual({
+      enabled: false,
+      botToken: undefined,
+      webhookSecret: undefined,
+    });
+  });
+
+  it('accepts explicit disabled mode and a complete enabled configuration', () => {
+    expect(validateConfig(withEnv({ TELEGRAM_ENABLED: 'false' })).telegram.enabled).toBe(false);
+    const config = validateConfig(
+      withEnv({
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+        TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      }),
+    );
+    expect(config.telegram).toEqual({
+      enabled: true,
+      botToken: BOT_TOKEN,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+  });
+
+  it('rejects invalid TELEGRAM_ENABLED values', () => {
+    for (const raw of ['yes', '1', 'TRUE', 'enabled', '']) {
+      const error = expectIssues(withEnv({ TELEGRAM_ENABLED: raw }));
+      expect(issueKeys(error)).toContain('TELEGRAM_ENABLED');
+      if (raw.length > 0) {
+        expect(error.message).not.toContain(raw);
+      }
+    }
+  });
+
+  it('requires both credentials when enabled and rejects partial pairs when disabled', () => {
+    const enabledMissing = expectIssues(withEnv({ TELEGRAM_ENABLED: 'true' }));
+    expect(issueKeys(enabledMissing)).toEqual(
+      expect.arrayContaining(['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET']),
+    );
+    const enabledOne = expectIssues(
+      withEnv({ TELEGRAM_ENABLED: 'true', TELEGRAM_BOT_TOKEN: BOT_TOKEN }),
+    );
+    expect(issueKeys(enabledOne)).toContain('TELEGRAM_WEBHOOK_SECRET');
+    expect(issueKeys(enabledOne)).not.toContain('TELEGRAM_BOT_TOKEN');
+
+    const disabledBotOnly = expectIssues(withEnv({ TELEGRAM_BOT_TOKEN: BOT_TOKEN }));
+    expect(issueKeys(disabledBotOnly)).toContain('TELEGRAM_WEBHOOK_SECRET');
+    const disabledSecretOnly = expectIssues(withEnv({ TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET }));
+    expect(issueKeys(disabledSecretOnly)).toContain('TELEGRAM_BOT_TOKEN');
+  });
+
+  it('validates bot token and webhook secret formats without echoing values', () => {
+    const badTokens = [
+      'not-a-token',
+      '123456789:' + 'A'.repeat(34),
+      '0' + BOT_TOKEN.slice(1),
+      '123 456:' + 'A'.repeat(35),
+      `123456789:${'A'.repeat(35)}x`,
+      `123456789:${'A'.repeat(35)}!`,
+    ];
+    for (const token of badTokens) {
+      const error = expectIssues(
+        withEnv({
+          TELEGRAM_ENABLED: 'true',
+          TELEGRAM_BOT_TOKEN: token,
+          TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+        }),
+      );
+      expect(issueKeys(error)).toContain('TELEGRAM_BOT_TOKEN');
+      expect(error.message).not.toContain(token);
+    }
+
+    const badSecrets = [
+      '',
+      'bad secret',
+      'bad,secret',
+      'bad.secret',
+      'a'.repeat(257),
+      'секрет',
+    ];
+    for (const secret of badSecrets) {
+      const error = expectIssues(
+        withEnv({
+          TELEGRAM_ENABLED: 'true',
+          TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+          TELEGRAM_WEBHOOK_SECRET: secret,
+        }),
+      );
+      expect(issueKeys(error)).toContain('TELEGRAM_WEBHOOK_SECRET');
+      if (secret.length > 0) {
+        expect(error.message).not.toContain(secret);
+      }
+    }
+  });
+
+  it('requires the bot token and webhook secret to differ', () => {
+    const shared = 'same-synthetic-value';
+    const error = expectIssues(
+      withEnv({
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: shared,
+        TELEGRAM_WEBHOOK_SECRET: shared,
+      }),
+    );
+    expect(error.issues).toContainEqual({
+      key: 'TELEGRAM_WEBHOOK_SECRET',
+      reason: 'must differ from TELEGRAM_BOT_TOKEN',
+    });
+    expect(error.message).not.toContain(shared);
+  });
+
+  it('keeps Telegram diagnostics value-free and redacts logger serialization', () => {
+    const error = expectIssues(
+      withEnv({
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: 'bad-token-marker',
+        TELEGRAM_WEBHOOK_SECRET: 'bad secret marker',
+      }),
+    );
+    expect(error.message).not.toContain('bad-token-marker');
+    expect(error.message).not.toContain('bad secret marker');
+    for (const issue of error.issues) {
+      expect(Object.keys(issue).sort()).toEqual(['key', 'reason']);
+    }
+
+    const config = validateConfig(
+      withEnv({
+        TELEGRAM_ENABLED: 'true',
+        TELEGRAM_BOT_TOKEN: BOT_TOKEN,
+        TELEGRAM_WEBHOOK_SECRET: WEBHOOK_SECRET,
+      }),
+    );
+    const redacted = redactValue(config.telegram) as Record<string, unknown>;
+    expect(redacted.botToken).toBe('[REDACTED]');
+    expect(redacted.webhookSecret).toBe('[REDACTED]');
+    expect(JSON.stringify(redacted)).not.toContain(BOT_TOKEN);
+    expect(JSON.stringify(redacted)).not.toContain(WEBHOOK_SECRET);
   });
 });
