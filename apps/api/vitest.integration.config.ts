@@ -19,6 +19,7 @@ export default defineConfig({
       'src/telegram/telegram-schema.pg.test.ts',
       'src/telegram/telegram-repositories.pg.test.ts',
       'src/telegram/telegram-webhook.pg.test.ts',
+      'src/telegram/telegram-worker.pg.test.ts',
     ],
     testTimeout: 60000,
     hookTimeout: 60000,
