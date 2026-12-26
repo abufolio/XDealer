@@ -1,5 +1,7 @@
 # Telegram Transaction and Concurrency Design V1
 
+> Canonical Phase 1B correction (2026-12-26): docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md Sections 3, 4 and 7 control lifecycle, SQL, retry, fencing and cleanup. This document keeps the concurrency rationale. The old failed-row claim, double attempt increment, invalid DELETE SQL and lease condition gaps below are superseded.
+
 - **Status:** Documentation only. No schema, migration or database change is authorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Purpose:** Define atomic and concurrent behavior for the durable Telegram inbox and related Phase 2 and Phase 5 flows.
@@ -50,24 +52,16 @@ It must not include raw Telegram Update JSON, unrestricted message text, plainte
 
 ### 3.1 Claim query
 
-```sql
-SELECT *
-FROM telegram_webhook_updates
-WHERE status IN ('received', 'failed')
-  AND (next_attempt_at IS NULL OR next_attempt_at <= now())
-ORDER BY received_at, id
-FOR UPDATE SKIP LOCKED
-LIMIT 1;
-```
+Canonical claim SQL: see `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 3.4. The earlier query that selected `status IN ('received', 'failed')` is invalid and removed: terminal `failed` rows are never auto-reclaimed.
 
 ### 3.2 Claim transaction
 
-1. Select one eligible row with `FOR UPDATE SKIP LOCKED`.
+1. Select one eligible `received` row with `next_attempt_at IS NULL OR next_attempt_at <= clock_timestamp()` and `attempt_count < max` using `FOR UPDATE SKIP LOCKED`.
 2. Increment `fencing_token`.
 3. Set `status = 'processing'`.
 4. Set `lease_owner` and `lease_expires_at`.
 5. Set `processing_started_at` if it is null.
-6. Increment `attempt_count`.
+6. Increment `attempt_count` exactly once.
 7. Commit.
 
 `SKIP LOCKED` prevents workers from waiting on each other. Each worker gets a distinct row or no row.
@@ -78,11 +72,12 @@ Lease renewal is optional. If used, it must occur in a transaction that checks t
 
 ```sql
 UPDATE telegram_webhook_updates
-SET lease_expires_at = now() + interval '30 seconds'
+SET lease_expires_at = clock_timestamp() + interval '30 seconds'
 WHERE id = :id
   AND lease_owner = :worker
   AND fencing_token = :token
-  AND status = 'processing';
+  AND status = 'processing'
+  AND lease_expires_at > clock_timestamp();
 ```
 
 If zero rows are updated, the worker has lost the lease and must stop.
@@ -95,13 +90,14 @@ A separate claim query can reclaim expired leases:
 SELECT *
 FROM telegram_webhook_updates
 WHERE status = 'processing'
-  AND lease_expires_at < now()
-ORDER BY received_at, id
+  AND lease_expires_at <= clock_timestamp()
+  AND attempt_count < 5
+ORDER BY lease_expires_at, received_at, id
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
 ```
 
-The reclaim transaction increments `fencing_token` and resets `lease_owner` and `lease_expires_at`. The old worker's later finalization fails because its fencing token no longer matches.
+The reclaim transaction increments `fencing_token` and `attempt_count` once and resets `lease_owner` and `lease_expires_at`. If the expired row already has `attempt_count >= 5`, the exhaustion sweep finalizes it as failed with `terminal_at`; it is never reclaimed again. Full SQL: canonical specification Section 3.4.
 
 ## 6. Conditional completion
 
@@ -110,59 +106,69 @@ Completion must be conditional on the fencing token:
 ```sql
 UPDATE telegram_webhook_updates
 SET status = 'processed',
-    processed_at = now(),
+    terminal_at = clock_timestamp(),
     lease_owner = NULL,
     lease_expires_at = NULL,
     last_error_code = NULL
 WHERE id = :id
+  AND status = 'processing'
+  AND lease_owner = :worker
   AND fencing_token = :token
-  AND status = 'processing';
+  AND lease_expires_at > clock_timestamp();
 ```
+
+Finalization must also verify `lease_owner` and an unexpired lease via PostgreSQL `clock_timestamp()`. Transaction-start `now()` can accept a stale lease during a long transaction.
 
 If zero rows are updated, the worker lost the lease. The transaction must roll back any domain mutation made in the same transaction.
 
 ## 7. Retry scheduling
 
-For a retryable definite rejection:
+For a retryable definite rejection before attempt 5:
 
-1. Increment `attempt_count`.
-2. Set `status = 'received'` or `failed` according to policy.
-3. Set `next_attempt_at` using bounded backoff.
+1. Do not increment `attempt_count` here; it was already incremented exactly once at claim.
+2. Set `status = 'received'`.
+3. Set `next_attempt_at` using bounded backoff (2, 4, 8, 16 seconds plus bounded jitter).
 4. Clear lease fields.
-5. Keep `last_error_code`.
+5. Add the same `id`, `lease_owner`, `fencing_token` and `lease_expires_at > clock_timestamp()` guard.
+6. Keep `last_error_code`.
 
-For ambiguous delivery or expired lease:
+At attempt 5, a retryable failure becomes terminal `failed` with `terminal_at` instead of scheduling retry.
 
-1. Set `status = 'failed'`.
-2. Set `terminal_at` or `failed_at`.
-3. Set `last_error_code`.
-4. Do not schedule another attempt.
+For ambiguous external delivery: this belongs to Phase 5 deliveries, not the Phase 1B inbox. Keep ODT-16 terminal `unknown` and do not resend. An expired inbox lease is recovered as in Section 5.
 
 ## 8. Maximum attempt exhaustion
 
-When `attempt_count` reaches the configured maximum:
+When `attempt_count` reaches the configured maximum (5):
 
 1. Set `status = 'failed'`.
-2. Set `failed_at = now()`.
+2. Set `terminal_at = clock_timestamp()`.
 3. Set `last_error_code`.
 4. Clear lease fields.
 5. Do not schedule another attempt.
 
-The row remains available for cleanup after the retention period.
+A claim-cycle exhaustion sweep also finalizes expired `processing` or stranded `received` rows with `attempt_count >= 5` to `failed` so they never stay stranded. The row remains available for cleanup after the retention period.
 
 ## 9. Terminal row cleanup
 
-Cleanup runs in bounded batches:
+Cleanup runs in bounded batches (100). PostgreSQL does not allow `DELETE ... ORDER BY ... LIMIT` directly, so use a CTE with bounded selection and `FOR UPDATE SKIP LOCKED`:
 
 ```sql
-DELETE FROM telegram_webhook_updates
-WHERE status IN ('processed', 'ignored', 'failed')
-  AND COALESCE(processed_at, failed_at, received_at) < now() - interval '30 days'
-ORDER BY received_at, id
-LIMIT 100;
+WITH doomed AS (
+  SELECT id
+  FROM telegram_webhook_updates
+  WHERE status IN ('processed', 'ignored', 'failed')
+    AND terminal_at < clock_timestamp() - interval '30 days'
+  ORDER BY terminal_at, id
+  FOR UPDATE SKIP LOCKED
+  LIMIT 100
+)
+DELETE FROM telegram_webhook_updates u
+USING doomed d
+WHERE u.id = d.id
+RETURNING u.id;
 ```
 
-Each batch is a separate transaction. Cleanup must not delete rows that are still processing or awaiting retry.
+Each batch is a separate short transaction; repeat until zero rows. Cleanup uses `terminal_at` and must not delete active, processing, retryable or newly finalized rows. Chat cleanup SQL is in the canonical specification Section 4.3.
 
 ## 10. Fencing and domain mutation coordination
 

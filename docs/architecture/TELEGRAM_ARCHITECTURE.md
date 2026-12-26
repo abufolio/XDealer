@@ -1,5 +1,7 @@
 # Telegram Architecture
 
+> **Superseded for Phase 1B contracts (2026-12-26):** The webpage header-based authentication, canonical two-table schema, lifecycle, SQL and owner decisions are defined in `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md`. The legacy secret-path design and `404` response below are obsolete. This document is kept for early architectural context.
+
 ## 1. Four distinct things
 
 | Thing | What it is | MVP? |
@@ -17,8 +19,7 @@ implementation of search, offers, or auth.
 - Bot framework: **none**. ODT-12 approves a native Node.js fetch-based Bot API transport.
 - Bot API: official Telegram Bot API.
 - Mini Apps: Telegram Web Apps JS.
-- Bot runs as a separate small process (or module) that calls the API's service layer or internal HTTP endpoints
-  `[ARCHITECTURE_DECISION]`.
+- Bot runs inside the API as a NestJS module (ODT-05 in-process poller). No separate bot process and no bot framework.
 
 ## 3. Identity flow — Telegram login
 
@@ -71,17 +72,18 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    TG["Telegram Bot API"] -->|"HTTPS POST update"| WH["/api/v1/telegram/webhook/:secret"]
-    WH --> AUTH["Secret path check"]
-    AUTH --> DISPATCH["Update dispatcher (grammY)"]
-    DISPATCH --> SERVICES["API services"]
-    SERVICES --> DB[("PostgreSQL")]
+    TG["Telegram Bot API"] -->|"HTTPS POST update + X-Telegram-Bot-Api-Secret-Token"| WH["POST /api/v1/telegram/webhook"]
+    WH --> AUTH["Constant-time secret header check (401 on failure)"]
+    AUTH --> PARSE["Strict JSON + normalization"]
+    PARSE --> INBOX["Durable PostgreSQL inbox"]
+    INBOX --> POLLER["In-process poller (ODT-05)"]
+    POLLER --> SERVICES["API services"]
 ```
 
-- Webhook path includes a secret token; unknown paths are rejected.
+- No secret in URL, path or query string. Authentication uses the `X-Telegram-Bot-Api-Secret-Token` header only (ODT-06). Missing, malformed, duplicate or wrong secret returns `401`.
 - Updates are idempotent by `update_id`.
-- Long polling is acceptable for local development only.
 - Webhook is registered on deployment; a health check confirms it.
+- Canonical contract: `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 2.
 
 ## 6. Mini App integration details
 
@@ -115,7 +117,7 @@ flowchart LR
 | Telegram unreachable | Notifications retried with backoff; not lost silently. |
 | `initData` invalid | `401`, Mini App shows a "reopen from Telegram" message. |
 | Account not linked | Show link/registration step; allow guest browsing. |
-| Webhook secret wrong | `404`, no processing. |
+| Webhook secret wrong | `401`, no processing. |
 
 ## 9. Deferred
 

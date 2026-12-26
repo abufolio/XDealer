@@ -5,6 +5,7 @@
 - **Baseline:** `origin/main` at `8896f83`.
 - **Architecture:** `docs/architecture/TELEGRAM_INTEGRATION_ARCHITECTURE_V1.md`
 - **Boundary:** Documentation only. No bot code, no dependency, no bot token, no webhook registration, no schema or migration, no secret or environment change, no deployment change, no authentication behavior change, no merge.
+- **Canonical Phase 1B contract (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls Phase 1B contracts, schema, SQL, limits and owner decisions. This roadmap keeps phase boundaries and later-phase scope.
 
 Labels: `[PROPOSED]` = recommendation requiring approval/decision; `[UNRESOLVED]` = decision that must close before the dependent work starts.
 
@@ -264,7 +265,7 @@ flowchart LR
 | Scope creep into bot business management/admin/broadcast | Delay, security risk | Medium | Explicit exclusions in every phase; owner gate |
 | WebView/theme differences on Android/iOS/desktop | UI issues | Medium | Theme fallback, safe-area handling, manual Telegram testing in Phase 3/6 |
 | Existing production P0 gates still open | Pilot cannot start | High | Keep gates visible; Telegram work does not declare readiness |
-| Old doc contradictions (grammY, secret path, broad notifications) | Confusion | Medium | This V1 doc records changes; separate reconciliation task before implementation |
+| Old doc contradictions (grammY, secret path, broad notifications) | Confusion | Medium | Reconciled in docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md, which is the canonical Phase 1B contract |
 
 ---
 

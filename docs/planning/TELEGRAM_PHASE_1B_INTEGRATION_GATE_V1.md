@@ -3,6 +3,7 @@
 - **Status:** Gate document. Phase 1B is not implemented.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
+- **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook, lifecycle, retry, retention, schema, body limit, fencing and owner decision contracts. This gate document keeps prerequisite status only.
 
 ## Approved decisions recorded 2026-12-25
 
@@ -136,11 +137,11 @@ ODT-04 and ODT-16 are required before notification delivery, but not before the 
 ### 4.1 Durable normalized PostgreSQL inbox
 
 Required before implementation:
-- ODT-02.
-- ODT-03.
-- DB-001.
-- Migration review.
-- Retention approval.
+- ODT-03 (proposed authorization: canonical specification Section 11A).
+- Ownership decisions retained: ODT-02.
+- DB-001 is CLOSED (owner-accepted 2026-12-25); DB-002 is CLOSED (owner-accepted 2026-12-26).
+- Migration review and clean migration drill.
+- Retention approval (proposed values: canonical specification Section 11C).
 
 ### 4.2 Webhook controller
 
@@ -185,7 +186,8 @@ Required before implementation:
 ### 4.7 Graceful shutdown
 
 Required before implementation:
-- ODT-05 or worker topology decision.
+- ODT-05 approved (in-process poller).
+- Poller defaults approval (proposed: canonical specification Section 11D).
 - Poller stop and lease handling.
 - No partial side effects after shutdown.
 
@@ -204,6 +206,7 @@ Required before implementation:
 - Architecture approval does not authorize database operations.
 - Architecture approval does not authorize real Telegram calls.
 - Architecture approval does not authorize deployment.
+- ODT-03, ODT-11, retention values, poller defaults, ingress contract and final schema remain proposed, not approved.
 
 ## 6. Current status
 

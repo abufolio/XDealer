@@ -7,6 +7,7 @@
 - **Architecture:** `docs/architecture/TELEGRAM_INTEGRATION_ARCHITECTURE_V1.md`
 - **Roadmap:** `docs/planning/TELEGRAM_BOT_MVP_ROADMAP_V1.md`
 - **Boundary:** Documentation only. No code, dependency, schema, migration, secret, webhook, production or PR change.
+- **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls Phase 1B contracts, schema, SQL, limits and owner decisions. This readiness document keeps the milestone and verdict view.
 
 Labels: `[PROPOSED]` = recommendation requiring approval; `[UNRESOLVED]` = decision that must close before dependent work; `[BLOCKED]` = cannot proceed without an approval or external remediation.
 
@@ -193,9 +194,10 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 ### Webhook secret validation contract
 
 - Endpoint: `POST /api/v1/telegram/webhook`.
-- Require `X-Telegram-Bot-Api-Secret-Token`.
-- Compare in constant time.
-- Missing or wrong secret returns 401 with no processing.
+- Require one raw `X-Telegram-Bot-Api-Secret-Token` header occurrence; inspect `req.rawHeaders`.
+- Compare in constant time with the Phase 1A validator.
+- Missing, malformed, duplicate or wrong secret returns 401 with no processing.
+- Ingress body limit is 65,536 bytes at Nginx and API; strict JSON with duplicate-key rejection; error precedence and safe bodies are in the canonical specification Sections 2 and 6.
 - No secret in URL, query, path or logs.
 
 ### Hash-only account-link handoff
@@ -266,13 +268,13 @@ The normalized envelope contains `update_id`, `update_type`, `schema_version`, `
 |---|---|---|
 | Pure TypeScript foundation | GO | None. Can proceed without DB, secrets or Telegram connectivity. |
 | Mock Bot API integration | GO | None. Requires the transport interface and mock implementation only. |
-| Durable PostgreSQL inbox | NO-GO | `DB-001`, schema approval, migration review and retention approval. |
+| Durable PostgreSQL inbox | NO-GO | ODT-03 schema approval, migration review, retention approval and target preflight. DB-001 and DB-002 are closed. |
 | Account linking | NO-GO | Database approval plus ODT-02, ODT-03, ODT-09 and ODT-14. |
 | Telegram session exchange | NO-GO | Database approval plus ODT-02, ODT-03 and ODT-14. |
 | Mini App integration | NO-GO | ODT-01 and ODT-07; no Mini App activation without owner approval. |
 | Notifications | NO-GO | ODT-04 and ODT-16, plus database approval. |
 | Real Telegram connectivity | NO-GO | ODT-11, BotFather setup, token custody, webhook registration and staging access. |
-| Production deployment | NO-GO | Existing gates SEC-001, SEC-002, SEC-003, DB-001, INF-001, INF-003, INF-004, ODR-R06 and Telegram-specific security validation. |
+| Production deployment | NO-GO | Existing gates SEC-001, SEC-002, SEC-003, INF-001, INF-003, INF-004, ODR-R06, Database Freeze NO-GO and Telegram-specific security validation. DB-001/DB-002 are closed. |
 
 ### 7.1 Verdict summary
 
@@ -544,7 +546,7 @@ Approval boundary:
 - Architecture approval does not authorize dependency installation.
 - Architecture approval does not authorize real Telegram requests.
 - Architecture approval does not authorize secrets or deployment.
-- DB-001 remains open.
+- DB-001 is CLOSED (owner-accepted 2026-12-25); DB-002 is CLOSED (owner-accepted 2026-12-26); DB-003 is COMPLETE. Database Freeze remains NO-GO.
 
 ## 12. Mock transport cleanup note
 

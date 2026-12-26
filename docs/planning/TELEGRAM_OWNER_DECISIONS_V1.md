@@ -5,6 +5,10 @@
 - **Purpose:** Prepare owner decisions required for Phase 1B and later phases.
 - **Rule:** Architecture approval is not authorization for schema changes, migrations, database operations, real Telegram calls or deployment.
 
+## Phase 1B canonical decision package
+
+The consolidated Phase 1B owner decision package (ODT-03 scope, ODT-11 custody and rotation, retention, poller defaults, ingress contract, final two-table schema) is in `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 11. Those items remain proposed, not approved. ODT-03 and ODT-11 stay unresolved.
+
 ## Approval status recorded 2026-12-25
 
 Approved:

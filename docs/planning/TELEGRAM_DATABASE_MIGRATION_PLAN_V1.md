@@ -3,6 +3,7 @@
 - **Status:** Documentation only. No migration is authorized or executed.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Purpose:** Propose incremental schema evolution for Telegram features.
+- **Canonical Phase 1B contract (2026-12-26):** Phase 1B tables, fields, constraints, indexes, lifecycle and cleanup are defined in `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Sections 3-7. This plan keeps the migration sequence.
 
 ## 1. Migration strategy
 
@@ -28,17 +29,18 @@ Use small, additive migrations. Do not combine Phase 1B, Phase 2 and Phase 5 tab
 
 ### Prerequisites
 
-- ODT-03 approval.
-- DB-001 closure or explicit acceptance.
+- ODT-03 approval (proposed wording in canonical specification Section 11A).
+- DB-001 CLOSED (owner-accepted 2026-12-25); DB-002 CLOSED (owner-accepted 2026-12-26).
+- Retention policy approval for cleanup behavior (canonical Section 11C).
 - Migration review.
 - Clean migration drill.
 
 ### Constraint validation
 
-- Verify `update_id` uniqueness.
-- Verify status CHECK constraints.
-- Verify partial index names and predicates.
-- Verify foreign keys to `users`.
+- Verify `update_id` uniqueness and the bounded ignored reason allowlist.
+- Verify all 12 CHECK constraints (3 on chats, 9 on updates) by name and validation status.
+- Verify 4 unique indexes (3 chats, 1 updates) and 5 non-unique partial indexes by name and predicate.
+- Verify the single foreign key to `users` has ON DELETE SET NULL.
 
 ### Locking risks
 
@@ -227,5 +229,6 @@ Before production use:
 - Architecture approval does not authorize schema changes.
 - Architecture approval does not authorize migrations.
 - Architecture approval does not authorize database operations.
-- DB-001 remains open.
+- DB-001 is CLOSED (owner-accepted 2026-12-25). DB-002 is CLOSED (owner-accepted 2026-12-26). DB-003 is COMPLETE.
+- ODT-03 and retention approval remain unresolved.
 - No migration execution is authorized by this document.
