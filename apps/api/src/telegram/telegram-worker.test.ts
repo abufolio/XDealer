@@ -48,10 +48,22 @@ function makeInbox(overrides: Record<string, unknown> = {}) {
 }
 
 describe('telegram worker service', () => {
+  it('does not claim when handler is missing', async () => {
+    const inbox = {
+      claimNext: vi.fn(),
+      reclaimExpired: vi.fn(),
+    } as unknown as TelegramInboxRepository;
+    const chat = {} as TelegramChatRepository;
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const result = await worker.runOnce();
+    expect(result.kind).toBe('idle');
+    expect(inbox.claimNext).not.toHaveBeenCalled();
+    expect(inbox.reclaimExpired).not.toHaveBeenCalled();
+  });
   it('returns idle when no work', async () => {
     const { inbox } = makeInbox({ claimNext: vi.fn().mockResolvedValue(null), reclaimExpired: vi.fn().mockResolvedValue(null) });
     const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
     const result = await worker.runOnce();
     expect(result.kind).toBe('idle');
   });
@@ -59,7 +71,7 @@ describe('telegram worker service', () => {
   it('processes a claimed update', async () => {
     const { inbox } = makeInbox();
     const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
     const result = await worker.runOnce();
     expect(result.kind).toBe('processed');
   });
@@ -69,7 +81,7 @@ describe('telegram worker service', () => {
       completeWithDomain: vi.fn().mockRejectedValue(new TelegramWorkerRetryableError('transient', 3)),
     });
     const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
     const result = await worker.runOnce();
     expect(result.kind).toBe('retry_scheduled');
   });
@@ -90,7 +102,7 @@ describe('telegram worker service', () => {
       scheduleRetry: vi.fn().mockResolvedValue(true),
     } as unknown as TelegramInboxRepository;
     const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
     const result = await worker.runOnce();
     expect(result.kind).toBe('ignored');
   });
@@ -110,7 +122,7 @@ describe('telegram worker service', () => {
       scheduleRetry: vi.fn(),
     } as unknown as TelegramInboxRepository;
     const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0 });
+    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
     const first = worker.runOnce();
     const second = await worker.runOnce();
     expect(second.kind).toBe('busy');

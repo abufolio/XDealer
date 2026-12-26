@@ -31,9 +31,17 @@ describe('telegram retry policy', () => {
     expect(applyRetryAfter(10, 2)).toBe(10);
   });
 
-  it('rejects invalid retry_after', () => {
-    expect(() => applyRetryAfter(2, 0)).toThrow();
-    expect(() => applyRetryAfter(2, -5)).toThrow();
-    expect(() => applyRetryAfter(2, Number.POSITIVE_INFINITY)).toThrow();
+  it('falls back to ordinary backoff for invalid retry_after', () => {
+    expect(applyRetryAfter(2, 0)).toBe(2);
+    expect(applyRetryAfter(2, -5)).toBe(2);
+    expect(applyRetryAfter(2, Number.NaN)).toBe(2);
+    expect(applyRetryAfter(2, Number.POSITIVE_INFINITY)).toBe(2);
+    expect(applyRetryAfter(2, 'bad' as never)).toBe(2);
+    expect(applyRetryAfter(2, undefined as never)).toBe(2);
+  });
+
+  it('rejects a combined delay above the representable bound', () => {
+    const max = 366 * 24 * 60 * 60;
+    expect(() => applyRetryAfter(2, max + 1)).toThrow();
   });
 });

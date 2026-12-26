@@ -30,7 +30,7 @@ describe('telegram failure classifier', () => {
     expect(classifyWorkerError(new TelegramRepositoryValidationError('X'))).toBe('invalid_event');
   });
 
-  it('classifies unknown as uncertain commit', () => {
-    expect(classifyWorkerError(new Error('boom'))).toBe('uncertain_commit');
+  it('classifies unknown as unexpected', () => {
+    expect(classifyWorkerError(new Error('boom'))).toBe('unexpected');
   });
 });
