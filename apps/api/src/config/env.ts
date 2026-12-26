@@ -19,6 +19,8 @@ import { isIP } from 'node:net';
 
 import ipaddr from 'ipaddr.js';
 
+import { isValidTelegramWebhookSecretFormat } from '../telegram/telegram-webhook-secret.js';
+
 export type NodeEnv = 'development' | 'test' | 'production';
 
 export type LogLevel = 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
@@ -96,6 +98,12 @@ export interface OtpDeliveryConfig {
   };
 }
 
+export interface TelegramConfig {
+  readonly enabled: boolean;
+  readonly botToken: string | undefined;
+  readonly webhookSecret: string | undefined;
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly isProduction: boolean;
@@ -110,6 +118,7 @@ export interface AppConfig {
   readonly otp: OtpConfig;
   readonly otpRateLimit: OtpRateLimitConfig;
   readonly otpDelivery: OtpDeliveryConfig;
+  readonly telegram: TelegramConfig;
   readonly logLevel: LogLevel;
 }
 
@@ -355,6 +364,7 @@ export function parsePostgresUrl(raw: string): ParseResult<string> {
 
 const ACCESS_TOKEN_CLIENT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
 const ACCESS_TOKEN_KID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const TELEGRAM_BOT_TOKEN_PATTERN = /^[1-9][0-9]{0,19}:[A-Za-z0-9_-]{35}$/;
 const ACCESS_TOKEN_FILE_MAX_LENGTH = 4096;
 
 function parseAccessTokenIdentifier(
@@ -898,6 +908,89 @@ export function validateConfig(source: EnvSource): AppConfig {
     add({ key: 'OTP_DELIVERY_PROVIDER', reason: 'must be devsms when DEVSMS_SERVICE_NAME is set' });
   }
 
+  let telegramEnabled = false;
+  const rawTelegramEnabled = readOptional(source, 'TELEGRAM_ENABLED', add);
+  if (rawTelegramEnabled !== undefined) {
+    if (rawTelegramEnabled === 'true') {
+      telegramEnabled = true;
+    } else if (rawTelegramEnabled === 'false') {
+      telegramEnabled = false;
+    } else {
+      add({ key: 'TELEGRAM_ENABLED', reason: 'must be true or false' });
+    }
+  }
+
+  let telegramBotToken: string | undefined;
+  const rawTelegramBotToken = readOptional(source, 'TELEGRAM_BOT_TOKEN', add);
+  if (rawTelegramBotToken !== undefined) {
+    if (!TELEGRAM_BOT_TOKEN_PATTERN.test(rawTelegramBotToken)) {
+      add({
+        key: 'TELEGRAM_BOT_TOKEN',
+        reason: 'must be a Telegram Bot API token in numeric-id:35-character format',
+      });
+    } else {
+      telegramBotToken = rawTelegramBotToken;
+    }
+  }
+
+  let telegramWebhookSecret: string | undefined;
+  const rawTelegramWebhookSecret = readOptional(source, 'TELEGRAM_WEBHOOK_SECRET', add);
+  if (rawTelegramWebhookSecret !== undefined) {
+    if (!isValidTelegramWebhookSecretFormat(rawTelegramWebhookSecret)) {
+      add({
+        key: 'TELEGRAM_WEBHOOK_SECRET',
+        reason: 'must be 1 to 256 characters from letters, digits, underscore or hyphen',
+      });
+    } else {
+      telegramWebhookSecret = rawTelegramWebhookSecret;
+    }
+  }
+
+  const botTokenProvided = rawTelegramBotToken !== undefined;
+  const webhookSecretProvided = rawTelegramWebhookSecret !== undefined;
+  if (telegramEnabled) {
+    if (
+      !botTokenProvided &&
+      !issues.some((issue) => issue.key === 'TELEGRAM_BOT_TOKEN')
+    ) {
+      add({ key: 'TELEGRAM_BOT_TOKEN', reason: 'is required when TELEGRAM_ENABLED is true' });
+    }
+    if (
+      !webhookSecretProvided &&
+      !issues.some((issue) => issue.key === 'TELEGRAM_WEBHOOK_SECRET')
+    ) {
+      add({ key: 'TELEGRAM_WEBHOOK_SECRET', reason: 'is required when TELEGRAM_ENABLED is true' });
+    }
+  } else if (botTokenProvided || webhookSecretProvided) {
+    if (
+      botTokenProvided &&
+      !webhookSecretProvided &&
+      !issues.some((issue) => issue.key === 'TELEGRAM_WEBHOOK_SECRET')
+    ) {
+      add({
+        key: 'TELEGRAM_WEBHOOK_SECRET',
+        reason: 'is required when TELEGRAM_BOT_TOKEN is set',
+      });
+    }
+    if (
+      webhookSecretProvided &&
+      !botTokenProvided &&
+      !issues.some((issue) => issue.key === 'TELEGRAM_BOT_TOKEN')
+    ) {
+      add({
+        key: 'TELEGRAM_BOT_TOKEN',
+        reason: 'is required when TELEGRAM_WEBHOOK_SECRET is set',
+      });
+    }
+  }
+  if (
+    rawTelegramBotToken !== undefined &&
+    rawTelegramWebhookSecret !== undefined &&
+    rawTelegramBotToken === rawTelegramWebhookSecret
+  ) {
+    add({ key: 'TELEGRAM_WEBHOOK_SECRET', reason: 'must differ from TELEGRAM_BOT_TOKEN' });
+  }
+
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
   }
@@ -932,6 +1025,11 @@ export function validateConfig(source: EnvSource): AppConfig {
         apiToken: devsmsApiToken,
         serviceName: devsmsServiceName,
       },
+    },
+    telegram: {
+      enabled: telegramEnabled,
+      botToken: telegramBotToken,
+      webhookSecret: telegramWebhookSecret,
     },
     logLevel,
   };

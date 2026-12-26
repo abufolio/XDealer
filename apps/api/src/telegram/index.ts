@@ -1,6 +1,16 @@
 export * from './telegram.types.js';
 export * from './telegram-update-normalizer.js';
 export * from './telegram-webhook-secret.js';
+export * from './telegram-webhook-body.js';
+export * from './telegram-strict-json.js';
+export * from './telegram-webhook-ingress.js';
 export * from './telegram-bot-api.transport.js';
 export * from './telegram-responses.js';
+export * from './telegram-repository.shared.js';
+export * from './telegram-inbox.repository.js';
+export * from './telegram-chat.repository.js';
 export { TelegramModule } from './telegram.module.js';
+export * from './telegram-webhook.controller.js';
+export * from './telegram-webhook.service.js';
+export * from './telegram-webhook.middleware.js';
+export * from './telegram-webhook.context.js';

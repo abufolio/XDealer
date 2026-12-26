@@ -239,7 +239,8 @@ function normalizeCallbackQuery(
   if (
     callbackQueryId === undefined ||
     callbackQueryId === '' ||
-    callbackQueryId.length > MAX_CALLBACK_QUERY_ID_LENGTH
+    callbackQueryId.length > MAX_CALLBACK_QUERY_ID_LENGTH ||
+    callbackQueryId.includes('\u0000')
   ) {
     return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
   }

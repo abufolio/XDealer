@@ -12,16 +12,28 @@ import { HealthModule } from './health/health.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { StoreSearchModule } from './store-search/store-search.module.js';
+import { TelegramModule } from './telegram/telegram.module.js';
+import { getConfig } from './config/env.js';
 
 import type { DynamicModule } from '@nestjs/common';
 
 export interface AppModuleOptions {
   readonly testMode?: boolean;
+  readonly httpMode?: boolean;
 }
 
 @Module({})
 export class AppModule {
   static register(options: AppModuleOptions = {}): DynamicModule {
+    const config = getConfig();
+    const telegramImports = config.telegram.enabled
+      ? [
+          TelegramModule.register({
+            enabled: true,
+            http: options.httpMode !== false,
+          }),
+        ]
+      : [];
     return {
       module: AppModule,
       imports: [
@@ -37,6 +49,7 @@ export class AppModule {
         ProductsModule,
         StoreSearchModule,
         ContactEventsModule,
+        ...telegramImports,
       ],
     };
   }

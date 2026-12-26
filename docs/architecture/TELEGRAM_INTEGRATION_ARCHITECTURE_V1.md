@@ -5,6 +5,7 @@
 - **Baseline:** `origin/main` at `8896f83` (`Add production remediation roadmap and OTP rate limiting hardening`), inspected in a separate Git worktree on branch `feat/telegram-bot-mvp`.
 - **Scope:** Telegram Bot, Telegram Mini App, backend Telegram adapter, account linking, webhook security, notifications, data proposals, ADRs, testing and operations.
 - **Boundary:** Documentation only. No bot code, no dependency, no bot token, no webhook registration, no schema change, no migration, no environment secret change, no deployment change, no authentication behavior change, no merge.
+- **Canonical Phase 1B contract (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook authentication, lifecycle, retry, retention, schema, body limits and fencing. This document keeps the architecture rationale; conflicting earlier details are corrected there.
 
 Labels used in this document:
 
@@ -543,7 +544,7 @@ Notes:
 ### 9.1 Endpoint and validation
 
 - **Endpoint:** `POST /api/v1/telegram/webhook` (stable path, no secret in URL). Public route (excluded from user authentication) but protected by its own mandatory secret check at the handler boundary. Only POST; other methods 404/405 as the framework allows.
-- **Header:** `X-Telegram-Bot-Api-Secret-Token` must be present and equal to `TELEGRAM_WEBHOOK_SECRET_TOKEN` using constant-time comparison. Missing or wrong → `401` (no body detail, no processing) and a safe log/rate metric. Do not fall back to a secret path or query parameter. `TELEGRAM_WEBHOOK_SECRET` placeholder in `.env.example` is not an implemented key; this design uses `TELEGRAM_WEBHOOK_SECRET_TOKEN` as the canonical key name (proposal; reconcile `.env.example` when implementing).
+- **Header:** `X-Telegram-Bot-Api-Secret-Token` must be present and equal to `TELEGRAM_WEBHOOK_SECRET_TOKEN` using constant-time comparison. Missing or wrong → `401` (no body detail, no processing) and a safe log/rate metric. Do not fall back to a secret path or query parameter. `TELEGRAM_WEBHOOK_SECRET` placeholder in `.env.example` is not an implemented key; this design uses `TELEGRAM_WEBHOOK_SECRET` as the canonical key name (the earlier `TELEGRAM_WEBHOOK_SECRET_TOKEN` name is superseded; reconcile `.env.example` when implementing).
 - **Body validation:** require JSON object, body size cap (proposal 64 KiB at the route/Nginx level), valid `update_id` integer, known update shape. Reject malformed JSON with `400`. Do not echo input in errors.
 - **Secret creation:** generate at least 32 random bytes, encode to base64url/hex so it fits Telegram's 1–256 chars `A-Z a-z 0-9 _ -` rule. Store only in the backend environment/secret store (Docker env or mounted secret; never Git, frontend, logs, or docs). Startup validation should fail closed if Telegram is enabled and the token/secret is missing or malformed (proposal).
 - **Secret rotation `[PROPOSED]`:** 
@@ -595,7 +596,7 @@ Normalized event envelope (persisted in `telegram_webhook_updates`):
 
 - `update_id` (idempotency key), `update_type` (approved type only), `schema_version`, `event_type` (approved command/callback schema), `telegram_user_id` and `chat_id` when present, `payload` (validated minimal envelope; for `start.link` only `challenge_token_hash`, never the plaintext token).
 - State and lease fields: `status`, `attempt_count`, `lease_owner`, `lease_expires_at`, `next_attempt_at`, `received_at`, `processed_at`, `last_error_code` (safe code only).
-- Retention: processed/ignored/failed markers 7 days (proposal); bounded cleanup required.
+- Retention: processed/ignored/failed markers 30 days after terminal_at (proposal; canonical specification Section 4.1 supersedes the earlier 7-day value); bounded cleanup required.
 
 Acceptance endpoint behavior (Telegram-facing):
 
@@ -1049,7 +1050,7 @@ Existing schema is not modified by this task. Everything below is a proposal for
 - **Uniqueness:** `telegram_user_id` PK (or unique). Add unique `chat_id` if only private chats are supported; private chat ID normally equals user ID, but keep both explicit.
 - **Indexes:** `chat_id` lookup for delivery; `bot_started_at` only if needed for cleanup.
 - **Sensitive fields:** Telegram numeric user ID and chat ID are external identifiers; treat as personal data, do not log, restrict access. No names, usernames, phone numbers or message content stored.
-- **Retention:** while the bot conversation is in use; proposal delete unlinked/inactive chat rows after 180 days of inactivity, or on Telegram account unlink + owner-approved period (legal retention is `Q-06`, `[UNRESOLVED]`). Unlink does not require deleting the chat row immediately.
+- **Retention:** while the chat is legitimately linked; proposed delete 30 days after unlink, 30 days after user deletion, or 30 days of guest inactivity (canonical specification Section 4.1 supersedes the earlier 180-day value; legal retention is `Q-06`, `[UNRESOLVED]`). Unlink sets unlinked_at; it does not require deleting the chat row immediately.
 - **Relationship to `User`:** logical lookup via `users.telegram_id`; do not duplicate `user_id` here to avoid two sources of truth for the link.
 
 ### 12.3 Proposed `telegram_link_challenges`
@@ -1082,8 +1083,8 @@ Existing schema is not modified by this task. Everything below is a proposal for
 - **Uniqueness:** `update_id` primary key guarantees one row and one atomic claim. Partial index `(status, next_attempt_at)` for ready rows; partial index `(status, lease_expires_at)` for stale lease recovery.
 - **Sensitive fields:** the raw Update JSON, message text, names, phone numbers and payment data are not stored. The row stores only the validated minimal typed event envelope described in §9.3; it is not a metadata-only inbox and it does not depend on Telegram redelivery for recovery. A future payload-storage model needs a separate approved encrypted/short-retention design.
 - **Lease and retry rules:** lease expiry 30 s proposal; claim/reclaim increments `attempt_count`; conditional finalize includes `lease_owner` and unexpired lease; maximum 5 attempts proposal; terminal `failed` is not automatically revived by duplicate delivery.
-- **Retention:** proposal 7 days for processed/ignored/failed markers (must exceed Telegram's maximum 24-hour update retention with margin for retries/late delivery); bounded cleanup job required.
-- **Tie-in:** `update_id` may reset to random after long inactivity, but not within a week; a 7-day marker window covers Telegram's update retention. Check unusual IDs do not break the claim model.
+- **Retention:** proposal 30 days after terminal_at for processed/ignored/failed rows (canonical specification Section 4.1 supersedes the earlier 7-day value); bounded cleanup job required.
+- **Tie-in:** the unique update_id marker is retained while work is active and for 30 days after terminal state. Check unusual IDs do not break the claim model.
 
 ### 12.6 Proposed `notification_preferences`
 
@@ -1104,7 +1105,7 @@ Existing schema is not modified by this task. Everything below is a proposal for
   - Fields: `id uuid PK`, `recipient_user_id uuid NOT NULL FK users(id)`, `type varchar(60) NOT NULL`, `category varchar(40) NOT NULL`, `template_key varchar(60) NOT NULL`, `payload jsonb NOT NULL` (minimal, validated, no secrets/raw initData/full PII), `dedupe_key varchar(160) NOT NULL`, `created_at timestamptz NOT NULL DEFAULT now()`, optional `read_at timestamptz NULL`.
   - Uniqueness: unique `(recipient_user_id, dedupe_key)` to prevent duplicate notification records for the same business event/recipient.
   - Indexes: `(recipient_user_id, created_at DESC)` for listing; `created_at` for retention cleanup.
-  - Retention: proposal 180 days or per product/legal decision; deliveries 90 days (proposal), configurable by owner.
+  - Retention: chats 30 days after unlink/deletion/guest inactivity (canonical specification Section 4.1 supersedes the earlier 180-day value); deliveries 90 days after terminal state (proposal), configurable by owner.
   - Sensitive fields: `payload` may reference company/offer/product; keep store PII out unless approved; restrict read access to recipient.
 - **`notification_deliveries` (proposal):**
   - Fields: `id uuid PK`, `notification_id uuid NOT NULL FK notifications(id) ON DELETE CASCADE`, `channel varchar(16) NOT NULL` (`telegram`), `recipient_telegram_user_id bigint NULL`, `chat_id bigint NULL`, `status varchar(16) NOT NULL` (`pending`, `sending`, `sent`, `retry`, `failed_permanent`, `unknown`, `skipped`, `cancelled`), `attempt_count smallint NOT NULL DEFAULT 0`, `lease_owner varchar(64) NULL`, `lease_expires_at timestamptz NULL`, `next_attempt_at timestamptz NULL`, `sent_at timestamptz NULL`, `provider_message_id varchar(64) NULL`, `failure_code varchar(64) NULL`, `created_at`, `updated_at`.
@@ -1201,7 +1202,7 @@ Existing schema is not modified by this task. Everything below is a proposal for
 - **Status:** Proposed.
 - **Context:** Telegram IDs, chat IDs, challenge hashes, replay hashes, update markers and delivery records are personal or linkable data. Legal retention is open (`Q-06`). Existing logging avoids PII; redaction for `initData` is not on baseline.
 - **Options:**
-  1. Minimize and bound: keep only `users.telegram_id` while linked; short TTL for challenges (10 min) and replay markers (600 s); bounded update markers (7 days); bounded delivery records (90 days) and chat rows (cleanup after inactivity/unlink period).
+  1. Minimize and bound: keep only `users.telegram_id` while linked; retention values are proposed in the canonical specification Section 4.1 (terminal updates 30 days, chat cleanup 30 days after unlink/deletion/guest inactivity, challenges 24 hours, replay markers 10 minutes after expiry, deliveries 90 days).
   2. Keep indefinitely for analytics.
   3. Store raw initData/updates.
 - **Recommendation:** Option 1. Never store raw `initData` or raw update payloads; store only hashes where replay protection requires it; define cleanup jobs; require legal confirmation of retention values.

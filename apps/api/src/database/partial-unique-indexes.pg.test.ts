@@ -32,6 +32,42 @@ const DOCUMENTED_INDEXES: IndexRow[] = [
       'CREATE UNIQUE INDEX dealer_offers_company_product_active_unique ON public.dealer_offers USING btree (company_id, product_id) WHERE (status = \'active\'::"OfferStatus")',
   },
   {
+    indexname: 'telegram_chats_guest_activity_idx',
+    tablename: 'telegram_chats',
+    indexdef:
+      'CREATE INDEX telegram_chats_guest_activity_idx ON public.telegram_chats USING btree (last_interaction_at) WHERE ((user_id IS NULL) AND (unlinked_at IS NULL))',
+  },
+  {
+    indexname: 'telegram_chats_unlinked_at_idx',
+    tablename: 'telegram_chats',
+    indexdef:
+      'CREATE INDEX telegram_chats_unlinked_at_idx ON public.telegram_chats USING btree (unlinked_at) WHERE (unlinked_at IS NOT NULL)',
+  },
+  {
+    indexname: 'telegram_chats_user_id_linked_unique',
+    tablename: 'telegram_chats',
+    indexdef:
+      'CREATE UNIQUE INDEX telegram_chats_user_id_linked_unique ON public.telegram_chats USING btree (user_id) WHERE (user_id IS NOT NULL)',
+  },
+  {
+    indexname: 'telegram_webhook_updates_processing_lease_idx',
+    tablename: 'telegram_webhook_updates',
+    indexdef:
+      'CREATE INDEX telegram_webhook_updates_processing_lease_idx ON public.telegram_webhook_updates USING btree (lease_expires_at, received_at, id) WHERE ((status)::text = \'processing\'::text)',
+  },
+  {
+    indexname: 'telegram_webhook_updates_received_claim_idx',
+    tablename: 'telegram_webhook_updates',
+    indexdef:
+      'CREATE INDEX telegram_webhook_updates_received_claim_idx ON public.telegram_webhook_updates USING btree (COALESCE(next_attempt_at, received_at), id) WHERE ((status)::text = \'received\'::text)',
+  },
+  {
+    indexname: 'telegram_webhook_updates_terminal_cleanup_idx',
+    tablename: 'telegram_webhook_updates',
+    indexdef:
+      "CREATE INDEX telegram_webhook_updates_terminal_cleanup_idx ON public.telegram_webhook_updates USING btree (terminal_at, id) WHERE ((status)::text = ANY ((ARRAY['processed'::character varying, 'ignored'::character varying, 'failed'::character varying])::text[]))",
+  },
+  {
     indexname: 'user_permissions_company_unique',
     tablename: 'user_permissions',
     indexdef:

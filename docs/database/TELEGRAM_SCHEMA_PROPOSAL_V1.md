@@ -1,5 +1,7 @@
 # Telegram Schema Proposal V1
 
+> **Canonical Phase 1B implementation (2026-12-26):** Decisions A-F were approved with corrections TG-R01 through TG-R08. The canonical Phase 1B schema is implemented by migration `20261226130000_add_telegram_chat_and_webhook_inbox`; evidence is in `docs/database/TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md`. `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5 remains the canonical contract. The original Phase 1B sections below had nullable-identity, status, timestamp, redundant-index and CHECK-consistency gaps. Sections 3 and 4 are replaced by a pointer summary; Phase 2 and Phase 5 proposals below remain draft planning only.
+
 - **Status:** Documentation only. No schema, migration or database change is authorized.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Purpose:** Propose the minimum durable PostgreSQL model required by the approved Telegram architecture.
@@ -84,94 +86,15 @@ required. `users.telegram_id`, `users.preferred_language`,
 `user_sessions.auth_method`, `dealers.telegram_username`,
 `contact_events.channel` and `audit_logs` are reused as-is.
 
-## 3. `telegram_chats`
+## 3. `telegram_chats` — superseded summary
 
-### 3.1 Purpose and owning module
+The canonical Phase 1B `telegram_chats` table has 11 fields, 3 CHECK constraints, 1 FK (`user_id -> users.id ON DELETE SET NULL`) and 3 unique/partial unique indexes plus 2 partial cleanup indexes. It adds `last_interaction_at` and `unlinked_at` and drops `updated_at` to avoid duplicate activity timestamps. Ordinary indexes on `telegram_user_id` and `user_id` are removed because unique indexes already serve those lookups. Full field, constraint, index and retention rules: `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5.1 and Section 4.
 
-- Purpose: store Telegram chat identity, language, bot state and notification eligibility.
-- Owning module: Telegram module, through AuthModule where user identity is involved.
-- Phase: Phase 1B.
+## 4. `telegram_webhook_updates` — superseded summary
 
-### 3.2 Fields
+The canonical Phase 1B `telegram_webhook_updates` table has 20 fields and 12 CHECK constraints (15 CHECK constraints across both new tables after TG-R01 through TG-R04). Changes from the draft above: `event_type` and `reason_code` are nullable with a bounded ignored reason allowlist and identity/status/lease/terminal consistency CHECKs; `telegram_user_id` and `telegram_chat_id` are nullable only for ignored rows; `processed_at`/`failed_at` are replaced by one `terminal_at`; UUID PK plus unique `update_id` is retained; speculative user/event/received-at indexes are removed; claim, lease and cleanup partial indexes replace the single status index. Full contract: `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5.2 and Section 7.
 
-| Field | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | no | application-generated | Primary key. |
-| `user_id` | `UUID` | yes | none | Foreign key to `users.id`. Null for guest or unresolved chats. |
-| `telegram_chat_id` | `BIGINT` | no | none | Telegram chat identifier. |
-| `telegram_user_id` | `BIGINT` | no | none | Telegram user identifier for private chats. |
-| `language` | `VARCHAR(8)` | yes | none | `uz-Latn` or `ru`. |
-| `bot_started_at` | `TIMESTAMPTZ` | yes | none | First `/start`. |
-| `bot_blocked_at` | `TIMESTAMPTZ` | yes | none | Last known block. |
-| `notifications_enabled` | `BOOLEAN` | no | `false` | Explicit opt-in only. |
-| `created_at` | `TIMESTAMPTZ` | no | `now()` | Audit timestamp. |
-| `updated_at` | `TIMESTAMPTZ` | no | none | Prisma-managed. |
-
-### 3.3 Constraints and indexes
-
-- Primary key: `id`.
-- Unique: `telegram_chat_id`.
-- Unique: `telegram_user_id`.
-- Foreign key: `user_id -> users.id` with `ON DELETE SET NULL`.
-- Partial unique index: `user_id WHERE user_id IS NOT NULL`.
-- Index: `telegram_user_id`.
-- Index: `user_id WHERE user_id IS NOT NULL`.
-- Check: `bot_blocked_at IS NULL OR bot_started_at IS NULL OR bot_blocked_at >= bot_started_at`.
-
-### 3.4 Data classification and retention
-
-- Classification: internal operational data with pseudonymous Telegram identifiers.
-- Retention: retain while the user account exists. Delete 30 days after unlink or user deletion.
-
-## 4. `telegram_webhook_updates`
-
-### 4.1 Purpose and owning module
-
-- Purpose: durable normalized inbox for Telegram updates.
-- Owning module: Telegram module.
-- Phase: Phase 1B.
-
-### 4.2 Fields
-
-| Field | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `UUID` | no | application-generated | Primary key. |
-| `update_id` | `BIGINT` | no | none | Telegram update identifier. |
-| `update_type` | `VARCHAR(40)` | no | none | `message`, `callback_query`, etc. |
-| `schema_version` | `INTEGER` | no | none | Normalized envelope version. |
-| `event_type` | `VARCHAR(80)` | no | none | Normalized event type. |
-| `telegram_user_id` | `BIGINT` | no | none | Numeric sender ID. |
-| `telegram_chat_id` | `BIGINT` | no | none | Numeric chat ID. |
-| `callback_query_id` | `VARCHAR(256)` | yes | none | Callback identifier where applicable. |
-| `payload` | `JSONB` | no | none | Validated normalized envelope only. |
-| `status` | `VARCHAR(20)` | no | `received` | Inbox state. |
-| `attempt_count` | `INTEGER` | no | `0` | Worker attempts. |
-| `next_attempt_at` | `TIMESTAMPTZ` | yes | none | Retry time. |
-| `lease_owner` | `VARCHAR(128)` | yes | none | Worker instance identifier. |
-| `lease_expires_at` | `TIMESTAMPTZ` | yes | none | Lease expiry. |
-| `fencing_token` | `BIGINT` | no | `0` | Finalization guard. |
-| `received_at` | `TIMESTAMPTZ` | no | `now()` | Durable acceptance time. |
-| `processing_started_at` | `TIMESTAMPTZ` | yes | none | First claim time. |
-| `processed_at` | `TIMESTAMPTZ` | yes | none | Terminal success time. |
-| `failed_at` | `TIMESTAMPTZ` | yes | none | Terminal failure time. |
-| `last_error_code` | `VARCHAR(80)` | yes | none | Safe error code only. |
-
-### 4.3 Constraints and indexes
-
-- Primary key: `id`.
-- Unique: `update_id`.
-- Check: `status IN ('received', 'processing', 'processed', 'ignored', 'failed')`.
-- Check: `attempt_count >= 0`.
-- Index: `status, next_attempt_at`.
-- Partial index: `lease_expires_at WHERE status = 'processing'`.
-- Index: `telegram_user_id, received_at`.
-- Index: `event_type, received_at`.
-- Index: `received_at`.
-
-### 4.4 Data classification and retention
-
-- Classification: internal operational data. It contains Telegram identifiers and normalized metadata, but no raw update JSON, unrestricted message text, plaintext tokens or raw provider errors.
-- Retention: delete terminal rows 30 days after `processed_at`, `failed_at` or ignored terminal time.
+Original draft defect record: the old draft allowed `ignored` rows with no usable Telegram identity to fail NOT NULL identity columns; the old claim query could select terminal `failed` rows; retry logic incremented `attempt_count` twice; cleanup SQL was invalid PostgreSQL; and terminal timestamp handling was split across three columns.
 
 ## 5. `telegram_link_challenges`
 
@@ -341,7 +264,7 @@ Constraints:
 
 ## 8. Draft Prisma models
 
-The following is documentation only. It is not added to `schema.prisma`.
+The Phase 1B draft models below are superseded by `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` Section 5 (nullable identity/reason fields, terminal_at, last_interaction_at, unlinked_at, corrected indexes and CHECKs). Do not implement the old TelegramChat and TelegramWebhookUpdate drafts below. Phase 2 and Phase 5 drafts keep planning value only. The following is documentation only and is not added to `schema.prisma`.
 
 ```prisma
 model TelegramChat {
@@ -423,9 +346,10 @@ Draft models for link challenges, replay markers and notification tables follow 
 | One replay marker per purpose and payload | Unique `purpose, replay_key`. |
 | One delivery per intent and channel | Unique `intent_id, channel`. |
 | Idempotent notification intent | Unique `idempotency_key`. |
-| Poller claim support | Index on `status, next_attempt_at`. |
-| Lease recovery | Partial index on `lease_expires_at WHERE status = 'processing'` or `sending`. |
-| Safe query by user | Index on `telegram_user_id, received_at`. |
+| Poller claim support | Partial index on `(next_attempt_at, received_at, id) WHERE status = 'received'` (canonical Section 5.2). |
+| Lease recovery | Partial index on `(lease_expires_at, received_at, id) WHERE status = 'processing'` or sending. |
+| Terminal inbox cleanup | Partial index on `(terminal_at, id) WHERE status IN ('processed', 'ignored', 'failed')`. |
+| Safe query by user | No Phase 1B query requires a user inbox index; speculative index removed. |
 
 ## 11. Retention and cleanup summary
 
@@ -441,11 +365,11 @@ Draft models for link challenges, replay markers and notification tables follow 
 
 TTL, eligibility expiry and physical deletion are separate concepts. Eligibility expiry controls whether a row can be used. TTL controls when it becomes eligible for cleanup. Physical deletion happens in bounded cleanup jobs.
 
-## 12. Blockers
+## 12. Blockers after Phase 1B.1
 
-- ODT-03 remains unresolved.
-- DB-001 is owner-accepted (closed 2026-12-25).
-- Migration review and clean migration drill are required.
-- Retention values are proposed, not approved.
-- Prisma partial index and constraint-name behavior remain unverified.
-- No schema, migration or database operation is authorized.
+- ODT-03 approved 2026-12-26 for Phase 1B.1; Phase 1B.1 technical completion is recorded separately from final owner acceptance.
+- DB-001 closed 2026-12-25; DB-002 closed 2026-12-26.
+- Fifth migration reviewed, replayed cleanly and upgraded from populated baseline; retained as evidence in the Phase 1B.1 implementation report.
+- Retention values approved 2026-12-26 (Phase 2/5 implementation not authorized).
+- Prisma partial unique/index behavior verified; the claim expression index and CHECK constraints remain documented custom SQL verified through PostgreSQL catalogs.
+- Phase 1B runtime implementation, live Telegram connectivity, deployment and Database Freeze remain not authorized.

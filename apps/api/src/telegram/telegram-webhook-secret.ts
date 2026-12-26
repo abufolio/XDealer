@@ -35,6 +35,11 @@ function isValidSecret(value: string): boolean {
   return true;
 }
 
+/** Exported format check for startup configuration validation. */
+export function isValidTelegramWebhookSecretFormat(value: string): boolean {
+  return isValidSecret(value);
+}
+
 function resultOk(): TelegramWebhookSecretResult {
   return { ok: true };
 }
