@@ -10,6 +10,7 @@ import { TelegramPollerService } from './telegram-poller.service.js';
 import { TelegramWorkerService } from './telegram-worker.service.js';
 import type { TelegramWorkerHandler } from './telegram-worker.service.js';
 import type { TelegramBotApiTransport } from './telegram.types.js';
+import { createTelegramCommandHandler } from './telegram-command-handler.js';
 
 export interface TelegramModuleOptions {
   readonly enabled?: boolean;
@@ -35,20 +36,18 @@ export class TelegramModule {
         provide: TelegramPollerService,
         inject: [TelegramInboxRepository, TelegramChatRepository],
         useFactory: (inbox: TelegramInboxRepository, chat: TelegramChatRepository) => {
+          const handler: TelegramWorkerHandler =
+            options.pollerHandler ?? createTelegramCommandHandler(chat);
           const handlerAvailable =
-            options.pollerHandlerAvailable ?? (() => options.pollerHandler !== undefined);
+            options.pollerHandlerAvailable ?? (() => true);
           return new TelegramPollerService(inbox, chat, {
             handlerAvailable,
-            ...(options.pollerHandler !== undefined
-              ? {
-                  workerFactory: () =>
-                    new TelegramWorkerService(inbox, chat, {
-                      handler: options.pollerHandler as TelegramWorkerHandler,
-                      ...(options.pollerTransport !== undefined ? { transport: options.pollerTransport } : {}),
-                      jitter: () => 0,
-                    }),
-                }
-              : {}),
+            workerFactory: () =>
+              new TelegramWorkerService(inbox, chat, {
+                handler,
+                ...(options.pollerTransport !== undefined ? { transport: options.pollerTransport } : {}),
+                jitter: () => 0,
+              }),
           });
         },
       });
