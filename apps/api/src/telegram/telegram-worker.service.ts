@@ -14,6 +14,7 @@ import {
   classifyWorkerError,
 } from './telegram-failure-classifier.js';
 import type { TelegramBotApiTransport, TelegramSendMessageRequest, TelegramAnswerCallbackQueryRequest } from './telegram.types.js';
+import type { TelegramReplyPlan } from './telegram-bot-ux.js';
 
 export type TelegramWorkerResult =
   | { readonly kind: 'idle'; readonly reclaimed?: boolean }
@@ -38,6 +39,7 @@ export type TelegramReplyIntent =
 
 export interface TelegramWorkerHandlerResult {
   readonly replyIntent?: TelegramReplyIntent;
+  readonly replyPlan?: TelegramReplyPlan;
 }
 
 export type TelegramWorkerHandler = (
@@ -340,21 +342,38 @@ export class TelegramWorkerService {
       return { kind: 'uncertain_commit' };
     }
 
-    // Successful processing. Post-commit reply intent dispatch.
+    // Successful processing. Post-commit reply plan dispatch.
     const intent = handlerResult && typeof handlerResult === 'object' ? handlerResult.replyIntent : undefined;
-    // A typed reply intent with a configured transport is the single
+    const plan: TelegramReplyPlan | undefined =
+      handlerResult && typeof handlerResult === 'object' && handlerResult.replyPlan !== undefined
+        ? handlerResult.replyPlan
+        : intent !== undefined
+          ? intent.kind === 'sendMessage'
+            ? { kind: 'sendMessage', message: intent.request }
+            : { kind: 'answerCallbackQuery', callback: intent.request }
+          : undefined;
+    // A typed reply plan with a configured transport is the single
     // authoritative post-commit dispatch path. The legacy callback is not
     // invoked in that case, which prevents duplicate dispatch.
-    if (intent && this.#transport) {
+    if (plan !== undefined && plan.kind !== 'none' && this.#transport) {
       try {
-        if (intent.kind === 'sendMessage') {
-          const result = await this.#transport.sendMessage(intent.request);
+        if (plan.kind === 'sendMessage') {
+          const result = await this.#transport.sendMessage(plan.message);
           if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
             this.#log('telegram_post_commit_transport_nonfatal');
           }
-        } else if (intent.kind === 'answerCallbackQuery') {
-          const result = await this.#transport.answerCallbackQuery(intent.request);
+        } else if (plan.kind === 'answerCallbackQuery') {
+          const result = await this.#transport.answerCallbackQuery(plan.callback);
           if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
+            this.#log('telegram_post_commit_transport_nonfatal');
+          }
+        } else if (plan.kind === 'answerThenSend') {
+          const answer = await this.#transport.answerCallbackQuery(plan.callback);
+          if (answer.outcome === 'rate_limited' || answer.outcome === 'ambiguous') {
+            this.#log('telegram_post_commit_transport_nonfatal');
+          }
+          const message = await this.#transport.sendMessage(plan.message);
+          if (message.outcome === 'rate_limited' || message.outcome === 'ambiguous') {
             this.#log('telegram_post_commit_transport_nonfatal');
           }
         }
