@@ -638,6 +638,7 @@ describe('Telegram configuration', () => {
     const config = validateConfig(validEnv());
     expect(config.telegram).toEqual({
       enabled: false,
+      pollerEnabled: false,
       botToken: undefined,
       webhookSecret: undefined,
     });
@@ -654,6 +655,7 @@ describe('Telegram configuration', () => {
     );
     expect(config.telegram).toEqual({
       enabled: true,
+      pollerEnabled: false,
       botToken: BOT_TOKEN,
       webhookSecret: WEBHOOK_SECRET,
     });
