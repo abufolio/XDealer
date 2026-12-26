@@ -225,6 +225,9 @@ model User {
   grantedUserPermissions UserPermission[] @relation("UserPermissionGrantor")
   revokedUserPermissions UserPermission[] @relation("UserPermissionRevoker")
   auditLogs              AuditLog[]       @relation("AuditActor")
+  // TG-R07: list relation because partial uniqueness is enforced by the
+  // database index telegram_chats_user_id_linked_unique, not by Prisma.
+  telegramChats          TelegramChat[]
 
   // C2: active-row phone uniqueness. Custom SQL CHECK on deleted_at/status is
   // listed at the end of this file.
@@ -730,6 +733,64 @@ model ContactEvent {
 }
 
 // ============================================================================
+// TELEGRAM PHASE 1B (approved 2026-12-26, decisions A-F with TG-R01..R08)
+// ============================================================================
+
+/// telegram_chats — Phase 1B canonical chat identity and state (11 columns).
+/// At most one linked chat per user is enforced by the partial unique index
+/// telegram_chats_user_id_linked_unique (custom SQL in the fifth migration).
+model TelegramChat {
+  id                   String    @id @db.Uuid
+  userId               String?   @map("user_id") @db.Uuid
+  telegramChatId       BigInt    @unique(map: "telegram_chats_telegram_chat_id_key") @map("telegram_chat_id") @db.BigInt
+  telegramUserId       BigInt    @unique(map: "telegram_chats_telegram_user_id_key") @map("telegram_user_id") @db.BigInt
+  language             String?   @db.VarChar(8)
+  botStartedAt         DateTime? @map("bot_started_at") @db.Timestamptz
+  botBlockedAt         DateTime? @map("bot_blocked_at") @db.Timestamptz
+  notificationsEnabled Boolean   @default(false) @map("notifications_enabled")
+  lastInteractionAt    DateTime  @default(dbgenerated("clock_timestamp()")) @map("last_interaction_at") @db.Timestamptz
+  unlinkedAt           DateTime? @map("unlinked_at") @db.Timestamptz
+  createdAt            DateTime  @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@unique([userId], map: "telegram_chats_user_id_linked_unique", where: raw("user_id IS NOT NULL"))
+  @@index([unlinkedAt], map: "telegram_chats_unlinked_at_idx", where: raw("unlinked_at IS NOT NULL"))
+  @@index([lastInteractionAt], map: "telegram_chats_guest_activity_idx", where: raw("user_id IS NULL AND unlinked_at IS NULL"))
+  @@map("telegram_chats")
+}
+
+/// telegram_webhook_updates — Phase 1B durable normalized inbox (20 columns).
+/// The effective-ready-time claim index, ignored consistency and all CHECK
+/// constraints are custom SQL in the fifth migration (not expressible here).
+model TelegramWebhookUpdate {
+  id                  String    @id @db.Uuid
+  updateId            BigInt    @unique(map: "telegram_webhook_updates_update_id_key") @map("update_id") @db.BigInt
+  updateType          String    @map("update_type") @db.VarChar(40)
+  schemaVersion       Int       @map("schema_version")
+  eventType           String?   @map("event_type") @db.VarChar(80)
+  reasonCode          String?   @map("reason_code") @db.VarChar(40)
+  telegramUserId      BigInt?   @map("telegram_user_id") @db.BigInt
+  telegramChatId      BigInt?   @map("telegram_chat_id") @db.BigInt
+  callbackQueryId     String?   @map("callback_query_id") @db.VarChar(256)
+  payload             Json      @default("{}") @db.JsonB
+  status              String    @default("received") @db.VarChar(20)
+  attemptCount        Int       @default(0) @map("attempt_count")
+  nextAttemptAt       DateTime? @map("next_attempt_at") @db.Timestamptz
+  leaseOwner          String?   @map("lease_owner") @db.VarChar(128)
+  leaseExpiresAt      DateTime? @map("lease_expires_at") @db.Timestamptz
+  fencingToken        BigInt    @default(0) @map("fencing_token")
+  receivedAt          DateTime  @default(dbgenerated("clock_timestamp()")) @map("received_at") @db.Timestamptz
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz
+  terminalAt          DateTime? @map("terminal_at") @db.Timestamptz
+  lastErrorCode       String?   @map("last_error_code") @db.VarChar(80)
+
+  @@index([leaseExpiresAt, receivedAt, id], map: "telegram_webhook_updates_processing_lease_idx", where: raw("(status)::text = 'processing'::text"))
+  @@index([terminalAt, id], map: "telegram_webhook_updates_terminal_cleanup_idx", where: raw("(status)::text = ANY ((ARRAY['processed'::character varying, 'ignored'::character varying, 'failed'::character varying])::text[])"))
+  @@map("telegram_webhook_updates")
+}
+
+// ============================================================================
 // POSTGRESQL OBJECTS NOT EXPRESSIBLE IN PRISMA SCHEMA — CUSTOM SQL ONLY
 // ============================================================================
 // No migration or SQL file is created by Task 02.45. These objects must be
@@ -752,6 +813,33 @@ model ContactEvent {
 //   audit_logs_actor_type_check:
 //     CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL)
 //         OR (actor_type = 'system' AND actor_user_id IS NULL))
+//
+// Telegram Phase 1B CHECK constraints (custom SQL in fifth migration):
+//   telegram_chats_language_check:
+//     CHECK (language IS NULL OR language IN ('uz-Latn', 'ru'))
+//   telegram_chats_block_timestamp_check:
+//     CHECK (bot_blocked_at IS NULL OR bot_started_at IS NULL OR bot_blocked_at >= bot_started_at)
+//   telegram_chats_unlinked_pair_check:
+//     CHECK (user_id IS NULL OR unlinked_at IS NULL)
+//   telegram_webhook_updates_status_check:
+//     CHECK (status IN ('received', 'processing', 'processed', 'ignored', 'failed'))
+//   telegram_webhook_updates_schema_version_check: CHECK (schema_version > 0)
+//   telegram_webhook_updates_attempt_count_check: CHECK (attempt_count >= 0)
+//   telegram_webhook_updates_fencing_token_check: CHECK (fencing_token >= 0)
+//   telegram_webhook_updates_identity_check:
+//     CHECK (status = 'ignored' OR (event_type IS NOT NULL AND telegram_user_id IS NOT NULL AND telegram_chat_id IS NOT NULL))
+//   telegram_webhook_updates_reason_code_check: bounded six-code allowlist
+//   telegram_webhook_updates_reason_pair_check: CHECK ((status = 'ignored') = (reason_code IS NOT NULL))
+//   telegram_webhook_updates_terminal_pair_check:
+//     CHECK ((status IN ('processed', 'ignored', 'failed')) = (terminal_at IS NOT NULL))
+//   telegram_webhook_updates_lease_pair_check (TG-R01): processing has both lease fields; non-processing has neither
+//   telegram_webhook_updates_next_attempt_check (TG-R02): CHECK (next_attempt_at IS NULL OR status = 'received')
+//   telegram_webhook_updates_payload_object_check (TG-R03): CHECK (jsonb_typeof(payload) = 'object')
+//   telegram_webhook_updates_update_id_check (TG-R04): CHECK (update_id > 0)
+//
+// Telegram Phase 1B custom expression index (TG-R05, not expressible in Prisma):
+//   telegram_webhook_updates_received_claim_idx
+//     ON (COALESCE(next_attempt_at, received_at), id) WHERE status = 'received'
 //
 // MVP business model CHECK constraints (custom SQL; not expressible in Prisma):
 //   products_base_quantity_positive:
