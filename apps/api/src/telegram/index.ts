@@ -10,3 +10,7 @@ export * from './telegram-repository.shared.js';
 export * from './telegram-inbox.repository.js';
 export * from './telegram-chat.repository.js';
 export { TelegramModule } from './telegram.module.js';
+export * from './telegram-webhook.controller.js';
+export * from './telegram-webhook.service.js';
+export * from './telegram-webhook.middleware.js';
+export * from './telegram-webhook.context.js';

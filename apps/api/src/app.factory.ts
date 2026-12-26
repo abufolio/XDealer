@@ -19,6 +19,7 @@ import { REQUEST_ID_HEADER } from './common/request-id.js';
 import { RequestLoggingInterceptor } from './common/request-logging.interceptor.js';
 import { createValidationPipe } from './common/validation.pipe.js';
 import type { AppConfig } from './config/env.js';
+import { createTelegramWebhookIngressMiddleware } from './telegram/telegram-webhook.middleware.js';
 import {
   createTrustProxyFunction,
   normalizeClientIps,
@@ -94,6 +95,14 @@ export function configureApplication(
     optionsSuccessStatus: 204,
   });
 
+  // Telegram webhook ingress runs before the ordinary API parsers and fully
+  // consumes its own request body. The parsers below therefore never re-parse
+  // the webhook request.
+  app.use(createTelegramWebhookIngressMiddleware(config.telegram.webhookSecret));
+  const adapter = app.getHttpAdapter() as { useBodyParser: (...args: unknown[]) => unknown };
+  adapter.useBodyParser('json', false);
+  adapter.useBodyParser('urlencoded', false, { extended: true });
+
   app.useGlobalPipes(createValidationPipe());
   app.useGlobalInterceptors(new RequestLoggingInterceptor(logger));
   app.useGlobalFilters(new AllExceptionsFilter(app.getHttpAdapter(), logger));
@@ -121,18 +130,22 @@ export function configureApplication(
   }
 }
 
-function createRegisteredAppModule(options: { testMode?: boolean } = {}) {
-  return AppModule.register({ testMode: options.testMode === true });
+function createRegisteredAppModule(options: { testMode?: boolean; httpMode?: boolean } = {}) {
+  return AppModule.register({
+    testMode: options.testMode === true,
+    httpMode: options.httpMode !== false,
+  });
 }
 
 export async function createApplication(
   config: AppConfig,
   logger: AppLogger,
-  options: { testMode?: boolean } = {},
+  options: { testMode?: boolean; httpMode?: boolean } = {},
 ): Promise<INestApplication> {
   const app = await NestFactory.create(createRegisteredAppModule(options), {
     logger,
     bufferLogs: true,
+    bodyParser: false,
   });
   app.useLogger(logger);
   configureApplication(app, config, logger);
@@ -146,7 +159,10 @@ export async function createApplication(
  * creates or listens on an HTTP server.
  */
 export async function createCliApplicationContext(): Promise<INestApplicationContext> {
-  return NestFactory.createApplicationContext(createRegisteredAppModule(), {
-    logger: ['error', 'warn'],
-  });
+  return NestFactory.createApplicationContext(
+    createRegisteredAppModule({ httpMode: false }),
+    {
+      logger: ['error', 'warn'],
+    },
+  );
 }
