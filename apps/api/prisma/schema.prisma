@@ -745,8 +745,10 @@ model ContactEvent {
 //     CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))
 //   user_permissions_no_self_grant:
 //     CHECK (user_id <> granted_by)
-//   companies_dealer_stir_required:
-//     CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir) <> ''))
+//   companies_dealer_stir_required (implemented in migration 20261226120000):
+//     CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir,
+//       E' \t\n\r\f\x0B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') <> ''))
+//     (explicit whitespace set matches JavaScript trim(); no STIR format rule added)
 //   audit_logs_actor_type_check:
 //     CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL)
 //         OR (actor_type = 'system' AND actor_user_id IS NULL))

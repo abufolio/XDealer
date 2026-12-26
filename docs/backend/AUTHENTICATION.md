@@ -172,16 +172,17 @@ Run with a disposable PostgreSQL 16 database only:
 ```bash
 export DATABASE_URL="postgresql://xdealer_test:<password>@127.0.0.1:<port>/xdealer_test?schema=public"
 pnpm --filter @xdealer/shared build
-pnpm --filter @xdealer/api exec prisma db push
+pnpm --filter @xdealer/api exec prisma migrate deploy
+pnpm --filter @xdealer/api exec prisma migrate status
 pnpm --filter @xdealer/api test:pg
 ```
 
 The suite uses `vitest.integration.config.ts` and is excluded from the default
 `pnpm test` run. Build `@xdealer/shared` first because the tests import it from
-`dist`. The schema must be provisioned in the disposable database first with
-`prisma db push`. No production database, migration, or schema change is
-involved. CI runs the same build, provisioning, and `test:pg` steps in the
-`API PostgreSQL integration` job.
+`dist`. Apply the committed migrations to the disposable database first with
+`prisma migrate deploy` (do not use `prisma db push`). No production database or
+schema change is involved. CI runs the same build, migrate deploy, migrate
+status, and `test:pg` steps in the `API PostgreSQL integration` job.
 
 Guarantees verified by this suite: sequential rotation and successor linkage,
 reuse detection with whole-session revocation, atomic CAS preventing duplicate

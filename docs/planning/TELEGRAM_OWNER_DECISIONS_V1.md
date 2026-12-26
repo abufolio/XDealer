@@ -18,9 +18,10 @@ Unresolved:
 
 Architecture approval does not authorize schema changes, migrations, database operations, dependency installation, real Telegram requests, secrets or deployment.
 
-DB-001 is technically closed (owner-accepted 2026-12-25); Database Freeze remains NO-GO.
-DB-003 is complete (migration replay confirmed under DB-001).
-DB-002 compatibility review is authorized (read-only; no migration created).
+DB-001 is CLOSED — owner-accepted 2026-12-25; Database Freeze remains NO-GO.
+DB-002 is CLOSED — owner-accepted 2026-12-26 (six CHECK constraints added; 17 total; CI migration replay Variant B accepted).
+DB-003 is COMPLETE — migration replay confirmed.
+DB-004, DB-005 and DB-006 remain OPEN.
 No production-readiness gate is waived.
 
 ## Confirmed operational decisions (partial; ODT-11 remains unresolved)

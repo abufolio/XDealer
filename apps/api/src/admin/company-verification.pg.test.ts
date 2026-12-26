@@ -115,6 +115,7 @@ describe('company verification PostgreSQL integration', () => {
           status: CompanyStatus.pending,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '901000001',
         },
       ],
     });
@@ -228,6 +229,7 @@ describe('company verification PostgreSQL integration', () => {
         status: CompanyStatus.pending,
         primaryUserId: USER_DEALER,
         regionId: REGION_A,
+        stir: '901000002',
       },
     });
 

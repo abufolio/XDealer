@@ -126,7 +126,7 @@ pnpm test
 pnpm test:compose
 ```
 
-Database migration is blocked. `DB-001` is OPEN. Do not run `prisma migrate deploy`, `prisma db push`, or any schema-changing command against production until schema freeze, migration review, owner approval, and a disposable migration drill are complete. `SHADOW_DATABASE_URL` remains commented and unused.
+Database migration to any real environment is blocked. `DB-001` and `DB-002` are CLOSED — owner-accepted (2026-12-25 and 2026-12-26), and Database Freeze remains NO-GO. Do not run `prisma migrate deploy`, `prisma db push`, or any schema-changing command against production until Database Freeze approval, target-database read-only preflight, and separate deployment authorization are complete. `SHADOW_DATABASE_URL` remains commented and unused.
 
 Approved release outline (operator-owned; every step requires approval):
 

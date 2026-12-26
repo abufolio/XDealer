@@ -1,11 +1,11 @@
 # DB-002 Check Constraint Compatibility Review V1
 
-- **Status:** Read-only compatibility review and migration planning. No implementation or migration created.
+- **Status:** CLOSED — OWNER-ACCEPTED 2026-12-26. Compatibility review, fixture remediation, and migration implementation complete. Migration `20261226120000_add_identity_company_audit_check_constraints` created and verified in isolated disposable PostgreSQL 16 databases (clean replay, populated upgrade, invalid-data preflight): 13 files, 144 PostgreSQL tests passed. CI migration replay Variant B accepted. Existing database data compatibility remains UNKNOWN until target preflight. Database Freeze remains NO-GO. See `DB_002_CHECK_CONSTRAINT_IMPLEMENTATION_REPORT_V1.md`.
 - **Branch:** `chore/db-readiness-telegram-phase1b`
-- **Baseline:** `60d1ebfdc680052efd575a363c730053004f7a72` (DB-001 owner-accepted 2026-12-25)
+- **Baseline (reviewed HEAD):** `af12a49a6c029c99537d8922f3fb3cdb36421659` (DB-001 owner-accepted 2026-12-25). Git state verified 2026-12-25: origin/main advanced from `60d1ebf` to `af12a49` by fast-forward push of the two documentation commits; no merge commit. The local `main` branch remains at `60d1ebf` (behind 2). The previous report's "no merge to main" statement is no longer accurate for the remote: origin/main now contains `6d46313` and `af12a49`. This correction branch is created from the verified baseline `af12a49`.
 - **Source of intended CHECK expressions:** `apps/api/prisma/schema.prisma` lines 740-751 (commented; not expressible in Prisma).
 - **Database access:** None performed. All findings are repository-backed.
-- **Owner decisions:** DB-002 compatibility review authorized 2026-12-25. No implementation authorized.
+- **Owner decisions:** DB-002 compatibility review authorized 2026-12-25. Implementation, CI Variant B, and DB-002 closure accepted 2026-12-26 (OD-DB002-1 to OD-DB002-6 resolved as recorded in the implementation report).
 
 ## 1. Scope and method
 
@@ -18,16 +18,23 @@ Companion documents:
 
 ## 2. Compatibility matrix (summary)
 
-| # | Constraint | Table | Proposed expression | Recommendation | Key incompatibility |
-|---|---|---|---|---|---|
-| 1 | users_deleted_at_status_check | users | `CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))` | READY AS DOCUMENTED | None in current write paths; future user-deletion feature must set both consistently |
-| 2 | user_roles_revoke_pair_check | user_roles | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | READY AS DOCUMENTED | None; future automated revocation must set both consistently |
-| 3 | user_permissions_revoke_pair_check | user_permissions | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | READY AS DOCUMENTED | None; expiration revocation uses granting actor |
-| 4 | user_permissions_no_self_grant | user_permissions | `CHECK (user_id <> granted_by)` | READY AS DOCUMENTED | None; platform-role self-grant is intentionally not covered |
-| 5 | companies_dealer_stir_required | companies | `CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir) <> ''))` | READY AS DOCUMENTED | None; app already enforces; future onboarding must provide STIR |
-| 6 | audit_logs_actor_type_check | audit_logs | `CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL) OR (actor_type = 'system' AND actor_user_id IS NULL))` | READY AS DOCUMENTED | None; app validates actor consistency |
+Statuses below are split by evidence type. "Static" means code review only. "DB-verified" means confirmed in the DB-001 disposable drill (constraint existence only; data compatibility was not checked against a real database).
 
-All six are recommended READY AS DOCUMENTED for the proposed expressions. No application correction is required for the current codebase. No owner decision is required beyond the already-authorized DB-002 review, except where noted in Section 7.
+| # | Constraint | Table | Proposed expression | Business invariant | App write paths | PG integration fixtures | Unit-test fixtures | E2E/seed data | Existing DB data | Migration readiness |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | users_deleted_at_status_check | users | `CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))` | Compatible | Compatible | Corrected (fixture fixed 2026-12-26) | Compatible (mocked inconsistent data is intentional) | Compatible | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+| 2 | user_roles_revoke_pair_check | user_roles | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+| 3 | user_permissions_revoke_pair_check | user_permissions | `CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+| 4 | user_permissions_no_self_grant | user_permissions | `CHECK (user_id <> granted_by)` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+| 5 | companies_dealer_stir_required | companies | `CHECK (type <> 'dealer' OR (stir IS NOT NULL AND btrim(stir, E' \t\n\r\f\x0B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') <> ''))` (OD-DB002-6) | Compatible | Compatible | Corrected (20 fixtures fixed 2026-12-26) | Compatible (mocked) | Compatible (E2E uses uniqueStir) | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+| 6 | audit_logs_actor_type_check | audit_logs | `CHECK ((actor_type = 'user' AND actor_user_id IS NOT NULL) OR (actor_type = 'system' AND actor_user_id IS NULL))` | Compatible | Compatible | Compatible | Compatible | Compatible | Unknown (preflight required) | Implemented in migration 20261226120000; deployment pending preflight + owner acceptance |
+
+Key corrections (from independent review, verified against source):
+- Constraint 1 fixture was incompatible: one PostgreSQL integration fixture (`platform-operator.bootstrap.pg.test.ts` line 86) inserted `status='active'` with `deletedAt` set. It was corrected on 2026-12-26 (see Section 3 and the fixture remediation execution record).
+- Constraint 5 had 20 incompatible dealer company fixtures without STIR. All 20 were corrected on 2026-12-26 (see Section 7 and the fixture remediation execution record).
+- Fixture remediation status (2026-12-26): fixture compatibility for constraints 1 and 5 was corrected. Migration implementation (2026-12-26): all six CHECK constraints were added in migration `20261226120000_add_identity_company_audit_check_constraints` and verified in isolated disposable PostgreSQL 16 databases (13 files, 144 tests including 14 new constraint tests). Existing database data compatibility remains unknown until target preflight. Deployment and final DB-002 owner acceptance remain separate.
+- No application code correction is required for any of the six constraints. Fixture corrections are required for constraints 1 and 5 before migration.
+- Existing-database compatibility is unknown for all six until preflight queries run (read-only). No database was accessed in this review.
 
 ## 3. Constraint 1 — users_deleted_at_status_check
 
@@ -56,7 +63,11 @@ No application code currently sets `user.status = 'deleted'` with `deletedAt`. S
 `apps/api/src/admin/platform-operator.bootstrap.ts` line 57 checks `user.status !== 'active' || user.deletedAt !== null` and rejects. No write.
 
 ### 3.9 Tests and fixtures
-`partial-unique-indexes.pg.test.ts` line 137 seeds `status: 'deleted', deletedAt: FIXTURE_TIME`. This satisfies the constraint. No change needed.
+`partial-unique-indexes.pg.test.ts` line 137 seeds `status: 'deleted', deletedAt: FIXTURE_TIME`. This satisfies the constraint. No change needed there.
+
+Independent review finding (verified): `apps/api/src/admin/platform-operator.bootstrap.pg.test.ts` line 86 calls `insertUser('active', true)`. The helper (lines 49-56) sets `status: 'active'` and `deletedAt: new Date()`. This row violates `users_deleted_at_status_check` (status is not 'deleted' but deleted_at is set). The INSERT would fail after the constraint is added. The test's stated intent is "rejects inactive, deleted, and missing users"; the deleted case must use a consistent deleted user.
+
+Smallest fixture correction preserving intent: change the helper type to `'active' | 'blocked' | 'deleted'` and call `insertUser('deleted', true)`. Do not modify the unit-test mock at `platform-operator.bootstrap.test.ts` line 109, which intentionally keeps inconsistent mocked data (`status: 'active'`, `deletedAt: new Date()`) to exercise defensive rejection of inconsistent data. That mock does not touch the database and must remain as defensive coverage.
 
 ### 3.10 Soft deletion/restoration
 Not implemented for users. Future feature must set both `status='deleted'` and `deletedAt=now()` (or both cleared for restoration). The constraint enforces agreement.
@@ -68,7 +79,7 @@ Cannot verify without database access. Preflight query required: `SELECT count(*
 None for current code. Future user-deletion feature must update both columns in one statement/transaction.
 
 ### 3.13 Required test corrections
-None. Existing tests use consistent values.
+One PostgreSQL integration fixture must be corrected before the migration: `platform-operator.bootstrap.pg.test.ts` line 86 (`insertUser('active', true)` → `insertUser('deleted', true)` with helper type widened). Unit-test mocks remain unchanged (defensive coverage). See the fixture remediation plan.
 
 ### 3.14 Migration risk
 Low. No current write path sets inconsistent values. Risk arises only if a future feature sets one column without the other.
@@ -232,11 +243,57 @@ App already enforces. No incompatibility.
 ### 7.8 Registration/pending verification/draft creation
 No company creation flow bypasses `requireDealerStir` for dealer type. Companies can be created as non-dealer without STIR. Future onboarding flows that create dealer companies must provide STIR; otherwise the constraint blocks. This is intended.
 
-### 7.9 Tests
+### 7.9 Tests (corrected)
 `companies.service.test.ts` lines 57, 74, 79, 267 test STIR enforcement. `companies.pg.test.ts` line 68 uses `stir: '123456789'`. Consistent.
 
-### 7.10 Potential existing-data incompatibility
+Independent review finding (verified): 20 PostgreSQL integration fixtures create dealer companies without a STIR. Each violates `companies_dealer_stir_required` on INSERT (NOT VALID still enforces new writes). Exact inventory:
+
+1. apps/api/src/admin/company-verification.pg.test.ts line 113 - DEALER_PENDING (createMany).
+2. apps/api/src/admin/company-verification.pg.test.ts line 226 - DEALER_PENDING (rollback test, create).
+3. apps/api/src/database/partial-unique-indexes.pg.test.ts line 193 - "Dealer Co" (create).
+4. apps/api/src/database/partial-unique-indexes.pg.test.ts line 252 - "Dealer Co" (create).
+5. apps/api/src/store-search/store-search.pg.test.ts line 137 - DEALER_A.
+6. apps/api/src/store-search/store-search.pg.test.ts line 145 - DEALER_B.
+7. apps/api/src/store-search/store-search.pg.test.ts line 153 - DEALER_REGION_B.
+8. apps/api/src/store-search/store-search.pg.test.ts line 161 - DEALER_UNVERIFIED.
+9. apps/api/src/store-search/store-search.pg.test.ts line 169 - DEALER_SUSPENDED.
+10. apps/api/src/store-search/store-search.pg.test.ts line 177 - DEALER_DELETED.
+11. apps/api/src/store-search/store-search.pg.test.ts line 186 - DEALER_NO_PROFILE.
+12. apps/api/src/store-search/store-search.pg.test.ts line 194 - DEALER_USER_COMPANY.
+13. apps/api/src/contact-events/contact-events.pg.test.ts line 149 - DEALER_A.
+14. apps/api/src/contact-events/contact-events.pg.test.ts line 157 - DEALER_REGION_B.
+15. apps/api/src/contact-events/contact-events.pg.test.ts line 165 - DEALER_UNVERIFIED.
+16. apps/api/src/contact-events/contact-events.pg.test.ts line 173 - DEALER_SUSPENDED.
+17. apps/api/src/contact-events/contact-events.pg.test.ts line 181 - DEALER_DELETED.
+18. apps/api/src/contact-events/contact-events.pg.test.ts line 190 - DEALER_NO_PROFILE.
+19. apps/api/src/dealer-offers/dealer-offers.pg.test.ts line 80 - COMPANY_ID.
+20. apps/api/src/dealer-offers/dealer-offers.pg.test.ts line 88 - OTHER_COMPANY_ID.
+
+Non-affected dealer data (verified):
+- apps/web/e2e/support/db.ts already supplies stir via uniqueStir().
+- apps/api/src/companies/companies.pg.test.ts line 68 already supplies stir: '123456789'.
+- apps/api/src/auth/security.integration.test.ts is a mocked unit record with stir: '123456789' (no database).
+- Unit tests (companies.service.test.ts, admin.company-verification.test.ts) are mocks and do not touch the database.
+
+### 7.10 Potential existing-data incompatibility (corrected)
 Preflight: `SELECT count(*) FROM companies WHERE type = 'dealer' AND (stir IS NULL OR btrim(stir) = '');` Must be 0.
+
+### 7.11 btrim versus JavaScript trim (new)
+Application validation uses stir.trim() (JavaScript), which removes all Unicode whitespace (spaces, tabs, newlines, carriage returns, and others). The CHECK uses PostgreSQL btrim(stir), which removes only the space character (U+0020) by default. Tabs and newlines are NOT removed by btrim.
+
+Consequence: a stir value containing only tabs or newlines passes the CHECK (btrim leaves it non-empty) but fails application validation (trim makes it empty). The application is stricter, so no app-created row is invalid. Direct database inserts or migration data could create rows that pass the CHECK but would be rejected by the app.
+
+Also, a stir value with leading or trailing tabs passes the CHECK as non-empty even if the visible content is empty after JavaScript trim. This is a parity gap between the documented expression and the application rule.
+
+Options (owner decision required if strict parity is desired):
+- Option A (recommended): keep the documented expression; add a preflight check for tab/newline-only stir values; rely on application validation for new writes.
+- Option B: change the expression to btrim(stir, E' \t\r\n') (or equivalent) so the database trims the same character set as JavaScript.
+- Option C: use a regular expression such as stir ~ '\\S' (contains at least one non-whitespace character), which matches JavaScript's notion of whitespace more closely but still differs for Unicode.
+
+No change to the expression is recommended without an owner decision. The current expression stays as documented.
+
+### 7.12 Synthetic STIR strategy (new)
+For the 20 affected fixtures, use deterministic synthetic 9-digit numeric strings, one unique value per dealer company within a test. Pattern: stir: '900000001', stir: '900000002', etc., or derive from the dealer identifier. Values must be non-empty after trim, distinct within the test (unique constraint), and must not be presented as real STIR data. They are test fixtures only. No new STIR format requirement is introduced: the CHECK and the app only require non-empty trimmed text.
 
 ### 7.11 Migration risk
 Low. App already enforces; existing data should already satisfy. Preflight confirms.
@@ -273,8 +330,12 @@ All audit callers use `AuditActorType.user` with actor UUID or `AuditActorType.s
 ### 8.9 Tests
 `audit.service.test.ts` lines 263, 269 test both actor types and unknown. `authorization-catalog.provisioning.pg.test.ts` line 128 expects all audit rows `actorType === 'user'`. Consistent.
 
-### 8.10 Foreign-key referential actions
-`audit_logs.actor_user_id` references `users.id`. Future user deletion or anonymization could set `actor_user_id` to null or delete the user. If a user is deleted, audit rows referencing them would have dangling FK (if ON DELETE SET NULL) or block deletion (if ON DELETE RESTRICT). The constraint requires `actor_user_id IS NOT NULL` for user actors, so SET NULL would violate the CHECK. This is a future consideration. See Section 7, question 6. Current schema FK action must be checked (not accessible without DB; review migration SQL). Preflight: verify FK referential action on `audit_logs.actor_user_id`.
+### 8.10 Foreign-key referential actions (corrected)
+Independent review finding (verified): `apps/api/prisma/schema.prisma` line 646 declares `onDelete: Restrict` for `audit_logs.actor_user_id`. `apps/api/prisma/migrations/20261221102741_add_mvp_business_models/migration.sql` line 467 creates the FK as `ON DELETE RESTRICT ON UPDATE CASCADE`. So the FK action is already RESTRICT and is not unknown. The earlier claim that it could not be determined without database access is wrong.
+
+Consequence: deleting a user with audit rows is blocked by the database. This matches the documented invariant. OD-DB002-4 is no longer a required decision for introducing RESTRICT; RESTRICT is already implemented.
+
+Future anonymization and deletion policy remains a separate consideration: if the owner later wants to anonymize or delete users that have audit rows, that requires either keeping RESTRICT (block deletion) or a separate approved process that converts actor_type to system and sets actor_user_id to null in one transaction (which the CHECK allows only if both columns change together). Do not propose converting historical user audit events into system events merely to bypass referential integrity. Any such change needs its own owner decision.
 
 ### 8.11 Potential existing-data incompatibility
 Preflight: `SELECT count(*) FROM audit_logs WHERE NOT ((actor_type = 'user' AND actor_user_id IS NOT NULL) OR (actor_type = 'system' AND actor_user_id IS NULL));` Must be 0.
@@ -294,13 +355,13 @@ Current revocation requires an admin `actor` UUID (`revokePlatformRole(actorId, 
 Expiration is handled by `revokeExpiredPermission(tx, actor, ...)` using the granting admin as `revokedBy`. No system-only revocation path exists. Same consideration as Q2. Keep constraint; future automated expiry needs owner decision.
 
 ### Q4. Self-grant prevention — could legitimate bootstrap, provisioning or admin workflows conflict?
-The CHECK `user_id <> granted_by` covers only `user_permissions`. Platform-role grants (`user_roles`) have no `granted_by` column and are out of scope. Bootstrap/provisioning (`authorization-catalog.provisioning.ts`) creates permission grants with `grantedBy` values that must not equal `userId`. Preflight must verify. Admin grants are prevented at app level (`normalizeGrantPermissionTargets`). No conflict expected, but preflight required for provisioning rows.
+The CHECK `user_id <> granted_by` covers only `user_permissions`. Platform-role grants (`user_roles`) do have a `granted_by` column (`schema.prisma` line 563), but no self-grant CHECK exists for them; that is a separate open owner decision. Bootstrap and provisioning (`authorization-catalog.provisioning.ts`) manage Role, Permission and RolePermission catalog entries and audit events; they do not create `user_permissions` rows and do not write `granted_by`. They cannot violate this CHECK. Admin grants are prevented at app level (`normalizeGrantPermissionTargets`). Preflight on existing `user_permissions` rows is still required (Section 10.6 query 4).
 
 ### Q5. Dealer STIR — does requiring non-empty STIR conflict with registration, pending verification, draft creation or onboarding?
 App already enforces STIR for dealer type at create and update. Non-dealer companies need no STIR. No conflict with pending verification (company status can be pending with STIR provided). Draft creation is not a separate company state. Future onboarding that creates dealer companies without STIR would fail; this is intended. No incompatibility.
 
 ### Q6. Audit actor consistency — do all existing audit events distinguish user from system actors?
-Yes. `validateActor` enforces in app. All callers use correct pairing. Future user deletion/anonymization could conflict: if `audit_logs.actor_user_id` has a FK with ON DELETE SET NULL, setting null on a user-actor row would violate the CHECK. If ON DELETE RESTRICT, deletion of a user with audit rows would block. This needs FK referential-action review (migration SQL) before migration. Recommendation: review FK action; if SET NULL is in place, either change to RESTRICT or anonymize by converting actor_type to system with actor_user_id null (which requires updating both columns together). This may require an owner decision.
+Yes. `validateActor` enforces in app. All callers use correct pairing. The FK on `audit_logs.actor_user_id` is already ON DELETE RESTRICT (schema.prisma line 646, migration line 467), so deletion of a user with audit rows is blocked. Future anonymization or deletion policy is a separate owner decision; do not convert historical user audit events into system events merely to bypass referential integrity.
 
 ### Foreign-key referential actions (general)
 All six constraints are on columns that may be referenced by FKs or reference other tables. The CHECK constraints themselves do not change FK behavior. However, `audit_logs.actor_user_id` FK action deserves review (above). No other FK conflicts identified in repository code.
@@ -332,10 +393,11 @@ Run before migration (read-only):
 3. `SELECT count(*) FROM user_permissions WHERE (revoked_at IS NULL) <> (revoked_by IS NULL);` → 0
 4. `SELECT count(*) FROM user_permissions WHERE user_id = granted_by;` → 0
 5. `SELECT count(*) FROM user_permissions WHERE granted_by IS NULL;` → 0
-6. `SELECT count(*) FROM companies WHERE type = 'dealer' AND (stir IS NULL OR btrim(stir) = '');` → 0
+6. `SELECT count(*) FROM companies WHERE type = 'dealer' AND (stir IS NULL OR btrim(stir, E' \t\n\r\f\x0B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') = '');` → 0
 7. `SELECT count(*) FROM audit_logs WHERE NOT ((actor_type = 'user' AND actor_user_id IS NOT NULL) OR (actor_type = 'system' AND actor_user_id IS NULL));` → 0
-8. FK referential action review on `audit_logs.actor_user_id`.
-9. Provisioning `grantedBy` vs `userId` check (preflight query 4 covers all rows).
+8. FK referential action on `audit_logs.actor_user_id` is already RESTRICT (no preflight needed; verified in source).
+9. Tab/newline-only STIR values: `SELECT count(*) FROM companies WHERE type = 'dealer' AND btrim(stir) <> '' AND stir.trim() = '';` → 0 (parity check; see Section 7.11).
+10. Provisioning does not create `user_permissions` rows; no provisioning-specific preflight (query 4 covers all existing rows).
 
 ### 10.7 Failure handling
 If any preflight count is non-zero, do not run the migration. Remediate data first (separate owner-approved data remediation plan) or defer the constraint.
@@ -361,7 +423,7 @@ Run full `pnpm --filter @xdealer/api test:pg` and `pnpm check:boundaries` after 
 DB-001 is owner-accepted (closed) as of 2026-12-25. Migration replay is verified. This removes the DB-001 blocker for Phase 1B schema work, but ODT-03 (schema/migration authorization) remains unresolved and is the actual gate.
 
 ### 11.2 DB-002
-DB-002 does not block Telegram Phase 1B. The six missing CHECK constraints are on existing tables (users, user_roles, user_permissions, companies, audit_logs). Phase 1B proposed tables are `telegram_chats` and `telegram_webhook_updates`, which are new tables with no dependency on these constraints. DB-002 is independent work. No hard blocker.
+DB-002 does not block Telegram Phase 1B. The six originally missing CHECK constraints are on existing tables (users, user_roles, user_permissions, companies, audit_logs). Phase 1B proposed tables are `telegram_chats` and `telegram_webhook_updates`, which are new tables with no dependency on these constraints. DB-002 is now CLOSED — owner-accepted 2026-12-26 (migration `20261226120000_add_identity_company_audit_check_constraints`; 17 total CHECK constraints). No hard blocker.
 
 ### 11.3 DB-004
 DB-004 (audit append-only is application-level only) does not block Phase 1B. It concerns audit role grants, independent of Telegram tables. Soft dependency: Telegram audit events will use the existing audit service, which already validates actor consistency. No hard blocker.
@@ -379,7 +441,7 @@ DB-006 does not block Phase 1B. No dependency from Telegram tables to these find
 
 ### 11.7 Independent work allowed now
 - DB-002 compatibility review (this document) — done.
-- DB-002 migration planning — done (no migration created).
+- DB-002 migration implementation — done and CLOSED — owner-accepted 2026-12-26 (migration `20261226120000_add_identity_company_audit_check_constraints`).
 - Telegram Phase 1B design and documentation — allowed (no schema/DB operations).
 - Telegram boundary/module skeleton — allowed if no DB operations.
 
@@ -403,13 +465,21 @@ DB-002, DB-004, DB-005, DB-006 do not genuinely block Telegram Phase 1B. They ar
 - Option B: Allow `revoked_by IS NULL` with `revoked_at IS NOT NULL` for system revocation.
 - Approval wording: "Confirm whether automated (system) revocation is in scope; if yes, approve a system-actor representation."
 
-### OD-DB002-4: Audit log FK referential action
-- Option A (recommended): Keep RESTRICT; do not delete users with audit rows; anonymize via separate approved process.
-- Option B: Allow SET NULL (requires relaxing the CHECK or converting actor_type to system).
-- Approval wording: "Approve the referential action for audit_logs.actor_user_id on user deletion."
+### OD-DB002-4: Audit log deletion/anonymization policy (revised)
+RESTRICT is already implemented (`schema.prisma` line 646, migration line 467). No decision is needed to introduce RESTRICT. This item is now about future policy only.
+- Option A (recommended): Keep RESTRICT; do not delete users with audit rows; handle anonymization through a separate approved process if ever needed.
+- Option B: Define a separate anonymization process that converts actor_type to system and sets actor_user_id to null in one transaction.
+- Approval wording: "Approve whether any future user deletion/anonymization process may touch audit rows, and under what conditions."
 
-### OD-DB002-5: Provisioning grantedBy verification
-- No decision required unless preflight finds `grantedBy = userId` rows; then remediation plan needed.
+Note: do not convert historical user audit events into system events merely to bypass referential integrity.
+
+### OD-DB002-5: Provisioning grantedBy verification (revised)
+No decision required. Provisioning does not create `user_permissions` rows, so it cannot violate `user_permissions_no_self_grant`. Preflight query 4 still runs against all existing `user_permissions` rows.
+
+### OD-DB002-6: STIR whitespace parity (new)
+- Option A (recommended): Keep the documented `btrim` expression; rely on application validation for tabs/newlines; add a preflight check for tab/newline-only stir values.
+- Option B: Change the expression to trim tabs and newlines as well.
+- Approval wording: "Approve whether the CHECK should trim the same whitespace set as JavaScript trim()."
 
 ODT-03 and ODT-11 remain unresolved. No automatic approval granted.
 

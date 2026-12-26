@@ -1,6 +1,6 @@
 name: CI
 
-# Continuous integration only. No deploy, no release, no database work.
+# Continuous integration only. No deploy, no release. Database operations are restricted to the disposable PostgreSQL CI service.
 on:
   push:
     branches: [main]
@@ -131,10 +131,13 @@ jobs:
       - name: Build shared package
         run: pnpm --filter @xdealer/shared build
 
-      # Push the existing Prisma schema into the disposable CI PostgreSQL
-      # service only. No production database, migration, or schema change.
-      - name: Provision disposable PostgreSQL schema
-        run: pnpm --filter @xdealer/api exec prisma db push
+      # Apply the committed migration history to the disposable CI PostgreSQL
+      # service only. No production database access.
+      - name: Apply committed migrations to disposable PostgreSQL
+        run: pnpm --filter @xdealer/api exec prisma migrate deploy
+
+      - name: Verify database migration status
+        run: pnpm --filter @xdealer/api exec prisma migrate status
 
       - name: PostgreSQL integration tests
         run: pnpm --filter @xdealer/api test:pg

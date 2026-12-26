@@ -151,6 +151,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '904000001',
         },
         {
           id: DEALER_REGION_B,
@@ -159,6 +160,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_B,
+          stir: '904000002',
         },
         {
           id: DEALER_UNVERIFIED,
@@ -167,6 +169,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           status: CompanyStatus.pending,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '904000003',
         },
         {
           id: DEALER_SUSPENDED,
@@ -175,6 +178,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           status: CompanyStatus.suspended,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '904000004',
         },
         {
           id: DEALER_DELETED,
@@ -184,6 +188,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
           deletedAt: NOW,
+          stir: '904000005',
         },
         {
           id: DEALER_NO_PROFILE,
@@ -192,6 +197,7 @@ describe('Contact initiation PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '904000006',
         },
       ],
     });

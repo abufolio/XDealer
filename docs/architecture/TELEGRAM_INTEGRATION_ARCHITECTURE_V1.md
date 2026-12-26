@@ -159,7 +159,7 @@ Routes named in `docs/api/AUTH_ENDPOINTS.md` such as `POST /telegram/session`, `
 | Config | `apps/api/src/config/env.ts` validates core, database, access-token, trusted-proxy, OTP, OTP-rate-limit and OTP-delivery keys. **No Telegram config keys are read.** `.env.example` has placeholder comments for `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` under a reserved section; they are not part of the schema. |
 | API tests | 80 `*.test.ts` files in `apps/api/src` (unit/integration with controlled doubles and PG integration config `vitest.integration.config.ts`, currently 12 files / 130 PG tests per remediation roadmap). E2E harness and security integration tests exist. No Telegram tests. |
 | Web tests | Vitest unit/component tests for auth, store search, offers, providers; Playwright mocked/integration/visual E2E. No Mini App/Telegram tests. |
-| CI | `.github/workflows/ci.yml` jobs: `verify`, `api-postgres` (disposable PostgreSQL 16 + `prisma db push` + `test:pg`), `web-e2e`. |
+| CI | `.github/workflows/ci.yml` jobs: `verify`, `api-postgres` (disposable PostgreSQL 16 + `prisma migrate deploy` + `prisma migrate status` + `test:pg`), `web-e2e`. |
 | Existing Telegram docs | Earlier `TELEGRAM_ARCHITECTURE.md` proposed a bot framework (grammY), separate bot process or module, a webhook path containing a secret, and a broad notification list (prices, promotions, subscriptions, payments) that does not exist in the current code. This V1 document narrows the MVP notification set to implemented product events. |
 
 ### 3.7 Existing capabilities vs what must be added
@@ -1317,7 +1317,7 @@ No tests are added in this task. The implementation phases must add:
 
 - Unique constraints and partial indexes for challenges, replay markers `(purpose, fingerprint)`, update markers `(update_id)`, preferences, notifications/deliveries.
 - Atomic challenge consumption under concurrency; atomic replay claims for `session` and `link`; inbox lease claim/reclaim with `FOR UPDATE SKIP LOCKED` or equivalent, duplicate in-flight, stale lease recovery, owner-fenced finalize, attempt cap, terminal failed; outbox lease/sending/unknown/retry state transitions; revocation transaction isolation; cleanup job bounded behavior.
-- Remember: `prisma db push` on a disposable DB is used in CI; migrations/production schema changes remain blocked by `DB-001`.
+- Remember: CI applies the committed migrations (`prisma migrate deploy` + `prisma migrate status`) to the disposable PostgreSQL service; production schema changes remain blocked by Database Freeze and target preflight.
 
 ### 16.3 Web tests (Vitest + Testing Library + Playwright mocked/integration)
 
