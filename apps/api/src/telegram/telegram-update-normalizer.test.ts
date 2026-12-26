@@ -400,3 +400,36 @@ describe('normalizeTelegramUpdate', () => {
     expect(JSON.stringify(result)).not.toContain(VALID_TOKEN);
   });
 });
+describe('callback identifier NUL handling', () => {
+  it('rejects escaped NUL callback identifiers', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 100,
+      callback_query: {
+        id: 'cb\u0000id',
+        from: { id: 12 },
+        message: { chat: { id: 12, type: 'private' } },
+        data: 'lang:ru',
+      },
+    });
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'TELEGRAM_MALFORMED_MESSAGE',
+      updateId: 100,
+    });
+  });
+
+  it('accepts ordinary valid callback identifiers', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 101,
+      callback_query: {
+        id: 'cb-ordinary-id',
+        from: { id: 12 },
+        message: { chat: { id: 12, type: 'private' } },
+        data: 'lang:ru',
+      },
+    });
+
+    expect(result).toMatchObject({ status: 'accepted' });
+  });
+});

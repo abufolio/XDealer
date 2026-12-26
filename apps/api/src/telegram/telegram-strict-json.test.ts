@@ -271,3 +271,44 @@ describe('decodeTelegramStrictJson', () => {
     });
   });
 });
+
+describe('numeric identifier precision', () => {
+  it('rejects fractional tokens that round to an integer', () => {
+    expect(decodeTelegramStrictJson(Buffer.from('{"update_id":1.00000000000000001}'))).toEqual({
+      ok: false,
+      reason: 'malformed_json',
+    });
+    expect(decodeTelegramStrictJson(Buffer.from('{"update_id":1.99999999999999999}'))).toEqual({
+      ok: false,
+      reason: 'malformed_json',
+    });
+  });
+
+  it('preserves exact integer and unrelated decimal values', () => {
+    const integer = decodeTelegramStrictJson(Buffer.from('{"update_id":123}'));
+    expect(integer.ok).toBe(true);
+    if (integer.ok) {
+      expect(integer.value.update_id).toBe(123);
+    }
+
+    const decimal = decodeTelegramStrictJson(Buffer.from('{"ratio":1.25}'));
+    expect(decimal.ok).toBe(true);
+    if (decimal.ok) {
+      expect(decimal.value.ratio).toBe(1.25);
+    }
+
+    const exponent = decodeTelegramStrictJson(Buffer.from('{"count":1.25e2}'));
+    expect(exponent.ok).toBe(true);
+    if (exponent.ok) {
+      expect(exponent.value.count).toBe(125);
+    }
+  });
+
+  it('keeps large unsafe integers as decoded numbers for normalizer rejection', () => {
+    const result = decodeTelegramStrictJson(Buffer.from(`{"update_id":${Number.MAX_SAFE_INTEGER + 1}}`));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(typeof result.value.update_id).toBe('number');
+    }
+  });
+});

@@ -80,13 +80,11 @@ export type TelegramWebhookIngressRejectionReason =
 export type TelegramWebhookIngressResult =
   | {
       readonly kind: 'accepted';
-      readonly status: 200;
       readonly event: TelegramNormalizedEvent;
       readonly response: TelegramWebhookResponseContract;
     }
   | {
       readonly kind: 'ignored';
-      readonly status: 200;
       readonly ignored: TelegramIgnoredUpdate;
       readonly response: TelegramWebhookResponseContract;
     }
@@ -299,7 +297,6 @@ export async function validateTelegramWebhookIngress(
   if (normalization.status === 'accepted') {
     return {
       kind: 'accepted',
-      status: 200,
       event: normalization.event,
       response: TELEGRAM_WEBHOOK_RESPONSES.ok,
     };
@@ -307,7 +304,6 @@ export async function validateTelegramWebhookIngress(
   if (normalization.status === 'ignored') {
     return {
       kind: 'ignored',
-      status: 200,
       ignored: normalization,
       response: TELEGRAM_WEBHOOK_RESPONSES.ok,
     };

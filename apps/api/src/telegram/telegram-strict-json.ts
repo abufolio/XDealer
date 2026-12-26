@@ -30,6 +30,28 @@ class StrictJsonError extends Error {
 const NUMBER_PATTERN = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const HEX4_PATTERN = /^[0-9a-fA-F]{4}$/;
 
+/** Whether a JSON number token is mathematically an integer. */
+function isExactIntegerToken(token: string): boolean {
+  const normalized = token.toLowerCase();
+  const exponentIndex = normalized.indexOf('e');
+  const mantissa = exponentIndex === -1 ? normalized : normalized.slice(0, exponentIndex);
+  const exponent = exponentIndex === -1 ? 0 : Number(normalized.slice(exponentIndex + 1));
+  const sign = mantissa.startsWith('-') ? -1 : 1;
+  const unsigned = sign === -1 ? mantissa.slice(1) : mantissa;
+  const decimalIndex = unsigned.indexOf('.');
+  const digits = decimalIndex === -1 ? unsigned : unsigned.slice(0, decimalIndex) + unsigned.slice(decimalIndex + 1);
+  const decimalPlaces = decimalIndex === -1 ? 0 : unsigned.length - decimalIndex - 1;
+  const scale = exponent - decimalPlaces;
+  if (scale >= 0) {
+    return true;
+  }
+  const requiredZeros = -scale;
+  if (digits.length <= requiredZeros) {
+    return true;
+  }
+  return digits.slice(digits.length - requiredZeros).split('').every((character) => character === '0');
+}
+
 function fail(reason: TelegramStrictJsonFailureReason): never {
   throw new StrictJsonError(reason);
 }
@@ -304,8 +326,16 @@ class StrictJsonParser {
       fail('malformed_json');
     }
     this.#pos = NUMBER_PATTERN.lastIndex;
-    const value = Number(match[0]);
+    const token = match[0];
+    const value = Number(token);
     if (!Number.isFinite(value)) {
+      fail('malformed_json');
+    }
+    // JSON numbers that are not mathematically integers may still convert to
+    // an integer in JavaScript. Reject that lossy rounding so an identifier
+    // such as update_id cannot turn 1.00000000000000001 into 1. Exact integer
+    // values written with decimal or exponent syntax remain valid JSON numbers.
+    if (!isExactIntegerToken(token) && Number.isInteger(value)) {
       fail('malformed_json');
     }
     return value;

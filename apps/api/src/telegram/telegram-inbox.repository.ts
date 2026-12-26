@@ -247,7 +247,12 @@ function projectAcceptedEvent(input: unknown): ProjectedAcceptedEvent {
     throw new TelegramRepositoryValidationError('TELEGRAM_EVENT_PAYLOAD_INVALID');
   }
   const callbackQueryId = payload.callbackQueryId;
-  if (typeof callbackQueryId !== 'string' || callbackQueryId.length < 1 || callbackQueryId.length > 256) {
+  if (
+    typeof callbackQueryId !== 'string' ||
+    callbackQueryId.length < 1 ||
+    callbackQueryId.length > 256 ||
+    callbackQueryId.includes('\u0000')
+  ) {
     throw new TelegramRepositoryValidationError('TELEGRAM_CALLBACK_QUERY_ID_INVALID');
   }
   return {

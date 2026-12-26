@@ -221,7 +221,6 @@ describe('webhook ingress validation orchestration', () => {
   it('returns accepted and directly ignored normalized results with exact safe responses', async () => {
     const accepted = await runIngress(validHeaders(), Buffer.from(VALID_UPDATE));
     expect(accepted.kind).toBe('accepted');
-    expect(accepted.status).toBe(200);
     expect(accepted.response).toEqual({ status: 200, body: { ok: true } });
     if (accepted.kind === 'accepted') {
       expect(accepted.event.eventType).toBe('command.start');
@@ -231,7 +230,6 @@ describe('webhook ingress validation orchestration', () => {
     const ignoredUpdate = JSON.stringify({ update_id: 102, edited_message: { text: '/start' } });
     const ignored = await runIngress(validHeaders(), Buffer.from(ignoredUpdate));
     expect(ignored.kind).toBe('ignored');
-    expect(ignored.status).toBe(200);
     expect(ignored.response).toEqual({ status: 200, body: { ok: true } });
     if (ignored.kind === 'ignored') {
       expect(ignored.ignored).toEqual({
@@ -369,7 +367,7 @@ describe('webhook ingress validation orchestration', () => {
       const body = paddedUpdate(size);
       expect(body.byteLength).toBe(size);
       const result = await runIngress(validHeaders([['Content-Length', String(size)]]), body);
-      expect(result).toMatchObject({ kind: 'accepted', status: 200, response: { body: { ok: true } } });
+      expect(result).toMatchObject({ kind: 'accepted', response: { body: { ok: true } } });
     }
     const tooLarge = await runIngress(validHeaders(), paddedUpdate(65_537));
     expect(tooLarge).toEqual({
