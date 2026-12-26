@@ -425,6 +425,19 @@ export class TelegramInboxRepository {
     );
   }
 
+  async findById(
+    id: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<TelegramInboxRow | null> {
+    const validId = assertUuid(id, 'INBOX_ID');
+    const rows = await this.client(tx).$queryRaw<RawInboxRow[]>(Prisma.sql`
+      SELECT ${INBOX_RETURNING_COLUMNS}
+      FROM "telegram_webhook_updates"
+      WHERE "id" = ${validId}::uuid
+    `);
+    return rows.length === 0 ? null : mapInboxRow(rows[0] as RawInboxRow);
+  }
+
   async claimNext(
     leaseOwner: string,
     tx?: Prisma.TransactionClient,
