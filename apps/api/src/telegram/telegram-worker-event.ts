@@ -1,0 +1,161 @@
+import {
+  assertChallengeHash,
+  assertPositiveBigInt,
+  assertUuid,
+  isRecord,
+} from './telegram-repository.shared.js';
+import type { TelegramInboxRow } from './telegram-inbox.repository.js';
+import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
+import type { TelegramLocale } from './telegram.types.js';
+
+export type TelegramWorkerStoredEvent =
+  | {
+      readonly kind: 'command.start';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
+      readonly kind: 'command.help';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
+      readonly kind: 'command.settings';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
+      readonly kind: 'command.start.link';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly challengeTokenHash: string;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
+      readonly kind: 'callback.language';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly callbackQueryId: string;
+      readonly language: TelegramLocale;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    };
+
+export function bigintToSafeNumber(value: bigint, field: string): number {
+  if (value <= 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error(`Telegram ${field} is not a safe JavaScript number.`);
+  }
+  const numberValue = Number(value);
+  if (!Number.isSafeInteger(numberValue) || BigInt(numberValue) !== value) {
+    throw new Error(`Telegram ${field} cannot be converted without precision loss.`);
+  }
+  return numberValue;
+}
+
+export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStoredEvent {
+  if (row.status !== 'processing') {
+    throw new Error('Telegram inbox row is not processing.');
+  }
+  if (row.leaseOwner === null) {
+    throw new Error('Telegram inbox row has no lease owner.');
+  }
+  if (row.schemaVersion !== TELEGRAM_SCHEMA_VERSION) {
+    throw new Error('Telegram inbox schema version is unsupported.');
+  }
+  if (row.telegramUserId === null || row.telegramChatId === null) {
+    throw new Error('Telegram inbox identity is missing.');
+  }
+  const telegramUserId = assertPositiveBigInt(row.telegramUserId, 'TELEGRAM_USER_ID');
+  const telegramChatId = assertPositiveBigInt(row.telegramChatId, 'TELEGRAM_CHAT_ID');
+  if (telegramUserId !== telegramChatId) {
+    throw new Error('Telegram inbox private identity is inconsistent.');
+  }
+  const fencingToken = assertPositiveBigInt(row.fencingToken, 'FENCING_TOKEN');
+  const id = assertUuid(row.id, 'INBOX_ID');
+  const leaseOwner = row.leaseOwner;
+
+  const common = {
+    rowId: id,
+    updateId: row.updateId,
+    telegramUserId,
+    telegramChatId,
+    fencingToken,
+    leaseOwner,
+    attemptCount: row.attemptCount,
+  };
+
+  const eventType = row.eventType;
+  const payload = row.payload;
+
+  if (row.updateType === 'message' && payload.kind === 'command') {
+    const command = payload.command;
+    if (command !== 'start' && command !== 'help' && command !== 'settings') {
+      throw new Error('Telegram inbox command payload is invalid.');
+    }
+    if (eventType !== `command.${command}`) {
+      throw new Error('Telegram inbox event type does not match payload.');
+    }
+    if (command === 'start') {
+      return { ...common, kind: 'command.start' };
+    }
+    if (command === 'help') {
+      return { ...common, kind: 'command.help' };
+    }
+    return { ...common, kind: 'command.settings' };
+  }
+
+  if (row.updateType === 'message' && payload.kind === 'start_link') {
+    if (eventType !== 'command.start.link') {
+      throw new Error('Telegram inbox event type does not match payload.');
+    }
+    const challengeTokenHash = assertChallengeHash(payload.challenge_token_hash);
+    return { ...common, kind: 'command.start.link', challengeTokenHash };
+  }
+
+  if (row.updateType === 'callback_query' && payload.kind === 'language_callback') {
+    if (eventType !== 'callback.language') {
+      throw new Error('Telegram inbox event type does not match payload.');
+    }
+    const language = payload.language;
+    if (language !== 'uz-Latn' && language !== 'ru') {
+      throw new Error('Telegram inbox language is invalid.');
+    }
+    const callbackQueryId = row.callbackQueryId;
+    if (
+      typeof callbackQueryId !== 'string' ||
+      callbackQueryId.length < 1 ||
+      callbackQueryId.length > 256 ||
+      callbackQueryId.includes('\u0000')
+    ) {
+      throw new Error('Telegram inbox callback query id is invalid.');
+    }
+    if (payload.callbackQueryId !== undefined) {
+      throw new Error('Telegram inbox payload must not duplicate callback query id.');
+    }
+    return { ...common, kind: 'callback.language', callbackQueryId, language };
+  }
+
+  throw new Error('Telegram inbox stored event is unsupported.');
+}
