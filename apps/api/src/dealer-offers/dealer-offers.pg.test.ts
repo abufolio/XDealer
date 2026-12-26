@@ -82,6 +82,7 @@ describe('dealer offers PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_ID,
           regionId: '11111111-2222-3333-4444-555555555555',
+          stir: '905000001',
         },
         {
           id: OTHER_COMPANY_ID,
@@ -89,6 +90,7 @@ describe('dealer offers PostgreSQL integration', () => {
           name: 'Other Dealer',
           status: CompanyStatus.verified,
           primaryUserId: OTHER_USER_ID,
+          stir: '905000002',
         },
       ],
     });

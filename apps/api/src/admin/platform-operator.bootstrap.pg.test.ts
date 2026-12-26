@@ -46,14 +46,16 @@ describe('platform operator bootstrap PostgreSQL integration', () => {
     );
   }
 
-  async function insertUser(status: 'active' | 'blocked' = 'active', deleted = false) {
+  async function insertUser(status: 'active' | 'blocked' | 'deleted' = 'active') {
     await prisma.user.create({
       data: {
         id: USER_ID,
         phone: '+998901234567',
         fullName: 'Bootstrap Target',
         status,
-        deletedAt: deleted ? new Date() : null,
+        deletedAt: status === 'deleted'
+          ? new Date('2026-12-21T10:00:00.000Z')
+          : null,
         preferredLanguage: 'uz-Latn',
       },
     });
@@ -83,7 +85,7 @@ describe('platform operator bootstrap PostgreSQL integration', () => {
     await expect(service.bootstrapFirstSuperAdmin(USER_ID)).rejects.toBeTruthy();
     await prisma.user.deleteMany({ where: { id: USER_ID } });
 
-    await insertUser('active', true);
+    await insertUser('deleted');
     await expect(service.bootstrapFirstSuperAdmin(USER_ID)).rejects.toBeTruthy();
     await prisma.user.deleteMany({ where: { id: USER_ID } });
 

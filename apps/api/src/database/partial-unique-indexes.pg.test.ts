@@ -194,6 +194,7 @@ describe('partial unique index verification PostgreSQL integration', () => {
         name: 'Dealer Co',
         status: 'verified',
         primaryUserId: actorId,
+        stir: '902000001',
       },
     });
     const expiresAt = new Date('2099-01-01T00:00:00.000Z');
@@ -253,6 +254,7 @@ describe('partial unique index verification PostgreSQL integration', () => {
         name: 'Dealer Co',
         status: 'verified',
         primaryUserId: ownerId,
+        stir: '902000002',
       },
     });
     await prisma.product.create({

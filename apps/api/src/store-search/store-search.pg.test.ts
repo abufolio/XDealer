@@ -139,6 +139,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000001',
         },
         {
           id: DEALER_B,
@@ -147,6 +148,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000002',
         },
         {
           id: DEALER_REGION_B,
@@ -155,6 +157,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_B,
+          stir: '903000003',
         },
         {
           id: DEALER_UNVERIFIED,
@@ -163,6 +166,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.pending,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000004',
         },
         {
           id: DEALER_SUSPENDED,
@@ -171,6 +175,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.suspended,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000005',
         },
         {
           id: DEALER_DELETED,
@@ -180,6 +185,7 @@ describe('Store Search PostgreSQL integration', () => {
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
           deletedAt: NOW,
+          stir: '903000006',
         },
         {
           id: DEALER_NO_PROFILE,
@@ -188,6 +194,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000007',
         },
         {
           id: DEALER_USER_COMPANY,
@@ -196,6 +203,7 @@ describe('Store Search PostgreSQL integration', () => {
           status: CompanyStatus.verified,
           primaryUserId: USER_DEALER,
           regionId: REGION_A,
+          stir: '903000008',
         },
       ],
     });
