@@ -28,7 +28,7 @@ describe('telegram command handler', () => {
       applyLanguagePreference: vi.fn(),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'command.start',
       rowId: 'r',
       updateId: 1n,
@@ -37,7 +37,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('sendMessage');
     if (result.replyPlan?.kind === 'sendMessage') {
       expect(result.replyPlan.message.text).toContain('xush kelibsiz');
@@ -52,7 +52,7 @@ describe('telegram command handler', () => {
       applyLanguagePreference: vi.fn(),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'command.start',
       rowId: 'r',
       updateId: 1n,
@@ -61,7 +61,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('sendMessage');
     if (result.replyPlan?.kind === 'sendMessage') {
       expect(result.replyPlan.message.text).toContain('Добро пожаловать');
@@ -76,7 +76,7 @@ describe('telegram command handler', () => {
       applyLanguagePreference: vi.fn(),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'command.help',
       rowId: 'r',
       updateId: 1n,
@@ -85,7 +85,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('sendMessage');
   });
 
@@ -96,7 +96,7 @@ describe('telegram command handler', () => {
       applyLanguagePreference: vi.fn(),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'command.settings',
       rowId: 'r',
       updateId: 1n,
@@ -105,7 +105,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('sendMessage');
     if (result.replyPlan?.kind === 'sendMessage') {
       expect(result.replyPlan.message.inlineKeyboard).toBeDefined();
@@ -124,7 +124,7 @@ describe('telegram command handler', () => {
       }),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'callback.language',
       rowId: 'r',
       updateId: 1n,
@@ -135,7 +135,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('answerThenSend');
   });
 
@@ -151,7 +151,7 @@ describe('telegram command handler', () => {
       }),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'callback.language',
       rowId: 'r',
       updateId: 1n,
@@ -162,7 +162,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('answerCallbackQuery');
   });
 
@@ -177,7 +177,7 @@ describe('telegram command handler', () => {
       }),
     } as unknown as TelegramChatRepository;
     const handler = createTelegramCommandHandler(chatRepo);
-    const result = await handler({} as any, {} as any, {
+    const result = (await handler({} as any, {} as any, {
       kind: 'callback.language',
       rowId: 'r',
       updateId: 1n,
@@ -188,7 +188,7 @@ describe('telegram command handler', () => {
       fencingToken: 1n,
       leaseOwner: 'w',
       attemptCount: 1,
-    } as any);
+    } as any) as any);
     expect(result.replyPlan?.kind).toBe('answerCallbackQuery');
   });
 });

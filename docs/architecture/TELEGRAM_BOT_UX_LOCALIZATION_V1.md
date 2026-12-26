@@ -54,3 +54,11 @@ No raw Telegram identifiers, account IDs, tokens, or provider errors appear in u
 ## Deferred
 
 Phase 1B.5B command handlers, account linking, Mini App, notifications, and authentication remain unimplemented.
+
+## Command handler reply behavior
+
+- `/start`: first-time uses bilingual welcome + language keyboard; returning uses localized welcome.
+- `/help`: localized help; before start supported; no bot_started_at change.
+- `/settings`: localized settings + language keyboard; no preference mutation.
+- language callback: changed -> answerThenSend confirmation; already selected -> answer only; stale -> neutral answer.
+- `replyPlan.kind === 'none'` is authoritative: no transport and no legacy fallback.
