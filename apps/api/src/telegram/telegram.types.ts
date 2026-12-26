@@ -168,9 +168,15 @@ export type TelegramTransportResult =
       readonly reasonCode: TelegramTransportAmbiguityCode;
     };
 
+export interface TelegramInlineKeyboardButton {
+  readonly text: string;
+  readonly callbackData: 'lang:uz-Latn' | 'lang:ru';
+}
+
 export interface TelegramSendMessageRequest {
   readonly chatId: number;
   readonly text: string;
+  readonly inlineKeyboard?: readonly (readonly TelegramInlineKeyboardButton[])[];
 }
 
 export interface TelegramAnswerCallbackQueryRequest {
