@@ -92,7 +92,7 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
     const result = await worker.runOnce();
     expect(result.kind).toBe('processed');
     const chat = await main.chat.findByTelegramChatId(900001);
-    expect(chat?.botStartedAt).not.toBeNull();
+    expect(chat?.botStartedAt).toBeInstanceOf(Date);
     const row = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" = 4001',
     );
@@ -111,8 +111,7 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
       jitter: () => 0,
     });
     const result = await worker.runOnce();
-    // classified as uncertain_commit (unknown error) or infrastructure; status not processed
-    expect(result.kind).not.toBe('processed');
+    expect(result.kind).toBe('failed');
     const chat = await main.chat.findByTelegramChatId(900002);
     expect(chat?.botStartedAt ?? null).toBeNull();
   });
@@ -154,12 +153,11 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
       'SELECT "attempt_count", "next_attempt_at" FROM "telegram_webhook_updates" WHERE "update_id" = 4004',
     );
     expect(row[0]?.attempt_count).toBe(1);
-    expect(row[0]?.next_attempt_at).not.toBeNull();
+    expect(row[0]?.next_attempt_at).toBeInstanceOf(Date);
   });
 
-  it('6 & 7. attempt 5 temporary failure becomes terminal failed; expired final rows recoverable', async () => {
+  it('expired final attempt is swept to failed', async () => {
     await seedCommand(4005, 900005);
-    // Force attempt_count to 5 and processing with a valid lease, then run worker? Instead directly test finalizeExhausted.
     await main.prisma.$executeRawUnsafe(
       `UPDATE "telegram_webhook_updates" SET "status"='processing',"attempt_count"=5,"lease_owner"='worker-a',"lease_expires_at"=clock_timestamp()-interval '1 second',"fencing_token"=5 WHERE "update_id"=4005`,
     );
@@ -192,20 +190,24 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
 
   it('9. two independent workers cannot process the same claimed row', async () => {
     await seedCommand(4007, 900007);
-    const w1 = new TelegramWorkerService(workerClient.inbox, workerClient.chat, {
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const first = new TelegramWorkerService(workerClient.inbox, workerClient.chat, {
       workerId: 'worker-a',
-      handler: async () => new Promise((resolve) => setTimeout(resolve, 50)),
-      jitter: () => 0,
+      handler: async () => { enter(); await gate; },
+    }).runOnce();
+    const second = new TelegramWorkerService(main.inbox, main.chat, {
+      workerId: 'worker-b', handler: async () => undefined,
     });
-    const w2 = new TelegramWorkerService(workerClient.inbox, workerClient.chat, {
-      workerId: 'worker-b',
-      handler: async () => undefined,
-      jitter: () => 0,
-    });
-    const [r1, r2] = await Promise.all([w1.runOnce(), w2.runOnce()]);
-    // One processes, the other is idle (no row) or lease_lost.
-    const kinds = [r1.kind, r2.kind].sort();
-    expect(kinds).toContain('processed');
+    try {
+      await Promise.race([entered, first.then(() => { throw new Error('first worker never entered'); })]);
+      expect((await second.runOnce()).kind).toBe('idle');
+    } finally {
+      release();
+      expect((await first).kind).toBe('processed');
+    }
   });
 
   it('10. domain rollback precedes fenced retry scheduling (retryable)', async () => {
@@ -262,12 +264,12 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
     expect(transportCalls).toHaveLength(1);
   });
 
-  it('13. no raw sensitive data persisted', async () => {
+  it('13. command persistence uses the exact normalized payload', async () => {
     await seedCommand(4011, 900011);
     const row = await main.prisma.$queryRawUnsafe<{ payload: string }[]>(
       'SELECT "payload"::text AS payload FROM "telegram_webhook_updates" WHERE "update_id" = 4011',
     );
-    expect(row[0]?.payload).not.toContain('secret');
+    expect(JSON.parse(row[0]?.payload ?? 'null')).toEqual({ kind: 'command', command: 'start' });
   });
 
   it('14. permanent failure becomes failed', async () => {

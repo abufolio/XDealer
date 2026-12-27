@@ -23,7 +23,7 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
 > = {
   'uz-Latn': {
     firstTimeWelcome:
-      "👋 XDealer’ga xush kelibsiz!\n\nDilerlar, distribyutorlar va savdo do‘konlarini birlashtiruvchi platforma.\n\nDavom etish uchun tilni tanlang.\n\nДля продолжения выберите язык.",
+      "👋 XDealer botiga xush kelibsiz!\n\nDilerlar, distribyutorlar va savdo do‘konlarini birlashtiruvchi platforma.\n\nDavom etish uchun tilni tanlang.\n\nДля продолжения выберите язык.",
     returningWelcome: 'Xush kelibsiz! XDealer bilan davom eting.',
     help: 'XDealer — Yordam\n\n/start — Botni boshlash\n/settings — Tilni o‘zgartirish\n/help — Yordam olish',
     settings: 'Sozlamalar\n\nJoriy til: {language}',
@@ -32,11 +32,11 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
     languageAlreadySelected: 'O‘zbek tili allaqachon tanlangan.',
     staleCallback: 'Bu so‘rov eskirgan.',
     unavailable: 'Xizmat vaqtincha mavjud emas.',
-    linkingDisabled: 'Hisobni bog‘lash hozircha mavjud emas.',
+    linkingDisabled: 'Hozircha hisobni bog‘lab bo‘lmaydi.',
   },
   ru: {
     firstTimeWelcome:
-      "👋 XDealer’ga xush kelibsiz!\n\nDilerlar, distribyutorlar va savdo do‘konlarini birlashtiruvchi platforma.\n\nDavom etish uchun tilni tanlang.\n\nДля продолжения выберите язык.",
+      "👋 XDealer botiga xush kelibsiz!\n\nDilerlar, distribyutorlar va savdo do‘konlarini birlashtiruvchi platforma.\n\nDavom etish uchun tilni tanlang.\n\nДля продолжения выберите язык.",
     returningWelcome: 'Добро пожаловать! Продолжайте работу в XDealer.',
     help: 'XDealer — Помощь\n\n/start — Запустить бота\n/settings — Изменить язык\n/help — Получить помощь',
     settings: 'Настройки\n\nТекущий язык: {language}',

@@ -4,7 +4,8 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
 import type { TelegramInboxRow, TelegramLeaseFence, TelegramInboxCompletionSource } from './telegram-inbox.repository.js';
-import { validateStoredEvent } from './telegram-worker-event.js';
+import { getPhase1bMessage } from './telegram-bot-ux.js';
+import { bigintToSafeNumber, validateStoredEvent } from './telegram-worker-event.js';
 import type { TelegramWorkerStoredEvent } from './telegram-worker-event.js';
 import { computeRetryDelaySeconds, applyRetryAfter, TELEGRAM_RETRY_MAX_ATTEMPTS } from './telegram-retry-policy.js';
 import {
@@ -183,14 +184,39 @@ export class TelegramWorkerService {
       } catch {
         return { kind: 'infrastructure_error' };
       }
+      // The fenced ignore has committed. No token consumption or chat mutation.
+      if (this.#transport) {
+        try {
+          const chatId = bigintToSafeNumber(event.telegramChatId, 'TELEGRAM_CHAT_ID');
+          const chat = await this.#chat.findByTelegramChatId(chatId);
+          const locale = chat?.telegramUserId === event.telegramUserId ? chat.language : null;
+          const reply = await this.#transport.sendMessage({
+            chatId,
+            text: getPhase1bMessage('linkingDisabled', locale ?? 'uz-Latn'),
+          });
+          if (reply.outcome !== 'message_sent') this.#log('telegram_post_commit_transport_nonfatal');
+        } catch {
+          this.#log('telegram_post_commit_transport_exception');
+        }
+      }
       return { kind: 'ignored', reason: 'linking_disabled' };
     }
 
+    // Refresh once before acquiring a transaction, never while holding the row lock.
+    // Completion still checks owner, fencing token and database time.
+    try {
+      if (!(await this.#inbox.renewLease(fence))) return { kind: 'lease_lost' };
+    } catch {
+      return { kind: 'infrastructure_error' };
+    }
     const handler = this.#handler as TelegramWorkerHandler;
+    let domainReturned = false;
     let handlerResult: TelegramWorkerHandlerResult | void;
     try {
       handlerResult = await this.#inbox.completeWithDomain(fence, async (tx, source) => {
-        return await handler(tx, source, event);
+        const result = await handler(tx, source, event);
+        domainReturned = true;
+        return result;
       });
     } catch (error) {
       const classification = classifyWorkerError(error);
@@ -318,7 +344,8 @@ export class TelegramWorkerService {
         }
         return { kind: 'failed', errorCode: code };
       }
-      if (classification === 'unexpected') {
+      // An unrecognized finalization/commit error needs reconciliation.
+      if (classification === 'unexpected' && !domainReturned) {
         try {
           const ok = await this.#inbox.fail({ ...fence, errorCode: 'telegram_processing_failed' });
           if (!ok) return { kind: 'lease_lost' };
@@ -359,25 +386,22 @@ export class TelegramWorkerService {
       try {
         if (plan.kind === 'sendMessage') {
           const result = await this.#transport.sendMessage(plan.message);
-          if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
+          if (result.outcome !== 'message_sent') {
             this.#log('telegram_post_commit_transport_nonfatal');
           }
         } else if (plan.kind === 'answerCallbackQuery') {
           const result = await this.#transport.answerCallbackQuery(plan.callback);
-          if (result.outcome === 'rate_limited' || result.outcome === 'ambiguous') {
+          if (result.outcome !== 'callback_answered') {
             this.#log('telegram_post_commit_transport_nonfatal');
           }
         } else if (plan.kind === 'answerThenSend') {
           const answer = await this.#transport.answerCallbackQuery(plan.callback);
-          if (
-            answer.outcome === 'rate_limited' ||
-            answer.outcome === 'ambiguous'
-          ) {
+          if (answer.outcome !== 'callback_answered') {
             this.#log('telegram_post_commit_transport_nonfatal');
             // Do not resend or replay after ambiguous/rate-limited ack.
           } else {
             const message = await this.#transport.sendMessage(plan.message);
-            if (message.outcome === 'rate_limited' || message.outcome === 'ambiguous') {
+            if (message.outcome !== 'message_sent') {
               this.#log('telegram_post_commit_transport_nonfatal');
             }
           }

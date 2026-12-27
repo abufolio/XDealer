@@ -23,10 +23,12 @@ export function createTelegramCommandHandler(
     switch (event.kind) {
       case 'command.start': {
         const { chat, firstStart } = await chatRepository.recordBotStartWithFirstStart(identity, tx);
-        void firstStart;
         const selectedLanguage = chat.language;
         if (selectedLanguage === null) {
-          const text = getPhase1bMessage('firstTimeWelcome', 'uz-Latn');
+          const text = firstStart
+            ? getPhase1bMessage('firstTimeWelcome', 'uz-Latn')
+            : [getPhase1bMessage('returningWelcome', 'uz-Latn'),
+               getPhase1bMessage('languageSelection', 'uz-Latn')].join('\n');
           const message: TelegramSendMessageRequest = {
             chatId,
             text,
@@ -68,7 +70,7 @@ export function createTelegramCommandHandler(
       case 'callback.language': {
         const result = await chatRepository.applyLanguagePreference(identity, source, tx);
         if (!result.applied) {
-          const locale: TelegramLocale = 'uz-Latn';
+          const locale: TelegramLocale = result.chat.language ?? 'uz-Latn';
           const text = getPhase1bMessage('staleCallback', locale);
           return {
             replyPlan: {
@@ -77,7 +79,6 @@ export function createTelegramCommandHandler(
             },
           };
         }
-        const chat = result.chat;
         const selected: TelegramLocale = event.language;
         if (result.changed) {
           const confirmation = getPhase1bMessage('languageChanged', selected);

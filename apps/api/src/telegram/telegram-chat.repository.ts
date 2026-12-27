@@ -473,23 +473,22 @@ export class TelegramChatRepository {
     }
     const current = mapChatRow(lockedRows[0] as RawChatRow);
 
-    // Compare native PostgreSQL timestamptz values in SQL. JavaScript Date
-    // would truncate microseconds and could mis-order callbacks within one
-    // millisecond.
-    const newer = await tx.$queryRaw<{ update_id: unknown }[]>(Prisma.sql`
-      SELECT newer."update_id"
-      FROM "telegram_webhook_updates" newer
-      INNER JOIN "telegram_webhook_updates" source
-        ON source."update_id" = ${verifiedSource.updateId}::bigint
-      WHERE newer."telegram_chat_id" = ${chatId}::bigint
-        AND newer."telegram_user_id" = ${userId}::bigint
-        AND newer."event_type" = 'callback.language'
-        AND newer."status" = 'processed'
-        AND newer."update_id" <> source."update_id"
-        AND (newer."received_at", newer."update_id") > (source."received_at", source."update_id")
-      LIMIT 1
+    // One READ COMMITTED snapshot after locking the chat. A separate age
+    // query would let cleanup remove history between the two checks.
+    const eligible = await tx.$queryRaw<{ id: unknown }[]>(Prisma.sql`
+      SELECT source."id" FROM "telegram_webhook_updates" source
+      WHERE source."id" = ${verifiedSource.id}::uuid
+        AND source."received_at" > clock_timestamp() - interval '30 days'
+        AND NOT EXISTS (
+          SELECT 1 FROM "telegram_webhook_updates" newer
+          WHERE newer."telegram_chat_id" = ${chatId}::bigint
+            AND newer."telegram_user_id" = ${userId}::bigint
+            AND newer."event_type" = 'callback.language'
+            AND newer."status" = 'processed'
+            AND (newer."received_at", newer."update_id") > (source."received_at", source."update_id")
+        )
     `);
-    if (newer.length > 0) {
+    if (eligible.length !== 1) {
       return { applied: false, reason: 'stale_update', chat: current };
     }
 

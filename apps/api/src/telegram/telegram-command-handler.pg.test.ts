@@ -1,3 +1,4 @@
+import { validateStoredEvent } from './telegram-worker-event.js';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
@@ -66,10 +67,10 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
 
   it('first start creates chat and returns welcome', async () => {
     await seed(5001, 'command.start', 910001);
-    const transportCalls: { kind: string }[] = [];
+    const transportCalls: string[] = [];
     const transport: TelegramBotApiTransport = {
       async sendMessage(req) {
-        transportCalls.push({ kind: 'send' });
+        transportCalls.push(req.text);
         return { outcome: 'message_sent', messageId: 1 };
       },
       async answerCallbackQuery() {
@@ -85,8 +86,9 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
     });
     const result = await worker.runOnce();
     expect(result.kind).toBe('processed');
+    expect(transportCalls).toEqual([expect.stringContaining('выберите язык')]);
     const chat = await main.chat.findByTelegramChatId(910001);
-    expect(chat?.botStartedAt).not.toBeNull();
+    expect(chat?.botStartedAt).toBeInstanceOf(Date);
     expect(chat?.language).toBeNull();
   });
 
@@ -98,8 +100,9 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
       handler,
       jitter: () => 0,
     });
-    await worker.runOnce();
+    expect((await worker.runOnce()).kind).toBe('processed');
     const first = await main.chat.findByTelegramChatId(910002);
+    expect(first?.botStartedAt).toBeInstanceOf(Date);
     const firstStarted = first?.botStartedAt?.getTime();
 
     // second start
@@ -109,7 +112,7 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
       handler,
       jitter: () => 0,
     });
-    await worker2.runOnce();
+    expect((await worker2.runOnce()).kind).toBe('processed');
     const second = await main.chat.findByTelegramChatId(910002);
     expect(second?.botStartedAt?.getTime()).toBe(firstStarted);
   });
@@ -174,6 +177,8 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
       chatId: 910005,
       payload: { kind: 'language_callback', language: 'uz-Latn', callbackQueryId: 'cb-5008' },
     } as never);
+    const older = await main.inbox.claimNext('delayed');
+    if (!older || older.updateId !== 5008n) throw new Error('expected older callback');
     // newer language callback
     await main.inbox.acceptUpdate({
       updateId: 5009,
@@ -185,10 +190,16 @@ describe('Telegram Phase 1B.5B command handler PostgreSQL integration', () => {
       payload: { kind: 'language_callback', language: 'ru', callbackQueryId: 'cb-5009' },
     } as never);
 
-    const w1 = new TelegramWorkerService(workerClient.inbox, workerClient.chat, { workerId: 'worker-cmd', handler, jitter: () => 0 });
-    await w1.runOnce(); // processes one (maybe 5008 or 5009 depending order)
-    const w2 = new TelegramWorkerService(workerClient.inbox, workerClient.chat, { workerId: 'worker-cmd', handler, jitter: () => 0 });
-    await w2.runOnce();
+    // Hold the older claim while the newer preference commits.
+    const worker = new TelegramWorkerService(workerClient.inbox, workerClient.chat, { handler });
+    expect((await worker.runOnce()).kind).toBe('processed');
+    const reply = await main.inbox.completeWithDomain(
+      { id: older.id, leaseOwner: 'delayed', fencingToken: older.fencingToken },
+      (tx, source) => handler(tx, source, validateStoredEvent(older)),
+    );
+    expect(reply?.replyPlan).toMatchObject({
+      kind: 'answerCallbackQuery', callback: { callbackQueryId: 'cb-5008', text: 'Запрос устарел.' },
+    });
     const chat = await main.chat.findByTelegramChatId(910005);
     // final language should be ru (newer) not overwritten by stale
     expect(chat?.language).toBe('ru');

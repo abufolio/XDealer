@@ -1,7 +1,7 @@
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
+import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 
 import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
@@ -85,8 +85,11 @@ describe('Telegram poller PostgreSQL integration', () => {
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
     });
     await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop();
+    try {
+      await vi.waitFor(() => expect(poller.getStatus().processedCount).toBe(1), { timeout: 3000 });
+    } finally {
+      await poller.stop();
+    }
     const row = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" = 5001',
     );
@@ -118,12 +121,16 @@ describe('Telegram poller PostgreSQL integration', () => {
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
     });
     await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    await poller.stop();
+    try {
+      await vi.waitFor(() => expect(poller.getStatus().processedCount).toBe(2), { timeout: 3000 });
+    } finally {
+      await poller.stop();
+    }
     expect(maxActive).toBe(1);
     const rows = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" IN (5002, 5003)',
     );
+    expect(rows).toHaveLength(2);
     expect(rows.every((r) => r.status === 'processed')).toBe(true);
   });
 
@@ -158,8 +165,11 @@ describe('Telegram poller PostgreSQL integration', () => {
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
     });
     await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop();
+    try {
+      await vi.waitFor(() => expect(poller.getStatus().lastSuccessfulPollAt).toBeInstanceOf(Date), { timeout: 3000 });
+    } finally {
+      await poller.stop();
+    }
     const row = await main.prisma.$queryRawUnsafe<{ status: string; lease_owner: string }[]>(
       'SELECT "status","lease_owner" FROM "telegram_webhook_updates" WHERE "update_id" = 5005',
     );
@@ -186,14 +196,17 @@ describe('Telegram poller PostgreSQL integration', () => {
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
     });
     await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop();
+    try {
+      await vi.waitFor(() => expect(poller.getStatus().failedCount).toBe(1), { timeout: 3000 });
+    } finally {
+      await poller.stop();
+    }
     const chat = await main.chat.findByTelegramChatId(900007);
     expect(chat?.botStartedAt ?? null).toBeNull();
     const row = await main.prisma.$queryRawUnsafe<{ status: string }[]>(
       'SELECT "status" FROM "telegram_webhook_updates" WHERE "update_id" = 5006',
     );
-    expect(row[0]?.status).not.toBe('processed');
+    expect(row[0]?.status).toBe('failed');
   });
 
   it('6. no reply after failed completion', async () => {
@@ -213,18 +226,20 @@ describe('Telegram poller PostgreSQL integration', () => {
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
     });
     await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop();
+    try {
+      await vi.waitFor(() => expect(poller.getStatus().failedCount).toBe(1), { timeout: 3000 });
+    } finally {
+      await poller.stop();
+    }
     expect(transport.calls).toHaveLength(0);
   });
 
   it('7. shutdown while handler is running waits for completion', async () => {
     await seedCommand(main, 5008, 900009);
-    let entered = false;
-    let releaseHandler: (() => void) | undefined;
-    const handlerGate = new Promise<void>((resolve) => {
-      releaseHandler = resolve;
-    });
+    let enter!: () => void;
+    let releaseHandler!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const handlerGate = new Promise<void>(resolve => { releaseHandler = resolve; });
     const transport = new MockTelegramBotApiTransport();
     const poller = new TelegramPollerService(workerClient.inbox, workerClient.chat, {
       handlerAvailable: () => true,
@@ -232,7 +247,7 @@ describe('Telegram poller PostgreSQL integration', () => {
         new TelegramWorkerService(workerClient.inbox, workerClient.chat, {
           workerId: 'worker-a',
           handler: async () => {
-            entered = true;
+            enter();
             await handlerGate;
             return undefined;
           },
@@ -240,42 +255,25 @@ describe('Telegram poller PostgreSQL integration', () => {
           jitter: () => 0,
         }),
       sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
-      config: {
-        idleIntervalMs: 1000,
-        handlerProcessingTargetMs: 2000,
-        maxAttempts: 5,
-        heartbeatIntervalMs: 10000,
-        shutdownDrainMs: 10000,
-        maintenanceIntervalMs: 3600000,
-        cleanupBatchSize: 100,
-        maxMaintenanceBatches: 10,
-        infrastructureJitterMs: 0,
-      },
     });
     await poller.start();
-    await new Promise((resolve) => {
-      const check = () => (entered ? resolve(undefined) : setTimeout(check, 10));
-      check();
-    });
+    await entered;
     const stopPromise = poller.stop();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(poller.state).toBe('stopping');
-    releaseHandler?.();
-    await stopPromise;
+    try {
+      expect(poller.state).toBe('stopping');
+    } finally {
+      releaseHandler();
+      await stopPromise;
+    }
+    expect(poller.getStatus().processedCount).toBe(1);
     expect(poller.state).toBe('stopped');
   });
 
-  it('8. database outage and restored availability', async () => {
+  it('8. recovers from one simulated exhaustion sweep failure', async () => {
     await seedCommand(main, 5009, 900012);
     const transport = new MockTelegramBotApiTransport();
     const inbox = workerClient.inbox;
-    const originalFinalize = inbox.finalizeExhausted.bind(inbox);
-    let calls = 0;
-    inbox.finalizeExhausted = (async (...args: never[]) => {
-      calls += 1;
-      if (calls === 1) throw new Error('db down');
-      return originalFinalize(...args);
-    }) as never;
+    const sweep = vi.spyOn(inbox, 'finalizeExhausted').mockRejectedValueOnce(new Error('db down'));
     const poller = new TelegramPollerService(inbox, workerClient.chat, {
       handlerAvailable: () => true,
       workerFactory: () =>
@@ -285,17 +283,22 @@ describe('Telegram poller PostgreSQL integration', () => {
           transport,
           jitter: () => 0,
         }),
-      sleep: async (ms, signal) => ms <= 0 ? Promise.resolve() : new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true })),
+      sleep: async (ms, signal) => {
+        if (ms > 0 && sweep.mock.calls.length > 1) {
+          await new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        }
+      },
     });
-    await poller.start();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    // first cycle fails sweep; second should process after restore
-    // release sleep to allow second cycle
-    // (sleep is aborted only on stop; instead wait)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await poller.stop();
-    const status = poller.getStatus();
-    expect(status.infrastructureFailureCount).toBeGreaterThanOrEqual(1);
+    try {
+      await poller.start();
+      await vi.waitFor(() => expect(poller.getStatus().processedCount).toBe(1), { timeout: 3000 });
+      expect(poller.getStatus()).toMatchObject({
+        infrastructureFailureCount: 1, consecutiveInfrastructureFailures: 0,
+      });
+    } finally {
+      sweep.mockRestore();
+      await poller.stop();
+    }
   });
 
   it('9. NestJS application closes poller before Prisma disconnect', async () => {
@@ -317,6 +320,7 @@ describe('Telegram poller PostgreSQL integration', () => {
     const logger = createAppLogger(config);
     const app = await createApplication(config, logger, {
       httpMode: true,
+      telegramPollerTransport: new MockTelegramBotApiTransport(),
       telegramPollerHandler: async () => undefined,
     });
     await app.init();
@@ -326,8 +330,8 @@ describe('Telegram poller PostgreSQL integration', () => {
     expect(poller.getStatus().state).not.toBe('disabled');
     const originalStop = poller.stop.bind(poller);
     poller.stop = async () => {
-      order.push('poller');
       await originalStop();
+      order.push('poller');
     };
     const originalDisconnect = prisma.$disconnect.bind(prisma);
     prisma.$disconnect = async () => {
@@ -344,6 +348,6 @@ describe('Telegram poller PostgreSQL integration', () => {
     const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
     await pool.end();
     await expect(prisma.$queryRaw`SELECT 1`).rejects.toThrow();
-    await prisma.$disconnect().catch(() => undefined);
+    await prisma.$disconnect();
   });
 });

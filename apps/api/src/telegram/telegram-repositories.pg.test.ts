@@ -736,13 +736,13 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       // would truncate both to .123 and mis-order by update_id.
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = $1::uuid`,
         olderId,
       );
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123457+00'::timestamptz
+         SET "received_at" = (SELECT "received_at" FROM "telegram_webhook_updates" WHERE "update_id" = 3202) + interval '1 microsecond'
          WHERE "id" = $1::uuid`,
         newerId,
       );
@@ -778,6 +778,37 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(chat?.language).toBe('uz-Latn');
     });
 
+    it('rejects an aged source even after newer history has been removed', async () => {
+      const identity = { telegramChatId: 830043, telegramUserId: 830043 };
+      const newer = await seedProcessingLanguage(uuid(250), 3350n, 830043n, 'ru');
+      await main.inbox.completeWithDomain(newer, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      await main.prisma.$executeRaw`DELETE FROM "telegram_webhook_updates" WHERE "update_id" = 3350`;
+      const delayed = await seedProcessingLanguage(uuid(251), 3351n, 830043n, 'uz-Latn');
+      await main.prisma.$executeRaw`UPDATE "telegram_webhook_updates"
+        SET "received_at" = clock_timestamp() - interval '30 days' WHERE "update_id" = 3351`;
+      const result = await main.inbox.completeWithDomain(delayed, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      expect(result).toMatchObject({ applied: false, reason: 'stale_update', chat: { language: 'ru' } });
+      expect((await main.chat.findByTelegramChatId(830043))?.language).toBe('ru');
+    });
+
+    it('reports exactly one first start across two transactions', async () => {
+      const identity = { telegramChatId: 830044, telegramUserId: 830044 };
+      let arrived = 0;
+      let release!: () => void;
+      const barrier = new Promise<void>(resolve => { release = resolve; });
+      const start = () => main.inbox.transaction(async tx => {
+        if (++arrived === 2) release();
+        await barrier;
+        return main.chat.recordBotStartWithFirstStart(identity, tx);
+      });
+      const [a, b] = await Promise.all([start(), start()]);
+      expect([a.firstStart, b.firstStart].sort()).toEqual([false, true]);
+      expect(a.chat.botStartedAt).toBeInstanceOf(Date);
+      expect(b.chat.botStartedAt).toEqual(a.chat.botStartedAt);
+    });
+
     it('uses update_id as a deterministic tie-break only when received_at is identical', async () => {
       const identity = { telegramChatId: 830041, telegramUserId: 830041 };
       await main.chat.ensurePrivateChat(identity);
@@ -787,7 +818,7 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       const newerId = await languageRowId(3303);
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
         olderId,
         newerId,
@@ -820,7 +851,7 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       const newerId = await languageRowId(3312);
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
         olderId,
         newerId,

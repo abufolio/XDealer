@@ -1,15 +1,11 @@
 import { spawn } from 'node:child_process';
-import { writeFileSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
 const describeSubprocess = DATABASE_URL.length > 0 ? describe : describe.skip;
 
 describeSubprocess('telegram subprocess SIGTERM', () => {
-  it('exits within bounded time after SIGTERM during active handler', async () => {
-    const scriptPath = join(tmpdir(), `xdealer-sigterm-${Date.now()}.mjs`);
+  it('exits within bounded time after SIGTERM during a gated worker transaction', async () => {
     const script = `
 import { createApplication } from ${JSON.stringify(process.cwd() + '/dist/app.factory.js')};
 import { loadConfig } from ${JSON.stringify(process.cwd() + '/dist/config/env.js')};
@@ -17,26 +13,69 @@ import { createAppLogger } from ${JSON.stringify(process.cwd() + '/dist/logging/
 
 const config = loadConfig(process.env);
 const logger = createAppLogger(config);
-const handler = async () => { await new Promise((r) => setTimeout(r, 2000)); };
+import { TelegramPollerService } from ${JSON.stringify(process.cwd() + '/dist/telegram/telegram-poller.service.js')};
+import { TelegramInboxRepository } from ${JSON.stringify(process.cwd() + '/dist/telegram/telegram-inbox.repository.js')};
+import { PrismaService } from ${JSON.stringify(process.cwd() + '/dist/prisma/prisma.service.js')};
 const transport = {
   async sendMessage() { return { outcome: 'message_sent', messageId: 1 }; },
   async answerCallbackQuery() { return { outcome: 'callback_answered' }; },
 };
-const app = await createApplication(config, logger, { telegramPollerHandler: handler, telegramPollerTransport: transport });
-await app.listen(config.port, config.host);
-process.stdout.write('READY\\n');
-let shuttingDown = false;
-process.on('SIGTERM', async () => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  try { await app.close(); } catch {}
-  process.exit(0);
+let release;
+const gate = new Promise(resolve => { release = resolve; });
+let committed = false;
+const handler = async tx => {
+  await tx.$queryRawUnsafe('SELECT 1');
+  console.log('TX_ACTIVE');
+  await gate;
+  await tx.$queryRawUnsafe('SELECT 1');
+};
+const app = await createApplication(config, logger, {
+  telegramPollerHandler: handler, telegramPollerTransport: transport,
 });
+const poller = app.get(TelegramPollerService);
+const prisma = app.get(PrismaService);
+const inbox = app.get(TelegramInboxRepository);
+// Exercise the real worker and Prisma transaction without touching inbox data.
+const row = {
+  id: '11111111-2222-4333-8444-555555555555', updateId: 1n, schemaVersion: 1,
+  status: 'processing', eventType: 'command.start', updateType: 'message',
+  telegramUserId: 42n, telegramChatId: 42n, callbackQueryId: null,
+  payload: { kind: 'command', command: 'start' }, attemptCount: 1,
+  fencingToken: 1n, leaseExpiresAt: new Date(Date.now() + 30000),
+};
+inbox.finalizeExhausted = async () => [];
+inbox.claimNext = async leaseOwner => ({ ...row, leaseOwner });
+inbox.renewLease = async () => true;
+inbox.completeWithDomain = async (fence, mutate) => {
+  const result = await inbox.transaction(tx => mutate(tx, { ...row, ...fence }));
+  committed = true;
+  console.log('TX_COMMITTED');
+  return result;
+};
+const unexpected = async () => { throw new Error('unexpected inbox access'); };
+inbox.fail = inbox.findById = inbox.reclaimExpired = inbox.scheduleRetry = unexpected;
+const drain = poller.beforeApplicationShutdown.bind(poller);
+poller.beforeApplicationShutdown = async () => {
+  if (!poller.getStatus().inFlight) throw new Error('expected active work');
+  const pending = drain();
+  console.log('DRAIN_STARTED');
+  release();
+  await pending;
+  if (!committed || poller.state !== 'stopped' || poller.getStatus().processedCount !== 1) throw new Error('incomplete drain');
+  console.log('DRAIN_DONE');
+};
+const disconnect = prisma.onApplicationShutdown.bind(prisma);
+prisma.onApplicationShutdown = async () => {
+  if (!committed || poller.state !== 'stopped') throw new Error('early disconnect');
+  await disconnect();
+  if (!prisma.pool.ended) throw new Error('pool still open');
+  await new Promise(resolve => process.stdout.write('POOL_CLOSED\\n', resolve));
+};
+await app.listen(0, config.host);
 `;
-    writeFileSync(scriptPath, script);
 
     const env = {
-      ...process.env,
+      DATABASE_URL,
       NODE_ENV: 'test',
       PORT: '45123',
       HOST: '127.0.0.1',
@@ -51,39 +90,35 @@ process.on('SIGTERM', async () => {
       TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(32),
     };
 
-    const child = spawn(process.execPath, [scriptPath], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', script], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 
-    await new Promise<void>((resolve, reject) => {
-      let buf = '';
-      const onData = (d: Buffer) => {
-        buf += d.toString();
-        if (buf.includes('READY')) {
-          child.stdout.off('data', onData);
-          resolve();
-        }
-      };
-      child.stdout.on('data', onData);
-      child.on('exit', (code) => {
-        if (!buf.includes('READY')) reject(new Error(`exited early: ${code}\n${buf}`));
+    let output = '';
+    let signalled = false;
+    child.stderr.resume(); // Never copy provider diagnostics to test output.
+    const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+    try {
+      const exit = await new Promise<{ code: number | null; signal: string | null }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('SIGTERM lifecycle timeout')), 50000);
+        child.once('error', error => { clearTimeout(timer); reject(error); });
+        child.stdout.on('data', (chunk: Buffer) => {
+          output += chunk.toString();
+          if (!signalled && output.includes('TX_ACTIVE')) {
+            signalled = true;
+            if (!child.kill('SIGTERM')) reject(new Error('SIGTERM delivery failed'));
+          }
+        });
+        child.on('close', (code, signal) => {
+          clearTimeout(timer);
+          resolve({ code, signal });
+        });
       });
-      setTimeout(() => reject(new Error('ready timeout')), 30000);
-    });
-
-    // trigger a poll? The handler won't run without inbox row; SIGTERM during idle/backoff okay.
-    child.kill('SIGTERM');
-
-    const exitCode = await new Promise<number | null>((resolve) => {
-      const t = setTimeout(() => {
-        child.kill('SIGKILL');
-        resolve(null);
-      }, 15000);
-      child.on('exit', (code) => {
-        clearTimeout(t);
-        resolve(code);
-      });
-    });
-
-    try { unlinkSync(scriptPath); } catch {}
-    expect(exitCode).toBe(0);
+      expect(signalled).toBe(true);
+      expect(output).toMatch(/TX_ACTIVE.*DRAIN_STARTED.*TX_COMMITTED.*DRAIN_DONE.*POOL_CLOSED/s);
+      // Nest re-raises SIGTERM after all shutdown hooks finish on Linux.
+      expect(exit).toEqual({ code: null, signal: 'SIGTERM' });
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
+    }
   }, 60000);
 });

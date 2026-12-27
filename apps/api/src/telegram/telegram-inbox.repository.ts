@@ -302,7 +302,7 @@ export class TelegramInboxRepository {
     return this.prisma.$transaction((tx) => operation(tx), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       maxWait: 5000,
-      timeout: 25000,
+      timeout: 15000,
     });
   }
 

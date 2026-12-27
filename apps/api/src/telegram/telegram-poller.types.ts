@@ -39,7 +39,7 @@ export const DEFAULT_TELEGRAM_POLLER_CONFIG: TelegramPollerConfig = {
   handlerProcessingTargetMs: 2000,
   maxAttempts: 5,
   heartbeatIntervalMs: 10000,
-  shutdownDrainMs: 10000,
+  shutdownDrainMs: 30000,
   maintenanceIntervalMs: 3600000,
   cleanupBatchSize: 100,
   maxMaintenanceBatches: 10,

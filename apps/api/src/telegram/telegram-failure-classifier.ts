@@ -1,5 +1,4 @@
 import { isDatabaseUnavailable } from './telegram-webhook.service.js';
-import type { Prisma } from '../generated/prisma/client.js';
 import { TelegramIdentityConflictError } from './telegram-repository.shared.js';
 
 export class TelegramWorkerRetryableError extends Error {
@@ -45,7 +44,6 @@ const DATABASE_UNAVAILABLE_CODES = new Set([
   'P1002',
   'P1008',
   'P1017',
-  'P2024',
   'ECONNREFUSED',
   'ECONNRESET',
   'ETIMEDOUT',
@@ -56,6 +54,27 @@ const DATABASE_UNAVAILABLE_CODES = new Set([
 const IDENTITY_CONFLICT_CODES = new Set(['P2002']);
 
 export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
+  const typed = error as {
+    code?: unknown;
+    meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } };
+    cause?: { originalCode?: unknown };
+    commitOutcome?: unknown;
+    stage?: unknown;
+    rolledBack?: unknown;
+  } | null;
+  const code = typeof typed?.code === 'string' ? typed.code : '';
+  const commitOutcome = typed?.commitOutcome;
+  const stage = typeof typed?.stage === 'string' ? typed.stage : undefined;
+  const rolledBack = typed?.rolledBack === true;
+
+  const sqlState = code === 'P2010'
+    ? typed?.meta?.driverAdapterError?.cause?.originalCode ?? typed?.meta?.code
+    : typed?.cause?.originalCode ?? code;
+  // Never replay when the commit outcome is unknown, even with a nested SQL error.
+  if (stage === 'after_commit' || commitOutcome === 'uncertain' ||
+      sqlState === '40003' || sqlState === '08007') return 'uncertain_commit';
+  if (stage === 'post_commit') return 'post_commit_transport';
+
   if (error instanceof Error && error.name === 'TelegramLeaseLostError') {
     return 'lease_lost';
   }
@@ -76,17 +95,8 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
     return 'identity_conflict';
   }
 
-  const typed = error as {
-    code?: unknown;
-    commitOutcome?: unknown;
-    stage?: unknown;
-    rolledBack?: unknown;
-  } | null;
-  const code = typeof typed?.code === 'string' ? typed.code : '';
-  const commitOutcome = typed?.commitOutcome;
-  const stage = typeof typed?.stage === 'string' ? typed.stage : undefined;
-  const rolledBack = typed?.rolledBack === true;
-
+  // Pool acquisition failed before a transaction could start.
+  if (code === 'P2024') return 'retryable_transaction';
   if (isDatabaseUnavailable(error)) {
     return 'infrastructure';
   }
@@ -101,23 +111,16 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
   if (stage === 'before_commit' || commitOutcome === 'rolled_back' || rolledBack) {
     return 'confirmed_rollback';
   }
-  // A genuinely uncertain commit must be distinguished from a rollback.
-  if (stage === 'after_commit' || commitOutcome === 'uncertain') {
-    return 'uncertain_commit';
+  if (code === 'P2034' || sqlState === '40001' || sqlState === '40P01' || sqlState === '55P03') {
+    return 'retryable_transaction';
   }
-  if (stage === 'post_commit') {
-    return 'post_commit_transport';
+  const message = error instanceof Error ? error.message : '';
+  if (sqlState === '57014' && /canceling statement due to statement timeout/i.test(message)) {
+    return 'retryable_transaction';
   }
-
-  if (error instanceof Error) {
-    return 'unexpected';
+  if (code === 'P2028' &&
+      /on an expired transaction|unable to start a transaction in the given time/i.test(message)) {
+    return 'retryable_transaction';
   }
   return 'unexpected';
 }
-
-export function isInfrastructureError(error: unknown): boolean {
-  const kind = classifyWorkerError(error);
-  return kind === 'infrastructure';
-}
-
-export type { Prisma };

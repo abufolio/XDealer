@@ -115,9 +115,7 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
   if (row.leaseExpiresAt === null) {
     throw new Error('Telegram inbox row has no lease expiry.');
   }
-  if (row.leaseExpiresAt.getTime() <= Date.now()) {
-    throw new Error('Telegram inbox lease has expired.');
-  }
+  // The database enforces expiry on fenced operations. Host clocks may drift.
   if (row.schemaVersion !== TELEGRAM_SCHEMA_VERSION) {
     throw new Error('Telegram inbox schema version is unsupported.');
   }

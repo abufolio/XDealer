@@ -37,6 +37,7 @@ function makeInbox(row: TelegramInboxRow) {
     claimNext: vi.fn().mockResolvedValue(row),
     reclaimExpired: vi.fn().mockResolvedValue(null),
     findById: vi.fn().mockResolvedValue(row),
+    renewLease: vi.fn().mockResolvedValue(true),
     completeWithDomain: vi.fn().mockImplementation(async (_fence, domainMutation) => domainMutation({}, {})),
     fail: vi.fn().mockResolvedValue(true),
     ignore: vi.fn().mockResolvedValue(true),
@@ -93,7 +94,7 @@ describe('telegram worker transport dispatch', () => {
       jitter: () => 0,
     });
     const result = await worker.runOnce();
-    expect(result.kind).not.toBe('processed');
+    expect(result.kind).toBe('failed');
     expect(transport.calls).toHaveLength(0);
   });
 
@@ -113,7 +114,7 @@ describe('telegram worker transport dispatch', () => {
     expect(transport.calls).toHaveLength(0);
   });
 
-  it('does not resend on transport exception', async () => {
+  it('does not resend on ambiguous transport result', async () => {
     const row = baseRow();
     const inbox = makeInbox(row);
     const transport = new MockTelegramBotApiTransport();
@@ -160,5 +161,31 @@ describe('telegram worker transport dispatch', () => {
     const result = await worker.runOnce();
     expect(result.kind).toBe('processed');
     expect(legacy).toHaveBeenCalledOnce();
+  });
+});
+describe.each(['sendMessage', 'answerCallbackQuery', 'answerThenSend'] as const)('%s dispatch', kind => {
+  it.each(['success', 'rate_limited', 'ambiguous', 'throws'])('handles %s without replay', async outcome => {
+    const inbox = makeInbox(baseRow());
+    const message = { chatId: 42, text: 'hello' };
+    const callback = { callbackQueryId: 'cb-1' };
+    const sendMessage = vi.fn().mockResolvedValue({ outcome: 'message_sent', messageId: 1 });
+    const answerCallbackQuery = vi.fn().mockResolvedValue({ outcome: 'callback_answered' });
+    const last = kind === 'answerCallbackQuery' ? answerCallbackQuery : sendMessage;
+    if (outcome === 'throws') last.mockRejectedValue(new Error('offline'));
+    else if (outcome !== 'success') last.mockResolvedValue({ outcome });
+    const postCommitReply = vi.fn();
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      handler: async () => ({ replyPlan: { kind, message, callback } }),
+      transport: { sendMessage, answerCallbackQuery }, postCommitReply,
+    });
+    expect((await worker.runOnce()).kind).toBe('processed');
+    expect(sendMessage).toHaveBeenCalledTimes(kind === 'answerCallbackQuery' ? 0 : 1);
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(kind === 'sendMessage' ? 0 : 1);
+    if (kind !== 'answerCallbackQuery') expect(sendMessage).toHaveBeenCalledWith(message);
+    if (kind !== 'sendMessage') expect(answerCallbackQuery).toHaveBeenCalledWith(callback);
+    if (kind === 'answerThenSend') expect(answerCallbackQuery).toHaveBeenCalledBefore(sendMessage);
+    expect(postCommitReply).not.toHaveBeenCalled();
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+    expect(inbox.fail).not.toHaveBeenCalled();
   });
 });

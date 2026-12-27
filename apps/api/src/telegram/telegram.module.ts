@@ -39,14 +39,13 @@ export class TelegramModule {
           const handler: TelegramWorkerHandler =
             options.pollerHandler ?? createTelegramCommandHandler(chat);
           const handlerAvailable =
-            options.pollerHandlerAvailable ?? (() => true);
+            () => options.pollerTransport !== undefined && (options.pollerHandlerAvailable?.() ?? true);
           return new TelegramPollerService(inbox, chat, {
             handlerAvailable,
             workerFactory: () =>
               new TelegramWorkerService(inbox, chat, {
                 handler,
                 ...(options.pollerTransport !== undefined ? { transport: options.pollerTransport } : {}),
-                jitter: () => 0,
               }),
           });
         },

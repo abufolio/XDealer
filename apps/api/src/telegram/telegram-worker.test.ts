@@ -4,7 +4,7 @@ import { TelegramWorkerService } from './telegram-worker.service.js';
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
 import type { TelegramInboxRow } from './telegram-inbox.repository.js';
-import { TelegramWorkerRetryableError } from './telegram-failure-classifier.js';
+import { classifyWorkerError, TelegramWorkerRetryableError } from './telegram-failure-classifier.js';
 
 function baseRow(overrides: Partial<TelegramInboxRow> = {}): TelegramInboxRow {
   return {
@@ -38,6 +38,7 @@ function makeInbox(overrides: Record<string, unknown> = {}) {
     claimNext: vi.fn().mockResolvedValue(row),
     reclaimExpired: vi.fn().mockResolvedValue(null),
     findById: vi.fn().mockResolvedValue(row),
+    renewLease: vi.fn().mockResolvedValue(true),
     completeWithDomain: vi.fn().mockResolvedValue(undefined),
     fail: vi.fn().mockResolvedValue(true),
     ignore: vi.fn().mockResolvedValue(true),
@@ -101,10 +102,18 @@ describe('telegram worker service', () => {
       ignore: vi.fn().mockResolvedValue(true),
       scheduleRetry: vi.fn().mockResolvedValue(true),
     } as unknown as TelegramInboxRepository;
-    const chat = {} as TelegramChatRepository;
-    const worker = new TelegramWorkerService(inbox, chat, { workerId: 'worker-1', jitter: () => 0, handler: async () => undefined });
-    const result = await worker.runOnce();
-    expect(result.kind).toBe('ignored');
+    const chat = {
+      findByTelegramChatId: vi.fn().mockResolvedValue({ telegramUserId: 42n, language: 'ru' }),
+    } as unknown as TelegramChatRepository;
+    const sendMessage = vi.fn().mockResolvedValue({ outcome: 'message_sent', messageId: 1 });
+    const handler = vi.fn();
+    const worker = new TelegramWorkerService(inbox, chat, {
+      workerId: 'worker-1', handler, transport: { sendMessage, answerCallbackQuery: vi.fn() },
+    });
+    expect((await worker.runOnce()).kind).toBe('ignored');
+    expect(handler).not.toHaveBeenCalled();
+    expect(inbox.ignore).toHaveBeenCalledBefore(sendMessage);
+    expect(sendMessage).toHaveBeenCalledWith({ chatId: 42, text: 'Привязка аккаунта пока недоступна.' });
   });
 
   it('prevents concurrent runOnce', async () => {
@@ -127,6 +136,126 @@ describe('telegram worker service', () => {
     const second = await worker.runOnce();
     expect(second.kind).toBe('busy');
     resolveClaim(null);
-    await first;
+    expect((await first).kind).toBe('idle');
+  });
+});
+
+describe('audit regression cases', () => {
+  it('stops before mutation after failed renewal', async () => {
+    const { inbox } = makeInbox({ renewLease: vi.fn().mockResolvedValue(false) });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      workerId: 'worker-1', handler: async () => undefined,
+    });
+    expect((await worker.runOnce()).kind).toBe('lease_lost');
+    expect(inbox.completeWithDomain).not.toHaveBeenCalled();
+    expect(inbox.fail).not.toHaveBeenCalled();
+  });
+
+  it.each(['P2024', 'P2034', '40001', '40P01', '55P03', 'P2028'])('retries %s under the fence', async code => {
+    const error = Object.assign(new Error('Cannot execute on an expired transaction'), { code });
+    const { inbox } = makeInbox({ completeWithDomain: vi.fn().mockRejectedValue(error) });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      workerId: 'worker-1', handler: async () => undefined, jitter: () => 0,
+    });
+    expect((await worker.runOnce()).kind).toBe('retry_scheduled');
+    expect(inbox.scheduleRetry).toHaveBeenCalledExactlyOnceWith({
+      id: baseRow().id, leaseOwner: 'worker-1', fencingToken: 7n,
+      delaySeconds: 2, errorCode: 'telegram_processing_failed',
+    });
+    expect(inbox.fail).not.toHaveBeenCalled();
+  });
+
+  it('does not replay uncertain commits or treat arbitrary P2028 errors as timeouts', () => {
+    expect(classifyWorkerError({ code: 'P2034', commitOutcome: 'uncertain' })).toBe('uncertain_commit');
+    expect(classifyWorkerError({ code: 'P2010', meta: { code: '40P01' } })).toBe('retryable_transaction');
+    expect(classifyWorkerError({ code: 'P2028' })).toBe('unexpected');
+  });
+
+  it.each(['processed', 'processing'])('reconciles unknown commit with %s', async status => {
+    const { inbox } = makeInbox({
+      completeWithDomain: vi.fn(async (_fence, mutate) => {
+        await mutate({}, {});
+        throw new Error('commit result lost');
+      }),
+      findById: vi.fn().mockResolvedValue({ status }),
+    });
+    const postCommitReply = vi.fn();
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      handler: async () => undefined, postCommitReply,
+    });
+    expect((await worker.runOnce()).kind).toBe(status === 'processed' ? status : 'uncertain_commit');
+    expect(inbox.findById).toHaveBeenCalledOnce();
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+    expect(inbox.fail).not.toHaveBeenCalled();
+    expect(postCommitReply).not.toHaveBeenCalled();
+  });
+
+  it('caps transaction retries on claim five even with a skewed host clock', async () => {
+    const row = baseRow({ attemptCount: 5, leaseExpiresAt: new Date(0) });
+    const { inbox } = makeInbox({
+      claimNext: vi.fn().mockResolvedValue(row),
+      completeWithDomain: vi.fn().mockRejectedValue({ code: 'P2034' }),
+    });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      handler: async () => undefined,
+    });
+    expect(await worker.runOnce()).toEqual({ kind: 'failed', errorCode: 'telegram_processing_failed' });
+    expect(inbox.renewLease).toHaveBeenCalledExactlyOnceWith({
+      id: row.id, leaseOwner: row.leaseOwner, fencingToken: row.fencingToken,
+    });
+    expect(inbox.renewLease).toHaveBeenCalledBefore(vi.mocked(inbox.completeWithDomain));
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('keeps linking disabled when ignore succeeds=%s', async ok => {
+    const row = baseRow({
+      eventType: 'command.start.link',
+      payload: { kind: 'start_link', challenge_token_hash: 'a'.repeat(64) },
+    });
+    const { inbox } = makeInbox({
+      claimNext: vi.fn().mockResolvedValue(row),
+      ignore: vi.fn().mockResolvedValue(ok),
+    });
+    const chat = { findByTelegramChatId: vi.fn().mockResolvedValue(null) } as unknown as TelegramChatRepository;
+    const sendMessage = vi.fn().mockRejectedValue(new Error('offline'));
+    const worker = new TelegramWorkerService(inbox, chat, {
+      handler: vi.fn(), transport: { sendMessage, answerCallbackQuery: vi.fn() },
+    });
+    expect((await worker.runOnce()).kind).toBe(ok ? 'ignored' : 'lease_lost');
+    expect(sendMessage).toHaveBeenCalledTimes(ok ? 1 : 0);
+    if (ok) expect(sendMessage).toHaveBeenCalledWith({ chatId: 42, text: 'Hozircha hisobni bog‘lab bo‘lmaydi.' });
+    expect(inbox.completeWithDomain).not.toHaveBeenCalled();
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+    expect(inbox.fail).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['none', 'callback_answered', 0, 0],
+    ['answerThenSend', 'rejected', 1, 0],
+    ['answerThenSend', 'permanent_failure', 1, 0],
+    ['answerThenSend', 'callback_answered', 1, 1],
+    ['answerThenSend', 'rate_limited', 1, 0],
+    ['answerThenSend', 'ambiguous', 1, 0],
+    ['answerThenSend', 'throws', 1, 0],
+  ] as const)('dispatches %s after commit with %s', async (kind, outcome, answers, sends) => {
+    const { inbox } = makeInbox({
+      completeWithDomain: vi.fn().mockResolvedValue({
+        replyPlan: { kind, callback: { callbackQueryId: 'a' }, message: { chatId: 42, text: 'ok' } },
+      }),
+    });
+    const postCommitReply = vi.fn();
+    const answerCallbackQuery = vi.fn().mockResolvedValue({ outcome });
+    if (outcome === 'throws') answerCallbackQuery.mockRejectedValue(new Error('offline'));
+    const sendMessage = vi.fn().mockResolvedValue({ outcome: 'message_sent', messageId: 1 });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      workerId: 'worker-1', handler: async () => undefined, postCommitReply,
+      transport: { answerCallbackQuery, sendMessage },
+    });
+    expect((await worker.runOnce()).kind).toBe('processed');
+    expect(answerCallbackQuery).toHaveBeenCalledTimes(answers);
+    expect(sendMessage).toHaveBeenCalledTimes(sends);
+    if (sends) expect(answerCallbackQuery).toHaveBeenCalledBefore(sendMessage);
+    expect(postCommitReply).not.toHaveBeenCalled();
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
   });
 });

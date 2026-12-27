@@ -45,3 +45,16 @@ describe('telegram failure classifier', () => {
     expect(classifyWorkerError({ commitOutcome: 'uncertain' })).toBe('uncertain_commit');
   });
 });
+it('distinguishes acquisition expiry, statement timeout and other cancellation', () => {
+  const error = (code: string, message: string) => Object.assign(new Error(message), { code });
+  expect(classifyWorkerError(error('P2028', 'Unable to start a transaction in the given time.'))).toBe('retryable_transaction');
+  expect(classifyWorkerError(error('P2028', 'Transaction already closed'))).toBe('unexpected');
+  expect(classifyWorkerError(error('57014', 'canceling statement due to statement timeout'))).toBe('retryable_transaction');
+  expect(classifyWorkerError(error('57014', 'user request'))).toBe('unexpected');
+  expect(classifyWorkerError({ code: 'P2010', meta: {
+    driverAdapterError: { cause: { originalCode: '40001' } },
+  } })).toBe('retryable_transaction');
+  expect(classifyWorkerError(Object.assign(new TelegramWorkerRetryableError('retry'), {
+    commitOutcome: 'uncertain',
+  }))).toBe('uncertain_commit');
+});

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
+import type { OnApplicationBootstrap, BeforeApplicationShutdown } from '@nestjs/common';
 
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
@@ -23,7 +23,7 @@ export interface TelegramPollerOptions {
 }
 
 @Injectable()
-export class TelegramPollerService implements OnApplicationBootstrap, OnApplicationShutdown {
+export class TelegramPollerService implements OnApplicationBootstrap, BeforeApplicationShutdown {
   readonly #inbox: TelegramInboxRepository;
   readonly #chat: TelegramChatRepository;
   readonly #config: TelegramPollerConfig;
@@ -121,7 +121,8 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
     await this.start();
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  // Finish before PrismaService.onApplicationShutdown disconnects the pool.
+  async beforeApplicationShutdown(): Promise<void> {
     await this.stop();
   }
 
@@ -160,37 +161,25 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
     if (this.#currentWorkPromise !== null) pending.push(this.#currentWorkPromise);
     if (this.#maintenancePromise !== null) pending.push(this.#maintenancePromise);
 
-    let drained = pending.length === 0;
+    // A deadline rejects the caller, but only actual completion may mark
+    // the poller stopped. Keep tracking late work even without another stop().
     const completed = Promise.all(pending).then(() => {
-      drained = true;
+      this.#loopPromise = null;
+      this.#currentWorkPromise = null;
+      this.#maintenancePromise = null;
+      this.#started = false;
+      this.#state = 'stopped';
     });
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timeoutId = setTimeout(resolve, this.#config.shutdownDrainMs);
+    let timeoutId: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error('Telegram poller shutdown drain timed out.'));
+      }, this.#config.shutdownDrainMs);
     });
-    this.#stopPromise = (async () => {
-      let timedOut = false;
-      try {
-        await Promise.race([completed, timeout]);
-        if (!drained) {
-          timedOut = true;
-          throw new Error('Telegram poller shutdown drain timed out.');
-        }
-        this.#loopPromise = null;
-        this.#currentWorkPromise = null;
-        this.#maintenancePromise = null;
-      } finally {
-        if (timeoutId !== undefined) clearTimeout(timeoutId);
-        if (!timedOut) {
-          this.#started = false;
-          this.#state = 'stopped';
-        } else {
-          // Keep started true to prevent restart while work remains active.
-          this.#state = 'stopping';
-        }
-        this.#stopPromise = null;
-      }
-    })();
+    this.#stopPromise = Promise.race([completed, timeout]).finally(() => {
+      clearTimeout(timeoutId);
+      this.#stopPromise = null;
+    });
     return this.#stopPromise;
   }
 
@@ -291,11 +280,9 @@ export class TelegramPollerService implements OnApplicationBootstrap, OnApplicat
           delayMs = 1000;
         }
         await this.#sleepFor(delayMs);
+        if (this.#stopped) break;
         this.#state = 'running';
       }
-    }
-    if (this.#stopped && !this.#started) {
-      this.#state = 'stopped';
     }
   }
 

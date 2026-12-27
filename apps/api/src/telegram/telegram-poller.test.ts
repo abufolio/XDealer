@@ -1,5 +1,7 @@
+import { DEFAULT_TELEGRAM_POLLER_CONFIG } from './telegram-poller.types.js';
 import { describe, expect, it, vi } from 'vitest';
 
+import { TelegramModule } from './telegram.module.js';
 import { TelegramPollerService } from './telegram-poller.service.js';
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
@@ -122,7 +124,7 @@ describe('telegram poller service', () => {
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 20));
     releaseSleep?.();
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(captured[0]).toBe(1000);
     expect(poller.getStatus().infrastructureFailureCount).toBeGreaterThanOrEqual(1);
   });
@@ -147,7 +149,7 @@ describe('telegram poller service', () => {
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 20));
     releaseSleep?.();
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(captured[0]).toBe(1000);
   });
 
@@ -185,7 +187,7 @@ describe('telegram poller service', () => {
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 20));
     releaseSleep?.();
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(poller.getStatus().reclaimedCount).toBeGreaterThanOrEqual(1);
   });
 
@@ -206,7 +208,89 @@ describe('telegram poller service', () => {
     await poller.start();
     await new Promise((resolve) => setTimeout(resolve, 20));
     releaseSleep?.();
-    await poller.stop().catch(() => undefined);
+    await poller.stop();
     expect(poller.getStatus().lastProcessedAt).toBeNull();
   });
+});
+
+it('keeps stopping on drain timeout and completes after release', async () => {
+  vi.useFakeTimers();
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const runOnce = vi.fn(async () => {
+    enter();
+    await gate;
+    return { kind: 'idle' };
+  });
+  const poller = new TelegramPollerService(makeInbox(), {} as TelegramChatRepository, {
+    config: { ...DEFAULT_TELEGRAM_POLLER_CONFIG, shutdownDrainMs: 50 },
+    handlerAvailable: () => true,
+    workerFactory: () => ({ runOnce } as unknown as TelegramWorkerService),
+  });
+  try {
+    await poller.start();
+    await entered;
+    const assertion = expect(poller.beforeApplicationShutdown()).rejects.toThrow('drain timed out');
+    await vi.advanceTimersByTimeAsync(51);
+    await assertion;
+    expect(poller.state).toBe('stopping');
+    await poller.start();
+    expect(runOnce).toHaveBeenCalledTimes(1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(poller.state).toBe('stopped');
+    await poller.stop();
+    expect(poller.state).toBe('stopped');
+  } finally {
+    release();
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the module poller disabled without transport even when a handler is available', async () => {
+  const module = TelegramModule.register({ enabled: true, poller: true, pollerHandlerAvailable: () => true });
+  const provider = module.providers?.find(p => typeof p === 'object' && p.provide === TelegramPollerService);
+  if (!provider || typeof provider !== 'object' || !('useFactory' in provider)) throw new Error('missing poller');
+  const inbox = makeInbox();
+  const poller: TelegramPollerService = provider.useFactory(inbox, {});
+  try {
+    await poller.onApplicationBootstrap();
+    expect(poller.state).toBe('disabled');
+    expect(inbox.finalizeExhausted).not.toHaveBeenCalled();
+    expect(inbox.claimNext).not.toHaveBeenCalled();
+  } finally {
+    await poller.stop();
+  }
+});
+
+it('drains active retention before reporting stopped', async () => {
+  vi.useFakeTimers();
+  let release!: () => void;
+  const cleanup = new Promise<never[]>(resolve => { release = () => resolve([]); });
+  const inbox = makeInbox({ cleanupTerminal: vi.fn().mockReturnValue(cleanup) });
+  const chat = { cleanupExpiredChats: vi.fn() } as unknown as TelegramChatRepository;
+  const runOnce = vi.fn().mockResolvedValue({ kind: 'idle' });
+  const poller = new TelegramPollerService(inbox, chat, {
+    config: { ...DEFAULT_TELEGRAM_POLLER_CONFIG, maintenanceIntervalMs: 10 },
+    handlerAvailable: () => true,
+    workerFactory: () => ({ runOnce } as unknown as TelegramWorkerService),
+  });
+  try {
+    await poller.start();
+    await vi.advanceTimersByTimeAsync(11);
+    expect(inbox.cleanupTerminal).toHaveBeenCalledOnce();
+    const drain = poller.beforeApplicationShutdown();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(poller.state).toBe('stopping');
+    release();
+    await drain;
+    expect(chat.cleanupExpiredChats).not.toHaveBeenCalled();
+    expect(runOnce).toHaveBeenCalledOnce();
+    expect(poller.state).toBe('stopped');
+  } finally {
+    release();
+    vi.useRealTimers();
+  }
 });
