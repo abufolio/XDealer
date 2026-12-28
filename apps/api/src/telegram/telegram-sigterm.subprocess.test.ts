@@ -1,11 +1,36 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
-const DATABASE_URL = process.env.DATABASE_URL ?? '';
+const DATABASE_URL = (process.env.DATABASE_URL ?? '').trim();
+const REQUIRED_MODE = process.env.TELEGRAM_SIGTERM_REQUIRED === '1';
+
+if (REQUIRED_MODE && DATABASE_URL.length === 0) {
+  throw new Error('TELEGRAM_SIGTERM_REQUIRED=1 requires a non-empty DATABASE_URL.');
+}
+
 const describeSubprocess = DATABASE_URL.length > 0 ? describe : describe.skip;
+const REQUIRED_DIST_ARTIFACTS = [
+  'dist/app.factory.js',
+  'dist/config/env.js',
+  'dist/logging/logger.js',
+  'dist/telegram/telegram-poller.service.js',
+  'dist/telegram/telegram-inbox.repository.js',
+  'dist/prisma/prisma.service.js',
+];
 
 describeSubprocess('telegram subprocess SIGTERM', () => {
   it('exits within bounded time after SIGTERM during a gated worker transaction', async () => {
+    const missingArtifacts = REQUIRED_DIST_ARTIFACTS.filter(
+      artifact => !existsSync(join(process.cwd(), artifact)),
+    );
+    if (missingArtifacts.length > 0) {
+      throw new Error(
+        `Telegram SIGTERM test requires compiled API artifacts; missing: ${missingArtifacts.join(', ')}`,
+      );
+    }
+
     const script = `
 import { createApplication } from ${JSON.stringify(process.cwd() + '/dist/app.factory.js')};
 import { loadConfig } from ${JSON.stringify(process.cwd() + '/dist/config/env.js')};
