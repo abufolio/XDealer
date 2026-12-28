@@ -58,8 +58,8 @@ The previous SIGTERM harness suppressed failures and did not demonstrate active 
 
 ## 9. Remaining Limitations
 - Continuous heartbeat remains omitted by bounded design.
-- Phase 1B.4A/1B.4B/1B.5A not owner-accepted.
-- Phase 1B.6 remains future task.
+- Phase 1B.4A/1B.4B/1B.5A/1B.5B are implemented and locally verified; owner acceptance remains pending for all four phases.
+- Phase 1B.6 remains a future task and requires separate owner authorization.
 
 ## 10. Stage 1 audit corrections on a5a17d3
 
@@ -77,4 +77,6 @@ Linking stays disabled. Only a successful fenced ignore permits a best-effort lo
 
 With DATABASE_URL unset, API Vitest passed 1,407 tests across 90 files. The focused Telegram run passed 276 tests across 20 files, included in the API count. Both skipped the same single SIGTERM test. Direct API TypeScript checking and compilation used the existing generated client. ESLint and architecture checks passed.
 
-PostgreSQL concurrency, timeout, retention, rollback and lifecycle verification remain pending. The Linux SIGTERM harness uses synthetic inbox operations with the real worker, a gated Prisma transaction, Nest hooks and pool closure. It does not establish real inbox fencing. The simulated sweep failure test does not demonstrate recovery from a real database outage.
+PostgreSQL concurrency, timeout, retention, rollback and lifecycle verification were subsequently executed in an isolated disposable PostgreSQL 18.7 environment; results are recorded in `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`. The Linux SIGTERM harness uses synthetic inbox operations with the real worker, a gated Prisma transaction, Nest hooks and pool closure. It does not establish real inbox fencing. The simulated sweep failure test does not demonstrate recovery from a real database outage.
+
+Verification status update (2026-12-28): the offline run and isolated PostgreSQL run described above were completed in previous local verification tasks. A separate SIGTERM subprocess run passed in that verification and confirms active transaction, shutdown drain, commit, Prisma pool closure and expected process termination. The historical counts and caveats above are preserved. Remaining gaps are listed in `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`.

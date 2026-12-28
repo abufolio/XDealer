@@ -1,6 +1,6 @@
 # Telegram Phase 1B Integration Gate V1
 
-- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are owner-accepted. Phase 1B.3B webhook controller/route/Nginx wiring is implemented and verified; owner technical acceptance recorded 2026-12-26. Phase 1B.4A worker engine is implemented on branch feat/telegram-phase-1b-worker-engine. Poller runtime, timers and handlers remain unauthorized.
+- **Status:** Gate document. Phase 1B.1 schema, fifth migration and PostgreSQL verification were owner-accepted on 2026-12-26. Phase 1B.2 inbox/chat repositories, audit corrections REP-R01 through REP-R05 and Phase 1B.3A strict ingress foundations are owner-accepted. Phase 1B.3B webhook controller/route/Nginx wiring is implemented and verified; owner technical acceptance recorded 2026-12-26. Phase 1B.4A worker engine, Phase 1B.4B poller lifecycle, Phase 1B.5A bot UX/localization and Phase 1B.5B command handlers are implemented and locally verified on branch fix/telegram-phase-1b-audit-corrections at 06cf6302deba29ecfd0fd305dcf8359cdd9c944a; owner acceptance is pending. See docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md. Production activation, real Telegram connectivity and deployment remain not authorized; Database Freeze remains NO-GO.
 - **Branch:** `feat/telegram-bot-mvp`
 - **Scope:** Define prerequisites for the durable normalized PostgreSQL inbox and related ingress components.
 - **Canonical specification (2026-12-26):** `docs/planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md` controls webhook, lifecycle, retry, retention, schema, body limit, fencing and owner decision contracts. This gate document keeps prerequisite status only.
@@ -55,7 +55,7 @@ Notification, link challenge and replay tables remain in later phases.
 | ODT-03 | Approved 2026-12-26 | Two tables, one additive fifth migration, User back-relation and isolated PostgreSQL 16 verification authorized. |
 | ODT-11 | Operational policy approved 2026-12-26 | `@X_DealerBot`, Project Owner ownership, one bot, backend-only custody, separate token and webhook secret, rotation procedure and owner-only Telegram ID allowlist approved. Live connectivity, credential provisioning and webhook registration remain pending separate authorization. |
 | Retention approval | Approved 2026-12-26 | 30-day terminal updates, 30-day unlinked/deleted/guest chats, 24-hour link challenges, 10-minute replay markers, 90-day notifications. Phase 2/5 implementation not authorized. |
-| Technical prerequisites | Phase 1B.1 schema verified | DB-001 CLOSED — owner-accepted 2026-12-25. DB-002 CLOSED — owner-accepted 2026-12-26. Fifth migration, clean replay, populated upgrade, atomicity rollback and schema tests completed. Phase 1B.2 inbox/chat repositories and audit corrections, unit tests and 31 PostgreSQL integration/concurrency tests are completed. Phase 1B.3A strict ingress components and environment configuration are independently tested; controller/route registration, Nginx duplicate-header verification and poller runtime remain later milestones. DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
+| Technical prerequisites | Phase 1B.1 schema verified | DB-001 CLOSED — owner-accepted 2026-12-25. DB-002 CLOSED — owner-accepted 2026-12-26. Fifth migration, clean replay, populated upgrade, atomicity rollback and schema tests completed. Phase 1B.2 inbox/chat repositories and audit corrections, unit tests and 31 PostgreSQL integration/concurrency tests are completed. Phase 1B.3A strict ingress components and environment configuration are independently tested. Later milestones (controller/route registration, Nginx duplicate-header verification, worker engine, poller lifecycle, bot UX/localization and command handlers) are recorded in the current status below. DB-004, DB-005, DB-006 are not blockers for Phase 1B. |
 | Implementation dependencies | Open | ODT-02 architecture, ODT-05 poller model, ODT-06 webhook secret, ODT-12 native fetch, ODT-13 safe logging, ODT-14 redaction source. |
 
 ## 1C. Precise gate matrix (independent review correction)
@@ -208,10 +208,13 @@ Required before implementation:
 - Architecture approval does not authorize database operations.
 - Architecture approval does not authorize real Telegram calls.
 - Architecture approval does not authorize deployment.
-- Phase 1B.1 schema is owner-accepted. Phase 1B.2 audit correction evidence and Phase 1B.3A ingress foundations are owner-accepted; Phase 1B.3B webhook integration is authorized. Phase 1B.3B controller/route/Nginx wiring is implemented and verified; poller, handlers, live connectivity and deployment remain not authorized.
+- Phase 1B.1 schema is owner-accepted. Phase 1B.2 audit correction evidence and Phase 1B.3A ingress foundations are owner-accepted; Phase 1B.3B webhook integration is authorized. Phase 1B.3B controller/route/Nginx wiring is implemented and verified; Phase 1B.4A worker engine, Phase 1B.4B poller lifecycle, Phase 1B.5A bot UX/localization and Phase 1B.5B command handlers are implemented and locally verified pending owner acceptance. Live connectivity, production activation and deployment remain not authorized.
 
 ## 6. Current status
 
 - Phase 1A isolated foundation: implemented and hardened.
-- Phase 1B: not started.
-- No schema, migration, database operation, dependency installation, active module registration, real secret, Telegram API request, webhook registration, Mini App integration, notification implementation or production change was made.
+- Phase 1B.1, Phase 1B.2, Phase 1B.3A and Phase 1B.3B: owner-accepted on 2026-12-26.
+- Phase 1B.4A worker engine, Phase 1B.4B poller lifecycle, Phase 1B.5A bot UX/localization and Phase 1B.5B command handlers: implemented and locally verified on branch fix/telegram-phase-1b-audit-corrections at 06cf6302deba29ecfd0fd305dcf8359cdd9c944a; owner acceptance is pending.
+- Phase 1B.6 integration verification, Phase 1B.7 CI acceptance and Phase 1B.8 live connectivity: not started and not authorized.
+- Evidence is recorded in docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md.
+- Telegram production transport remains intentionally disabled. No real secret, Telegram API request, webhook registration, production deployment or Database Freeze change is authorized. Database Freeze remains NO-GO.
