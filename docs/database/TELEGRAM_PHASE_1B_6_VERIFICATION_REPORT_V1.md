@@ -83,3 +83,44 @@ TELEGRAM_SIGTERM_REQUIRED=1 node_modules/.bin/vitest run --config vitest.config.
 Require one SIGTERM pass and zero skips. This harness checks process and pool lifecycle, while real inbox fencing is tested separately. Genuine connection loss, driver timeouts, commit ambiguity and isolated outage recovery require separately controlled infrastructure. Do not interrupt existing services.
 
 The 5 s acquisition and 15 s execution settings leave a nominal 10 s within a renewed 30 s lease. The drain is 30 s. These are configured budgets, with no hard end-to-end guarantee. Atomicity relies on database-time fencing and rollback. Receipt order cannot establish tap order or restore prematurely deleted history. Delivery stays best effort with one poller. Extended soak and capacity testing are DEFERRED.
+
+## Isolated database follow-up — 2026-12-28
+
+This separately authorized run supersedes the pending database status above for the checks listed here. Baseline `9914fe24f9d65ceccef06e2f917bad481d5163bc` was clean on the same branch. The three handover commits were present. Final tested code includes `86346e329341a60358050008278503ead8c9ad01` and `3c1d16d49b39dcb81ad41cf2fe1803229ee61358`.
+
+### Isolation and results
+
+Each run used a locally cached image with pulls disabled, a random container name, matching ownership label and ID, disposable tmpfs, a random loopback port and fresh credentials. The harness built a new environment without inherited connection strings. It checked the port, current user and database, server version and empty public schema before migration. All five finished migration names matched the committed directories, status was current and the second deploy had no pending migrations. Schema tests passed on both servers. Validated constraint counts below are raw catalog counts across the two Telegram tables.
+
+| Server | Constraints | Initial suite | Final discovered / executed / passed | Failed / skipped | Required SIGTERM |
+|---|---:|---:|---:|---:|---:|
+| PostgreSQL 16.16 | 18 | 251/251 | 255/255/255 | 0/0 | 1 passed, 0 skipped |
+| PostgreSQL 18.7 | 33 | 251/251 | 255/255/255 | 0/0 | 1 passed, 0 skipped |
+
+JSON results covered 19 files per server and 111 Telegram integration cases in each final run. All ten handover cases were identified by name and passed on both versions. Four new integration cases covered six concurrent lock waits, simultaneous preferences, serialization and statement timeout. Required mode separately asserted active transaction, drain start, commit, drain completion, pool closure and SIGTERM exit. The lifecycle harness uses synthetic inbox operations. Real fencing is exercised by the integration suites.
+
+### Reproductions and corrections
+
+- **Interrupted work.** Terminating only the worker's backend during a transaction incorrectly led to terminal failure. Prisma reported P2010 with nested 57P01 or pg reported an unqueryable client without a code. Refusing new connections gave P2010 with 55000 and a database-specific refusal message. The worker now reconciles these infrastructure errors. Unrelated 55000 errors retain their prior handling. Explicit uncertain outcomes take priority.
+- **Lease expiry under contention.** Before the fix a renewal succeeded after its deadline when a lock holder released an unchanged row. PostgreSQL had evaluated the time predicate before the wait. A materialized locking query now checks ownership and fencing before testing the locked lease against database time. The regression observes six blocked sessions through pg_locks, waits for database expiry, then releases the locks. Renewal, completion, retry, failure and ignore return false. Domain completion rejects before calling the handler.
+- **Recovery.** In each task-owned cluster a separate control session temporarily refused new connections to the task database. Idle pool connections were drained. An interrupted claim remained processing at attempt one. The poller stopped cleanly while unavailable. A second poller backed off for approximately one second between sweep failures. The harness advanced only the synthetic lease to expired and restored connections. Exactly one reclaim completed at attempt two, the failure streak reset and polling stopped. No existing service was interrupted.
+- **Timing and rollback.** A held single-slot pool with 150 ms maxWait and a separate 200 ms interactive transaction deadline both produced retryable P2028 errors. The timed-out write rolled back. A conflicting serializable transaction produced P2010 with 40001. A test-local 50 ms statement timeout produced 57014, rolled back the chat write and scheduled a single two-second retry without incrementing the claim count. Policy values are unchanged.
+- **Ordering.** Concurrent callbacks with the same receipt timestamp synchronized after locking their respective inbox rows. The larger update ID prevailed and both rows completed. Delayed and removed-history tests passed. The cutoff fixture sets receipt to database time minus 30 days, so evaluation occurs at or just beyond the cutoff. One minute inside the horizon was accepted. No frozen-clock equality or original tap order is inferred.
+
+### Final regression and cleanup
+
+Direct shared and API builds, API typecheck, ESLint, Git whitespace checks and architecture checks passed. The graph contained 400 modules and 1,707 dependencies with zero violations. All 14 negative dependency cases and 11 manifest cases passed. The offline API suite passed 1,467 tests, Telegram 336, redaction 45 and existing logging 67. Counts overlap. The only offline skip was the separately executed SIGTERM test.
+
+Database commands from apps/api used the installed binaries with a fresh task URL for each environment.
+
+```sh
+node_modules/.bin/prisma migrate deploy
+node_modules/.bin/prisma migrate status
+node_modules/.bin/prisma migrate deploy
+node_modules/.bin/vitest run --config vitest.integration.config.ts --reporter=json --outputFile="$integration_result"
+TELEGRAM_SIGTERM_REQUIRED=1 node_modules/.bin/vitest run --config vitest.config.ts src/telegram/telegram-sigterm.subprocess.test.ts --reporter=json --outputFile="$signal_result"
+```
+
+The harness removed each owned container by verified ID on success and failure. Final label queries returned no containers or volumes. Temporary scripts and results were deleted and no test subprocess remained.
+
+**Recommendation.** Submit the bounded verification for technical review. Genuine loss of the COMMIT acknowledgement remains DEFERRED. Session termination occurred before commit, and uncertain outcomes were tested with doubles. No capacity or production readiness claim is made. Owner acceptance remains separate. Database Freeze remains NO-GO.
