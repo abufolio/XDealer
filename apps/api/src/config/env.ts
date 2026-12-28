@@ -1049,10 +1049,22 @@ export function validateConfig(source: EnvSource): AppConfig {
         reason: 'requires TELEGRAM_ENABLED=true',
       });
     }
+    if (!telegramPollerEnabled) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_POLLER_ENABLED=true',
+      });
+    }
     if (telegramBotToken === undefined) {
       add({
         key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
         reason: 'requires TELEGRAM_BOT_TOKEN',
+      });
+    }
+    if (telegramWebhookSecret === undefined) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_WEBHOOK_SECRET',
       });
     }
     if (telegramOwnerUserId === undefined) {

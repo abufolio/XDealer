@@ -125,3 +125,55 @@ Payloads are validated against access rights before showing data.
 ## 10. Deferred
 
 Advanced dealer management through the bot (phase 2) `[DEFERRED]`, admin bot console, broadcasts.
+
+## 11. Phase 1B.8A offline implementation notes
+
+Phase 1B.8A adds an offline Node 24 fetch transport and default-deny owner authorization.
+
+### Configuration matrix
+
+- `TELEGRAM_ENABLED` defaults to false.
+- `TELEGRAM_POLLER_ENABLED` defaults to false and requires Telegram enabled.
+- `TELEGRAM_LIVE_TRANSPORT_ENABLED` defaults to false.
+- Live transport requires production runtime, Telegram enabled, poller enabled, valid bot token, valid webhook secret, and a valid canonical owner ID.
+- Invalid combinations fail closed during configuration validation.
+- CLI and ordinary application factory calls do not enable live transport.
+- Owner authorization remains active when live transport is disabled and an owner ID is configured.
+
+### Transport (LIVE-01)
+
+- Fixed HTTPS origin: `https://api.telegram.org`.
+- Methods: `sendMessage` and `answerCallbackQuery`.
+- Redirects are rejected.
+- Total request timeout is 5 seconds by default.
+- Response consumption is limited to 64 KiB.
+- `retry_after` must be a positive safe integer.
+- There are zero automatic outbound retries.
+- Shutdown cancels in-flight requests.
+- `sendMessage` validates the destination chat ID against the configured owner when owner-only mode is configured.
+- `answerCallbackQuery` has no destination chat ID; authorization is enforced through trusted dispatch context.
+
+### Owner authorization (LIVE-02)
+
+- Default deny.
+- Numeric owner ID only, within the 52-bit range.
+- Private chat only.
+- Sender and chat IDs must match.
+- Bot senders are rejected.
+- Missing or inline-only callback context is rejected.
+- Unauthorized updates receive HTTP 200 `{ok:true}` without inbox writes, mutation, or replies.
+- Worker, domain mutation, queued event, reply dispatch, and transport destination boundaries enforce authorization before mutation or outbound requests.
+- Previously queued unauthorized events are terminated with the existing fenced failure semantics.
+
+### Tests
+
+- Dedicated unit scenarios: U01-U35 in `apps/api/src/telegram/telegram-phase-1b-8a.test.ts`.
+- Dedicated HTTP scenarios: H01-H14 in `apps/api/src/telegram/telegram-phase-1b-8a-http.test.ts`.
+- Prepared PostgreSQL scenarios: P01-P14 in `apps/api/src/telegram/telegram-phase-1b-8a.pg.test.ts` (skipped locally).
+- All automated tests use synthetic credentials and injected fetch mocks. No real Telegram API call is made.
+
+### Remaining limitations
+
+- Live Telegram connectivity is not authorized.
+- PR #6 remains draft.
+- Database Freeze remains NO-GO.

@@ -24,6 +24,7 @@ export interface AppModuleOptions {
   readonly httpMode?: boolean;
   readonly telegramPollerHandler?: TelegramWorkerHandler;
   readonly telegramPollerTransport?: TelegramBotApiTransport;
+  readonly telegramPollerOwnerUserId?: unknown;
 }
 
 @Module({})
@@ -41,6 +42,9 @@ export class AppModule {
               : {}),
             ...(options.telegramPollerTransport !== undefined
               ? { pollerTransport: options.telegramPollerTransport }
+              : {}),
+            ...(options.telegramPollerOwnerUserId !== undefined
+              ? { pollerOwnerUserId: options.telegramPollerOwnerUserId }
               : {}),
           }),
         ]

@@ -19,6 +19,8 @@ export interface FetchTelegramBotApiTransportOptions {
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
   readonly signal?: AbortSignal;
+  readonly ownerUserId?: unknown;
+  readonly allowedChatId?: unknown;
 }
 
 function isPositiveSafeInteger(value: unknown): value is number {
@@ -89,6 +91,8 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
   readonly #timeoutMs: number;
   readonly #maxResponseBytes: number;
   readonly #shutdownSignal: AbortSignal | undefined;
+  readonly #allowedChatId: number | undefined;
+  readonly #activeControllers = new Set<AbortController>();
 
   constructor(
     optionsOrToken?:
@@ -102,6 +106,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
     let timeoutMs = DEFAULT_TIMEOUT_MS;
     let maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES;
     let signal: AbortSignal | undefined;
+    let allowedChatId: unknown;
 
     if (typeof optionsOrToken === 'string') {
       botToken = optionsOrToken;
@@ -113,6 +118,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
         timeoutMs = opts.timeoutMs ?? timeoutMs;
         maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
         signal = opts.signal;
+        allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
         botToken = opts.botToken ?? opts.token ?? botToken;
       }
     } else if (typeof optionsOrToken === 'function') {
@@ -124,6 +130,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
         timeoutMs = opts.timeoutMs ?? timeoutMs;
         maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
         signal = opts.signal;
+        allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
         botToken = opts.botToken ?? opts.token ?? botToken;
       }
     } else if (optionsOrToken !== undefined) {
@@ -133,6 +140,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
       timeoutMs = opts.timeoutMs ?? timeoutMs;
       maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
       signal = opts.signal;
+      allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
     }
 
     if (botToken === undefined || botToken.trim() === '') {
@@ -159,9 +167,34 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
     }
     this.#maxResponseBytes = maxResponseBytes;
     this.#shutdownSignal = signal;
+    if (typeof allowedChatId === 'number' && Number.isSafeInteger(allowedChatId) && allowedChatId > 0) {
+      this.#allowedChatId = allowedChatId;
+    } else if (typeof allowedChatId === 'string' && /^[1-9][0-9]*$/.test(allowedChatId)) {
+      const parsed = Number(allowedChatId);
+      if (Number.isSafeInteger(parsed) && parsed > 0) {
+        this.#allowedChatId = parsed;
+      }
+    }
+  }
+
+  get activeRequestCount(): number {
+    return this.#activeControllers.size;
+  }
+
+  abortAll(): void {
+    for (const controller of this.#activeControllers) {
+      controller.abort(new Error('shutdown'));
+    }
+  }
+
+  shutdown(): void {
+    this.abortAll();
   }
 
   async sendMessage(request: TelegramSendMessageRequest): Promise<TelegramTransportResult> {
+    if (this.#allowedChatId !== undefined && request.chatId !== this.#allowedChatId) {
+      return { outcome: 'rejected', code: 'forbidden' };
+    }
     return this.#call('sendMessage', {
       chat_id: request.chatId,
       text: request.text,
@@ -197,6 +230,8 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
     const timer = setTimeout(() => {
       controller.abort(new Error('timeout'));
     }, this.#timeoutMs);
+    this.#activeControllers.add(controller);
+    try {
 
     const signals: AbortSignal[] = [controller.signal];
     if (this.#shutdownSignal !== undefined) {
@@ -293,6 +328,10 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
     }
 
     return this.#classifyResponse(method, response.status, parsed);
+    } finally {
+      this.#activeControllers.delete(controller);
+      clearTimeout(timer);
+    }
   }
 
   #classifyResponse(

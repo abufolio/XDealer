@@ -18,6 +18,7 @@ export interface TelegramModuleOptions {
   readonly poller?: boolean;
   readonly pollerHandler?: TelegramWorkerHandler;
   readonly pollerTransport?: TelegramBotApiTransport;
+  readonly pollerOwnerUserId?: unknown;
   readonly pollerHandlerAvailable?: () => boolean;
 }
 
@@ -46,6 +47,7 @@ export class TelegramModule {
               new TelegramWorkerService(inbox, chat, {
                 handler,
                 ...(options.pollerTransport !== undefined ? { transport: options.pollerTransport } : {}),
+                ...(options.pollerOwnerUserId !== undefined ? { ownerUserId: options.pollerOwnerUserId } : {}),
               }),
           });
         },

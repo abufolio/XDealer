@@ -144,6 +144,7 @@ function createRegisteredAppModule(options: {
   httpMode?: boolean;
   telegramPollerHandler?: TelegramWorkerHandler;
   telegramPollerTransport?: TelegramBotApiTransport;
+  telegramPollerOwnerUserId?: unknown;
 } = {}) {
   return AppModule.register({
     testMode: options.testMode === true,
@@ -153,6 +154,9 @@ function createRegisteredAppModule(options: {
       : {}),
     ...(options.telegramPollerTransport !== undefined
       ? { telegramPollerTransport: options.telegramPollerTransport }
+      : {}),
+    ...(options.telegramPollerOwnerUserId !== undefined
+      ? { pollerOwnerUserId: options.telegramPollerOwnerUserId }
       : {}),
   });
 }
@@ -165,6 +169,7 @@ export async function createApplication(
     httpMode?: boolean;
     telegramPollerHandler?: TelegramWorkerHandler;
     telegramPollerTransport?: TelegramBotApiTransport;
+    telegramPollerOwnerUserId?: unknown;
   } = {},
 ): Promise<INestApplication> {
   const app = await NestFactory.create(createRegisteredAppModule(options), {

@@ -15,6 +15,7 @@ import {
   classifyWorkerError,
 } from './telegram-failure-classifier.js';
 import type { TelegramBotApiTransport, TelegramSendMessageRequest, TelegramAnswerCallbackQueryRequest } from './telegram.types.js';
+import { TelegramOwnerPolicy } from './telegram-owner-policy.js';
 import type { TelegramReplyPlan } from './telegram-bot-ux.js';
 
 export type TelegramWorkerResult =
@@ -53,6 +54,8 @@ export interface TelegramWorkerOptions {
   readonly workerId?: string;
   readonly transport?: TelegramBotApiTransport;
   readonly handler?: TelegramWorkerHandler;
+  readonly ownerUserId?: unknown;
+  readonly ownerPolicy?: TelegramOwnerPolicy;
   readonly jitter?: () => number;
   readonly postCommitReply?: (event: TelegramWorkerStoredEvent) => Promise<void>;
   readonly log?: (message: string) => void;
@@ -64,6 +67,7 @@ export class TelegramWorkerService {
   readonly #workerId: string;
   readonly #transport: TelegramBotApiTransport | undefined;
   readonly #handler: TelegramWorkerHandler | undefined;
+  readonly #ownerPolicy: TelegramOwnerPolicy | undefined;
   readonly #jitter: () => number;
   readonly #postCommitReply: ((event: TelegramWorkerStoredEvent) => Promise<void>) | undefined;
   readonly #log: (message: string) => void;
@@ -82,6 +86,9 @@ export class TelegramWorkerService {
     this.#workerId = options.workerId ?? `worker-${randomUUID()}`;
     this.#transport = options.transport;
     this.#handler = options.handler;
+    this.#ownerPolicy =
+      options.ownerPolicy ??
+      (options.ownerUserId === undefined ? undefined : new TelegramOwnerPolicy(options.ownerUserId));
     this.#jitter = options.jitter ?? (() => Math.floor(Math.random() * 1000));
     this.#postCommitReply = options.postCommitReply;
     this.#log = options.log ?? (() => undefined);
@@ -172,6 +179,30 @@ export class TelegramWorkerService {
         return { kind: 'infrastructure_error' };
       }
       return { kind: 'failed', errorCode: 'telegram_stored_event_invalid' };
+    }
+
+    // Owner-only authorization is enforced before any domain mutation or reply.
+    if (this.#ownerPolicy?.isConfigured) {
+      const authorization = this.#ownerPolicy.authorizeUpdate({
+        message: {
+          from: { id: Number(event.telegramUserId), is_bot: false },
+          chat: { id: Number(event.telegramChatId), type: 'private' },
+        },
+      });
+      if (!authorization.allowed) {
+        try {
+          const ok = await this.#inbox.fail({
+            ...fence,
+            errorCode: 'telegram_owner_unauthorized',
+          });
+          if (!ok) {
+            return { kind: 'lease_lost' };
+          }
+        } catch {
+          return { kind: 'infrastructure_error' };
+        }
+        return { kind: 'failed', errorCode: 'telegram_owner_unauthorized' };
+      }
     }
 
     // Linking disabled during Phase 1B.
@@ -384,7 +415,9 @@ export class TelegramWorkerService {
     const planProvided = plan !== undefined;
     if (planProvided && plan.kind !== 'none' && this.#transport) {
       try {
-        if (plan.kind === 'sendMessage') {
+        if (plan.kind === 'sendMessage' && this.#ownerPolicy?.isConfigured && !this.#ownerPolicy.isOwner(plan.message.chatId)) {
+          this.#log('telegram_post_commit_transport_destination_denied');
+        } else if (plan.kind === 'sendMessage') {
           const result = await this.#transport.sendMessage(plan.message);
           if (result.outcome !== 'message_sent') {
             this.#log('telegram_post_commit_transport_nonfatal');
@@ -399,6 +432,8 @@ export class TelegramWorkerService {
           if (answer.outcome !== 'callback_answered') {
             this.#log('telegram_post_commit_transport_nonfatal');
             // Do not resend or replay after ambiguous/rate-limited ack.
+          } else if (this.#ownerPolicy?.isConfigured && !this.#ownerPolicy.isOwner(plan.message.chatId)) {
+            this.#log('telegram_post_commit_transport_destination_denied');
           } else {
             const message = await this.#transport.sendMessage(plan.message);
             if (message.outcome !== 'message_sent') {
