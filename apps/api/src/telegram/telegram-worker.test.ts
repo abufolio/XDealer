@@ -335,3 +335,24 @@ describe('Phase 1B.6 controlled transaction outcomes', () => {
     expect(inbox.fail).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  [undefined, 'Client has encountered a connection error and is not queryable'],
+  ['57P01', 'terminating connection due to administrator command'],
+  ['55000', 'database "synthetic" is not currently accepting connections'],
+])('reconciles PostgreSQL unavailability %s without failing the claim', async (originalCode, message) => {
+  const error = Object.assign(new Error(message), {
+    code: 'P2010', meta: { driverAdapterError: { cause: { originalCode } } },
+  });
+  const { inbox } = makeInbox({ completeWithDomain: vi.fn().mockRejectedValue(error) });
+  const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, { handler: vi.fn() });
+  expect((await worker.runOnce()).kind).toBe('infrastructure_error');
+  expect(inbox.findById).toHaveBeenCalledExactlyOnceWith(baseRow().id);
+  expect(inbox.fail).not.toHaveBeenCalled();
+  expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+  expect(classifyWorkerError(Object.assign(error, { commitOutcome: 'uncertain' }))).toBe('uncertain_commit');
+});
+
+it('does not treat unrelated prerequisite state errors as connection outages', () => {
+  expect(classifyWorkerError(Object.assign(new Error('object unavailable'), { code: '55000' }))).toBe('unexpected');
+});

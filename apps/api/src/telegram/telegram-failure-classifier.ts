@@ -97,7 +97,13 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
 
   // Pool acquisition failed before a transaction could start.
   if (code === 'P2024') return 'retryable_transaction';
-  if (isDatabaseUnavailable(error)) {
+  // The pg adapter can expose backend termination as a nested SQLSTATE
+  // or a disconnected client with no code. Never terminalize that claim.
+  const message = error instanceof Error ? error.message : '';
+  if (sqlState === '57P01' ||
+      (sqlState === '55000' && /database ".+" is not currently accepting connections/i.test(message)) ||
+      message === 'Client has encountered a connection error and is not queryable' ||
+      isDatabaseUnavailable(error)) {
     return 'infrastructure';
   }
   if (DATABASE_UNAVAILABLE_CODES.has(code)) {
@@ -114,7 +120,6 @@ export function classifyWorkerError(error: unknown): TelegramWorkerFailureKind {
   if (code === 'P2034' || sqlState === '40001' || sqlState === '40P01' || sqlState === '55P03') {
     return 'retryable_transaction';
   }
-  const message = error instanceof Error ? error.message : '';
   if (sqlState === '57014' && /canceling statement due to statement timeout/i.test(message)) {
     return 'retryable_transaction';
   }

@@ -75,6 +75,29 @@ describe('Telegram Phase 1B.4A worker PostgreSQL integration', () => {
     });
   }
 
+  it('rolls back domain work and schedules one fenced retry on a real statement timeout', async () => {
+    await seedCommand(4090, 900090);
+    const worker = new TelegramWorkerService(workerClient.inbox, workerClient.chat, {
+      workerId: 'timeout-worker',
+      jitter: () => 0,
+      handler: async tx => {
+        await workerClient.chat.recordBotStart({ telegramChatId: 900090, telegramUserId: 900090 }, tx);
+        // Only this test transaction has a shortened server-side statement deadline.
+        await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '50ms'");
+        await tx.$executeRawUnsafe('SELECT pg_sleep(1)');
+      },
+    });
+    expect(await worker.runOnce()).toEqual({ kind: 'retry_scheduled', delaySeconds: 2 });
+    expect(await main.chat.findByTelegramChatId(900090)).toBeNull();
+    const rows = await main.prisma.$queryRaw`
+      SELECT status, attempt_count, next_attempt_at, last_error_code, lease_owner, terminal_at
+      FROM telegram_webhook_updates WHERE update_id = 4090`;
+    expect(rows).toEqual([{
+      status: 'received', attempt_count: 1, next_attempt_at: expect.any(Date),
+      last_error_code: 'telegram_processing_failed', lease_owner: null, terminal_at: null,
+    }]);
+  });
+
   it('1. successful processing commits domain mutation and processed inbox state together', async () => {
     await seedCommand(4001, 900001);
     const handler = async (_tx: unknown, source: unknown) => {
