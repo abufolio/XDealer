@@ -58,8 +58,8 @@ The previous SIGTERM harness suppressed failures and did not demonstrate active 
 
 ## 9. Remaining Limitations
 - Continuous heartbeat remains omitted by bounded design.
-- Phase 1B.4A/1B.4B/1B.5A/1B.5B are implemented and locally verified; owner acceptance remains pending for all four phases.
-- Phase 1B.6 remains a future task and requires separate owner authorization.
+- Phase 1B.4A/1B.4B/1B.5A/1B.5B are implemented and locally verified. They were ACCEPTED on 2026-12-28 through Akbarshox under delegated authority from the Project Owner (not a direct personal approval statement by Abdulaziz). Original authorization history above is preserved unchanged.
+- Phase 1B.6 integration testing was AUTHORIZED FOR TESTING on 2026-12-28 through the same delegated authority; Phase 1B.6.1 log-redaction regression tests were AUTHORIZED TO IMPLEMENT. Phase 1B.7 CI acceptance and Phase 1B.8 live connectivity remain pending separate authorization.
 
 ## 10. Stage 1 audit corrections on a5a17d3
 

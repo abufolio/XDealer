@@ -1,6 +1,6 @@
 # Telegram Bot UX and Localization V1
 
-Phase 1B.5A provides pure UX, localization, keyboard contracts, and mock transport compatibility. The Phase 1B.5B command handlers use these contracts for transactional handlers. Phase 1B.5A is implemented and locally verified on branch `fix/telegram-phase-1b-audit-corrections` at `06cf6302deba29ecfd0fd305dcf8359cdd9c944a`; owner acceptance is pending. Verification evidence is recorded in `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`.
+Phase 1B.5A provides pure UX, localization, keyboard contracts, and mock transport compatibility. The Phase 1B.5B command handlers use these contracts for transactional handlers. Phase 1B.5A is implemented and locally verified on branch `fix/telegram-phase-1b-audit-corrections` at `06cf6302deba29ecfd0fd305dcf8359cdd9c944a`; it was ACCEPTED on 2026-12-28 through Akbarshox under delegated authority from the Project Owner (not a direct personal approval statement by Abdulaziz). Verification evidence is recorded in `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`.
 
 ## Supported locales
 
@@ -53,7 +53,7 @@ No raw Telegram identifiers, account IDs, tokens, or provider errors appear in u
 
 ## Status and deferred scope
 
-Phase 1B.5A bot UX and localization is implemented and locally verified pending owner acceptance. Phase 1B.5B command handlers are implemented on the same branch and are locally verified pending owner acceptance. See `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`. Account linking, Mini App, notifications, and authentication remain unimplemented.
+Phase 1B.5A bot UX and localization is implemented and locally verified and was accepted on 2026-12-28 through Akbarshox under delegated authority from the Project Owner. Phase 1B.5B command handlers are implemented on the same branch, locally verified and accepted on 2026-12-28 through the same delegated authority. See `docs/database/TELEGRAM_PHASE_1B_VERIFICATION_REPORT_V1.md`. Account linking, Mini App, notifications, and authentication remain unimplemented.
 
 ## Command handler reply behavior
 
