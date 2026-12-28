@@ -7,8 +7,8 @@
  *   `initData`, ...) is replaced as a whole, so its value never reaches the
  *   stream.
  * - Every string is scrubbed for embedded credentials: bearer tokens, JWTs,
- *   URL user:password pairs, `key=value` pairs, JSON-style `"key":"value"`
- *   pairs and Telegram `initData` hash signatures.
+ *   Telegram bot tokens, URL user:password pairs, `key=value` pairs,
+ *   JSON-style `"key":"value"` pairs and Telegram `initData` hash signatures.
  *
  * Redaction runs before pino, so the pino stream never sees a raw secret.
  * If redaction cannot finish, the value fails closed to `[REDACTION_FAILED]`.
@@ -67,6 +67,20 @@ const JSON_STYLE_ASSIGNMENT = new RegExp(
   'gi',
 );
 
+/**
+ * Telegram bot tokens in free text and Bot API URLs.
+ *
+ * The accepted token format is `numeric-id:35 secret characters`, where the
+ * id is 1 to 20 digits starting with a non-zero digit and the secret uses
+ * `A-Z a-z 0-9 _ -`. The secret may end with `-` or `_`, so a trailing word
+ * boundary alone is not sufficient. The match allows an optional `bot` URL
+ * path prefix, which is how Bot API and file API URLs carry the token.
+ * The secret part is greedy so a longer token-like run is redacted as a
+ * whole instead of leaving a credential fragment behind.
+ */
+const TELEGRAM_BOT_TOKEN =
+  /(^|[^0-9A-Za-z_]|bot)([1-9][0-9]{0,19}:[A-Za-z0-9_-]{35,})/g;
+
 const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 20;
 const MAX_STRING_LENGTH = 2000;
@@ -79,6 +93,7 @@ export function redactString(value: string): string {
   return trimmed
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, REDACTED)
+    .replace(TELEGRAM_BOT_TOKEN, `$1${REDACTED}`)
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${REDACTED}@`)
     .replace(TELEGRAM_INIT_DATA_ASSIGNMENT, `$1${REDACTED}`)
     .replace(JSON_STYLE_ASSIGNMENT, `$1${REDACTED}`)
