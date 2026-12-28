@@ -17,7 +17,7 @@ import { TelegramWorkerService } from './telegram-worker.service.js';
 import type { TelegramWorkerService as TelegramWorkerServiceType } from './telegram-worker.service.js';
 import { TelegramWorkerRetryableError } from './telegram-failure-classifier.js';
 
-function syntheticBotToken(id: number, marker: string, ending: string): string {
+function syntheticBotToken(id: number | string, marker: string, ending: string): string {
   const body = `${marker}${'Q'.repeat(35)}`.slice(0, 34);
   return `${id}:${body}${ending}`;
 }
@@ -25,7 +25,7 @@ function syntheticBotToken(id: number, marker: string, ending: string): string {
 const BOT_TOKEN = '987654321:MARKER_BOT_TOKEN_SENTINEL_123456789';
 const TOKEN_HYPHEN = syntheticBotToken(987654322, 'MARKER_HYPHEN_TOKEN_', '-');
 const TOKEN_UNDERSCORE = syntheticBotToken(987654323, 'MARKER_UNDERSCORE_TOKEN_', '_');
-const TOKEN_SECOND = syntheticBotToken(12345678901234567890, 'MARKER_SECOND_TOKEN_', 'Z');
+const TOKEN_SECOND = syntheticBotToken('12345678901234567890', 'MARKER_SECOND_TOKEN_', 'Z');
 const WEBHOOK_SECRET = 'marker_webhook_secret_A1';
 
 const SECRET_HEADER_SENTINEL = 'marker_header_secret_A1';
@@ -104,7 +104,7 @@ function expectNoSentinels(serialized: string, markers: readonly string[]): void
 }
 
 function flush(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 25));
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 function logSerialized(emit: (log: ReturnType<typeof createAppLogger>) => void): string {
@@ -482,13 +482,11 @@ describe('telegram bot token redaction coverage', () => {
 
   it('handles long benign text without pathological behavior', () => {
     const text = 'ordinary log text without secrets '.repeat(50);
-    const startedAt = Date.now();
     const raw = logSerialized((log) => log.warn(text));
-    const elapsedMs = Date.now() - startedAt;
 
     expect(parse(raw.trim())['msg']).toBe(text);
     expect(raw).not.toContain(REDACTED);
-    expect(elapsedMs).toBeLessThan(1000);
+    expect(redactString(text.repeat(100))).toBe(text.repeat(2).slice(0, 2000) + '[truncated]');
   });
 });
 
@@ -1025,7 +1023,7 @@ describe('telegram worker and poller logging paths', () => {
         }
         signal?.addEventListener('abort', () => resolve(), { once: true });
       });
-    const { lines } = loggerWithCapture();
+    const { lines, log } = loggerWithCapture();
     const poller = new TelegramPollerService(inbox, chat, {
       handlerAvailable: () => true,
       workerFactory: () => worker,
@@ -1035,9 +1033,7 @@ describe('telegram worker and poller logging paths', () => {
 
     await poller.start();
     try {
-      for (let attempt = 0; attempt < 100 && sleeps.length === 0; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2));
-      }
+      await vi.waitFor(() => expect(sleeps).toEqual([1000]));
       expect(sleeps.length).toBeGreaterThan(0);
       expect(sleeps[0]).toBe(1000);
       expect(poller.getStatus().infrastructureFailureCount).toBeGreaterThanOrEqual(1);
@@ -1049,6 +1045,40 @@ describe('telegram worker and poller logging paths', () => {
 
     expect(poller.state).toBe('stopped');
     expect(lines).toHaveLength(0);
+    log.warn('poller stopped', poller.getStatus());
+    expect(lines).toHaveLength(1);
     expect(JSON.stringify(lines)).not.toContain(POLLER_SECRET_SENTINEL);
+  });
+});
+
+describe('Telegram credential boundaries in serialized diagnostics', () => {
+  it.each([
+    ['bearer', 'Bearer ' + BOT_TOKEN],
+    ['encoded file path', encodeURIComponent('https://api.telegram.org/file/bot' + TOKEN_HYPHEN + '/x')],
+    ['encoded punctuation', TOKEN_HYPHEN.replaceAll('_', '%5F').replace('-', '%2D')],
+    ['encoded separator', BOT_TOKEN.replace(':', '%3a')],
+    ['adjacent tokens', BOT_TOKEN + '-' + TOKEN_SECOND],
+    ['truncation', 'x'.repeat(1970) + ' ' + BOT_TOKEN],
+  ])('withholds the whole secret for %s', (_, input) => {
+    const raw = logSerialized(log => log.warn(input));
+    expectNoSentinels(raw, ['MARKER_', 'BOT_TOKEN_SENTINEL', 'SECOND_TOKEN', 'HYPHEN_TOKEN']);
+    expect(raw).toContain(REDACTED);
+    const message = redactString(input);
+    expect(redactString(message)).toBe(message);
+  });
+
+  it('scrubs error names and diagnostic keys before serialization', () => {
+    const err = new Error('safe');
+    err.name = BOT_TOKEN;
+    const raw = logSerialized(log => log.error('operation failed', err, { [TOKEN_SECOND]: 'safe' }));
+    expectNoSentinels(raw, ['MARKER_', BOT_TOKEN, TOKEN_SECOND]);
+    expect(raw).toContain('operation failed');
+  });
+
+  it('keeps ordinary identifiers and bounds long input and token runs', () => {
+    const id = 'robot123:' + 'x'.repeat(35);
+    expect(redactString(id)).toBe(id);
+    expect(redactString('x'.repeat(100_000))).toBe('x'.repeat(2000) + '[truncated]');
+    expect(redactString(BOT_TOKEN + 'x'.repeat(100_000))).toBe(REDACTED + '[truncated]');
   });
 });
