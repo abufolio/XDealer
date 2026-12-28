@@ -1,8 +1,9 @@
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
+import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 
+import { classifyWorkerError } from './telegram-failure-classifier.js';
 import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import {
@@ -580,6 +581,55 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(inbox[0]?.terminal_at).not.toBeNull();
     });
 
+    it('checks expiry after a lock wait for every fenced operation', async () => {
+      const fences = await Promise.all(Array.from({ length: 6 }, async (_, index) => {
+        const { row } = await main.inbox.acceptUpdate(commandEvent(31000 + index));
+        return markProcessing(row.id);
+      }));
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates
+        SET lease_expires_at = clock_timestamp() + interval '2 seconds'
+        WHERE update_id BETWEEN 31000 AND 31005`;
+      let domainCalls = 0;
+      let pending: Promise<PromiseSettledResult<boolean>[]> | undefined;
+      try {
+        await main.inbox.transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM telegram_webhook_updates
+            WHERE update_id BETWEEN 31000 AND 31005 FOR UPDATE`;
+          pending = Promise.allSettled([
+            clientA.inbox.renewLease(fences[0]!),
+            clientA.inbox.complete(fences[1]!),
+            clientB.inbox.scheduleRetry({ ...fences[2]!, delaySeconds: 2, errorCode: 'retry' }),
+            clientB.inbox.fail({ ...fences[3]!, errorCode: 'handler_failed' }),
+            clientC.inbox.ignore({ ...fences[4]!, reasonCode: 'unsupported_command' }),
+            clientC.inbox.completeWithDomain(fences[5]!, async () => {
+              domainCalls++;
+              return true;
+            }),
+          ]);
+          // Observe all six contenders before expiry, then hold the unmodified
+          // rows until the database clock has crossed the lease deadline.
+          await vi.waitFor(async () => {
+            const [state] = await tx.$queryRaw<{ waiting: number; live: boolean }[]>`
+              SELECT (SELECT count(DISTINCT pid)::int FROM pg_locks
+                WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting,
+                min(lease_expires_at) > clock_timestamp() AS live FROM telegram_webhook_updates`;
+            expect(state).toEqual({ waiting: 6, live: true });
+          }, { timeout: 3000 });
+          await vi.waitFor(async () => {
+            const [state] = await tx.$queryRaw<{ expired: boolean }[]>`
+              SELECT max(lease_expires_at) <= clock_timestamp() AS expired FROM telegram_webhook_updates`;
+            expect(state?.expired).toBe(true);
+          }, { timeout: 4000 });
+        });
+      } finally {
+        await pending;
+      }
+      const outcomes = await pending;
+      expect(outcomes?.slice(0, 5)).toEqual(Array(5).fill({ status: 'fulfilled', value: false }));
+      expect(outcomes?.[5]).toMatchObject({ status: 'rejected', reason: expect.any(TelegramLeaseLostError) });
+      expect(domainCalls).toBe(0);
+    });
+
     it('rolls back a completed chat write when the lease expires inside the transaction', async () => {
       const identity = { telegramChatId: 820005, telegramUserId: 820005 };
       await main.inbox.acceptUpdate(commandEvent(3050, 820005));
@@ -814,6 +864,47 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       }
       const chat = await main.chat.findByTelegramChatId(830040);
       expect(chat?.language).toBe('uz-Latn');
+    });
+
+    it('keeps the newer choice when simultaneous callbacks have identical receipt timestamps', async () => {
+      const identity = { telegramChatId: 830046, telegramUserId: 830046 };
+      await main.chat.ensurePrivateChat(identity);
+      const older = await seedProcessingLanguage(uuid(253), 3353n, 830046n, 'uz-Latn');
+      const newer = await seedProcessingLanguage(uuid(254), 3354n, 830046n, 'ru');
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates SET received_at = statement_timestamp()
+        WHERE update_id IN (3353, 3354)`;
+      let arrived = 0;
+      let release!: () => void;
+      const bothLocked = new Promise<void>(resolve => { release = resolve; });
+      const apply = (client: Client, fence: typeof older) =>
+        client.inbox.completeWithDomain(fence, async (tx, source) => {
+          if (++arrived === 2) release();
+          await bothLocked;
+          return client.chat.applyLanguagePreference(identity, source, tx);
+        });
+      const outcomes = await Promise.all([apply(clientA, older), apply(clientB, newer)]);
+      expect(outcomes[1].applied).toBe(true);
+      expect((await main.chat.findByTelegramChatId(830046))?.language).toBe('ru');
+      for (const fence of [older, newer]) {
+        expect((await main.inbox.findById(fence.id))?.status).toBe('processed');
+      }
+    });
+
+    it('recognizes a real serializable write conflict and rolls back the losing update', async () => {
+      const { row } = await main.inbox.acceptUpdate(commandEvent(31006));
+      const conflict = clientA.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM telegram_webhook_updates WHERE update_id = 31006`;
+        const claimed = await clientB.inbox.claimNext('winner');
+        expect(claimed?.id).toBe(row.id);
+        await tx.$executeRaw`UPDATE telegram_webhook_updates SET attempt_count = 2 WHERE update_id = 31006`;
+      }, { isolationLevel: 'Serializable' });
+      const [result] = await Promise.allSettled([conflict]);
+      if (result.status !== 'rejected') throw new Error('expected serialization failure');
+      expect(result.reason).toMatchObject({ code: 'P2010', meta: {
+        driverAdapterError: { cause: { originalCode: '40001' } },
+      } });
+      expect(classifyWorkerError(result.reason)).toBe('retryable_transaction');
+      expect(await main.inbox.findById(row.id)).toMatchObject({ attemptCount: 1, leaseOwner: 'winner' });
     });
 
     it('accepts a provable preference just inside the retention window', async () => {

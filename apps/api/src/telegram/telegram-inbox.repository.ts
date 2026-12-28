@@ -282,6 +282,23 @@ function validateFence(fence: TelegramLeaseFence): TelegramLeaseFence {
   };
 }
 
+// PostgreSQL can evaluate an UPDATE predicate before waiting for a row
+// lock. A lock-only blocker need not change the tuple, so force the time
+// check to run on the locked result even when no recheck would occur.
+function lockedLiveId(fence: TelegramLeaseFence) {
+  return Prisma.sql`(
+    WITH locked AS MATERIALIZED (
+      SELECT "id", "lease_expires_at" FROM "telegram_webhook_updates"
+      WHERE "id" = ${fence.id}::uuid
+        AND "status" = 'processing'
+        AND "lease_owner" = ${fence.leaseOwner}
+        AND "fencing_token" = ${fence.fencingToken}::bigint
+      FOR UPDATE
+    )
+    SELECT "id" FROM locked WHERE "lease_expires_at" > clock_timestamp()
+  )`;
+}
+
 /**
  * Durable normalized inbox persistence for Phase 1B.
  *
@@ -517,11 +534,7 @@ export class TelegramInboxRepository {
     const rows = await this.client(tx).$queryRaw<{ id: unknown }[]>(Prisma.sql`
       UPDATE "telegram_webhook_updates"
       SET "lease_expires_at" = clock_timestamp() + make_interval(secs => ${TELEGRAM_LEASE_SECONDS}::double precision)
-      WHERE "id" = ${valid.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${valid.leaseOwner}
-        AND "fencing_token" = ${valid.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(valid)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -540,11 +553,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = NULL
-      WHERE "id" = ${valid.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${valid.leaseOwner}
-        AND "fencing_token" = ${valid.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(valid)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -567,11 +576,7 @@ export class TelegramInboxRepository {
           "lease_owner" = NULL,
           "lease_expires_at" = NULL,
           "last_error_code" = ${errorCode}
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
         AND "attempt_count" < ${TELEGRAM_INBOX_MAX_ATTEMPTS}::integer
       RETURNING "id"
     `);
@@ -595,11 +600,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = ${errorCode}
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -628,11 +629,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = NULL
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -657,11 +654,7 @@ export class TelegramInboxRepository {
       const sourceRows = await tx.$queryRaw<RawInboxRow[]>(Prisma.sql`
         SELECT ${INBOX_RETURNING_COLUMNS}
         FROM "telegram_webhook_updates"
-        WHERE "id" = ${valid.id}::uuid
-          AND "status" = 'processing'
-          AND "lease_owner" = ${valid.leaseOwner}
-          AND "fencing_token" = ${valid.fencingToken}::bigint
-          AND "lease_expires_at" > clock_timestamp()
+        WHERE "id" = ${lockedLiveId(valid)}
         FOR UPDATE
       `);
       if (sourceRows.length !== 1) {
