@@ -124,3 +124,49 @@ TELEGRAM_SIGTERM_REQUIRED=1 node_modules/.bin/vitest run --config vitest.config.
 The harness removed each owned container by verified ID on success and failure. Final label queries returned no containers or volumes. Temporary scripts and results were deleted and no test subprocess remained.
 
 **Recommendation.** Submit the bounded verification for technical review. Genuine loss of the COMMIT acknowledgement remains DEFERRED. Session termination occurred before commit, and uncertain outcomes were tested with doubles. No capacity or production readiness claim is made. Owner acceptance remains separate. Database Freeze remains NO-GO.
+
+## Closure review and Phase 1B.7 evidence — run 52302326904
+
+Evidence only. Phase 1B.6 remains open for Owner review. No acceptance, activation or Freeze decision changes. This section updates the evidence above without replacing historical results. See the [final specification, sections 8–12](../planning/TELEGRAM_PHASE_1B_FINAL_SPECIFICATION_V1.md) and [proposed live procedure](../integrations/TELEGRAM.md).
+
+[PR #6](https://github.com/abufolio/XDealer/pull/6) was open and Draft from `fix/telegram-phase-1b-audit-corrections` to `main`. Local HEAD, remote branch, PR head and [Actions run 52302326904](https://github.com/abufolio/XDealer/actions/runs/52302326904) matched `2d6a4f08c2f653277e4cde887f0074f69f679d6e`. The pull_request run succeeded on attempt 1. These results predate this documentation update.
+
+### Phase 1B.6 closure matrix
+
+Local columns refer to the isolated runs above. Remote means PostgreSQL 16 only for database tests. Suite totals overlap. A suite pass does not imply a separate infrastructure drill.
+
+| Requirement and observed behavior | Local 16.16 | Local 18.7 | Remote evidence | Scope or remaining limit |
+|---|---|---|---|---|
+| Strict header, JSON, encoding, size, methods, minimized payload and safe errors | Webhook pass | Webhook pass | 21 webhook PG tests plus unit suite | 401/415/413/400/405/503 and durable 200 covered across suites. [Real Nginx drill](TELEGRAM_PHASE_1B_WEBHOOK_INTEGRATION_REPORT_V1.md) is earlier evidence |
+| Credential, header, body and serialized error protection | Offline only | Offline only | API unit pass | 45 redaction and 67 logging locally, F-05 |
+| Five migrations, constraints, indexes, uniqueness and replay | Current, repeat no-op | Current, repeat no-op | 23 schema tests, deploy and status | [Schema inventory](TELEGRAM_PHASE_1B_SCHEMA_IMPLEMENTATION_REPORT_V1.md) covers 22 application tables, 15 added checks and nine explicit indexes. CI deployed once |
+| Commands, disabled linking, ignored input, post-commit mock replies | Pass | Pass | 6 handler tests plus webhook and worker | Best effort, no external delivery guarantee |
+| Concurrent duplicates, distinct claims, terminal immutability and lease fencing after lock wait | Pass | Pass | 39 repository tests | Six blocked sessions, stale writes rejected, F-04 |
+| Atomic chat mutation and completion, rollback, retry, fifth-attempt exhaustion and reclaim | Pass | Pass | 12 worker tests plus repositories | Statement timeout and serialization exercised. Unknown outcomes reconcile without blind replay, F-01 |
+| Controlled outage and restart | Attempt 1 to 2 once | Attempt 1 to 2 once | 10 poller tests plus worker coverage | Local backend interrupted before commit, connections refused, backoff observed, synthetic lease advanced. No CI outage drill claimed |
+| Language ordering, terminal retention, unlink and guest cleanup | Pass | Pass | Repository and handler suites | Retained receipt history, 30-day boundary, F-02 |
+| Stop claims, drain active work, close pool on SIGTERM | 1/1 | 1/1 | Required 1/1 | Synthetic inbox in subprocess, real fencing tested separately |
+| Full regression and bounded concurrency | 255/255 | 255/255 | 255/255, unit and E2E below | Two 12-request bursts and 12 simulated ambiguous replies. F-06 |
+
+The historical 1,471 baseline is a regression reference. Current suites passed. Aggregate counts alone cannot establish one-to-one historical test identity. No mandatory failure identified under the specification's “mostly covered” criterion.
+
+### Findings for Owner review
+
+| Finding | Disposition | Residual issue and follow-up |
+|---|---|---|
+| F-01 P2 | Optional future verification | A rejection before commit or confirmed rollback differs from interruption with unknown outcome. Doubles cover reconciliation. Under separate approval, withhold a successful COMMIT response in an isolated proxy, independently verify persistence and check for a single mutation and no replay against a rollback control |
+| F-02 P2 | Approved architectural limitation requiring Owner acknowledgement at closure | Retained receipt time and update ID cannot prove tap order or recover deleted history. No durable marker. Preserve REP-R05 |
+| F-03 P3 | Deferred hardening | Retest message-dependent driver classifications across upgrades and locales |
+| F-04 P3 | Deferred hardening | Monitor the two-second lock waiter observation window on slow runners |
+| F-05 P3 | Deferred hardening | Extend fixtures if nested or unusual encodings become supported |
+| F-06 P3 | Optional future verification | Run a separately scoped soak before making capacity claims |
+
+None of F-01 through F-06 establishes a mandatory 1B.6 blocker. No acknowledgement is recorded here.
+
+### Phase 1B.7 technical assessment
+
+- [Verify](https://github.com/abufolio/XDealer/actions/runs/52302326904/job/161752015833) passed installation, client generation, boundaries, manifests, negative cases, build, typecheck, lint and tests. Shared 6, web 138 and API 1,467 passed. The one API skip matches the database-gated SIGTERM suite.
+- [API PostgreSQL integration](https://github.com/abufolio/XDealer/actions/runs/52302326904/job/161752015465) started postgres:16, built shared and API, applied all five migrations and reported current schema. All 19 tracked PG suites are registered and passed, 255 tests including 111 Telegram, zero skipped. Required SIGTERM reported one passed, zero skipped. The [workflow](../../.github/workflows/ci.yml) rejects missing, failed or pending signal results.
+- [Mocked web E2E](https://github.com/abufolio/XDealer/actions/runs/52302326904/job/161752015875) passed all 13 Chromium tests. Every job step succeeded. No outstanding mandatory skip identified. GitHub reported no required checks via `gh pr checks 6 --required`. That does not establish branch protection or merge permission.
+
+The technical CI criteria are met for this revision. Formal 1B.6 closure and 1B.7 acceptance remain separate Owner decisions. Live use remains unauthorized. Database Freeze remains NO-GO.
