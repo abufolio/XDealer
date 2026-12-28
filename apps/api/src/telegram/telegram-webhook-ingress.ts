@@ -7,6 +7,7 @@ import {
 } from './telegram-webhook-body.js';
 import { decodeTelegramStrictJson } from './telegram-strict-json.js';
 import { normalizeTelegramUpdate } from './telegram-update-normalizer.js';
+import { authorizeTelegramOwnerUpdate } from './telegram-owner-policy.js';
 import {
   validateTelegramWebhookSecret,
 } from './telegram-webhook-secret.js';
@@ -94,6 +95,10 @@ export type TelegramWebhookIngressResult =
       readonly response: TelegramWebhookResponseContract;
     }
   | {
+      readonly kind: 'unauthorized';
+      readonly response: TelegramWebhookResponseContract;
+    }
+  | {
       readonly kind: 'rejected';
       readonly status: 400 | 401 | 413 | 415;
       readonly reason: TelegramWebhookIngressRejectionReason;
@@ -104,6 +109,7 @@ export interface TelegramWebhookIngressInput {
   readonly rawHeaders: readonly string[];
   readonly body: Readable;
   readonly configuredSecret: string | undefined;
+  readonly ownerUserId?: unknown;
 }
 
 type RawHeaderCollection =
@@ -300,6 +306,30 @@ export async function validateTelegramWebhookIngress(
 
   const normalization = normalizeTelegramUpdate(decoded.value);
   if (normalization.status === 'accepted') {
+    if (input.ownerUserId !== undefined) {
+      const event = normalization.event;
+      const identityInput =
+        event.updateType === 'callback_query'
+          ? {
+              callback_query: {
+                from: { id: event.telegramUserId, is_bot: false },
+                message: { chat: { id: event.chatId, type: 'private' } },
+              },
+            }
+          : {
+              message: {
+                from: { id: event.telegramUserId, is_bot: false },
+                chat: { id: event.chatId, type: 'private' },
+              },
+            };
+      const authorization = authorizeTelegramOwnerUpdate(identityInput, input.ownerUserId);
+      if (!authorization.allowed) {
+        return {
+          kind: 'unauthorized',
+          response: TELEGRAM_WEBHOOK_RESPONSES.ok,
+        };
+      }
+    }
     return {
       kind: 'accepted',
       event: normalization.event,

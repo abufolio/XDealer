@@ -14,6 +14,7 @@ function pathnameOf(request: any): string {
 
 export function createTelegramWebhookIngressMiddleware(
   configuredSecret: string | undefined,
+  ownerUserId?: unknown,
 ): (request: any, response: any, next: (error?: unknown) => void) => void {
   return (request, response, next) => {
     if (request.method !== 'POST' || pathnameOf(request) !== '/api/v1/telegram/webhook') {
@@ -34,10 +35,15 @@ export function createTelegramWebhookIngressMiddleware(
           rawHeaders: request.rawHeaders,
           body: request,
           configuredSecret,
+          ownerUserId,
         });
 
         if (result.kind === 'rejected') {
           response.status(result.response.status).json(result.response.body);
+          return;
+        }
+        if (result.kind === 'unauthorized') {
+          response.status(200).json(result.response.body);
           return;
         }
 

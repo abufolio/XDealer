@@ -5,6 +5,8 @@ export * from './telegram-webhook-body.js';
 export * from './telegram-strict-json.js';
 export * from './telegram-webhook-ingress.js';
 export * from './telegram-bot-api.transport.js';
+export * from './telegram-fetch.transport.js';
+export * from './telegram-owner-policy.js';
 export * from './telegram-responses.js';
 export * from './telegram-repository.shared.js';
 export * from './telegram-inbox.repository.js';

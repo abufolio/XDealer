@@ -103,6 +103,8 @@ export interface TelegramConfig {
   readonly pollerEnabled: boolean;
   readonly botToken: string | undefined;
   readonly webhookSecret: string | undefined;
+  readonly liveTransportEnabled: boolean;
+  readonly ownerUserId: number | undefined;
 }
 
 export interface AppConfig {
@@ -959,6 +961,37 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let telegramLiveTransportEnabled = false;
+  const rawTelegramLiveTransportEnabled = readOptional(source, 'TELEGRAM_LIVE_TRANSPORT_ENABLED', add);
+  if (rawTelegramLiveTransportEnabled !== undefined) {
+    if (rawTelegramLiveTransportEnabled === 'true') {
+      telegramLiveTransportEnabled = true;
+    } else if (rawTelegramLiveTransportEnabled === 'false') {
+      telegramLiveTransportEnabled = false;
+    } else {
+      add({ key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED', reason: 'must be true or false' });
+    }
+  }
+
+  let telegramOwnerUserId: number | undefined;
+  const rawTelegramOwnerUserId = readOptional(source, 'TELEGRAM_OWNER_USER_ID', add);
+  if (rawTelegramOwnerUserId !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(rawTelegramOwnerUserId)) {
+      add({ key: 'TELEGRAM_OWNER_USER_ID', reason: 'must be a positive integer within the Telegram 52-bit range' });
+    } else {
+      const parsedOwnerUserId = Number(rawTelegramOwnerUserId);
+      if (
+        !Number.isSafeInteger(parsedOwnerUserId) ||
+        parsedOwnerUserId <= 0 ||
+        parsedOwnerUserId > 2 ** 52 - 1
+      ) {
+        add({ key: 'TELEGRAM_OWNER_USER_ID', reason: 'must be a positive integer within the Telegram 52-bit range' });
+      } else {
+        telegramOwnerUserId = parsedOwnerUserId;
+      }
+    }
+  }
+
   const botTokenProvided = rawTelegramBotToken !== undefined;
   const webhookSecretProvided = rawTelegramWebhookSecret !== undefined;
   if (telegramEnabled) {
@@ -1001,6 +1034,33 @@ export function validateConfig(source: EnvSource): AppConfig {
       key: 'TELEGRAM_POLLER_ENABLED',
       reason: 'requires TELEGRAM_ENABLED=true',
     });
+  }
+
+  if (telegramLiveTransportEnabled) {
+    if (nodeEnv !== 'production') {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'cannot be enabled outside production',
+      });
+    }
+    if (!telegramEnabled) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_ENABLED=true',
+      });
+    }
+    if (telegramBotToken === undefined) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_BOT_TOKEN',
+      });
+    }
+    if (telegramOwnerUserId === undefined) {
+      add({
+        key: 'TELEGRAM_OWNER_USER_ID',
+        reason: 'is required when TELEGRAM_LIVE_TRANSPORT_ENABLED is true',
+      });
+    }
   }
 
   if (
@@ -1051,6 +1111,8 @@ export function validateConfig(source: EnvSource): AppConfig {
       pollerEnabled: telegramPollerEnabled,
       botToken: telegramBotToken,
       webhookSecret: telegramWebhookSecret,
+      liveTransportEnabled: telegramLiveTransportEnabled,
+      ownerUserId: telegramOwnerUserId,
     },
     logLevel,
   };

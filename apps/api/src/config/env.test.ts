@@ -641,6 +641,8 @@ describe('Telegram configuration', () => {
       pollerEnabled: false,
       botToken: undefined,
       webhookSecret: undefined,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 
@@ -658,6 +660,8 @@ describe('Telegram configuration', () => {
       pollerEnabled: false,
       botToken: BOT_TOKEN,
       webhookSecret: WEBHOOK_SECRET,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 
