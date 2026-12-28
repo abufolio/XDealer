@@ -580,7 +580,45 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(inbox[0]?.terminal_at).not.toBeNull();
     });
 
-    it('rolls back the chat mutation when fenced finalization fails', async () => {
+    it('rolls back a completed chat write when the lease expires inside the transaction', async () => {
+      const identity = { telegramChatId: 820005, telegramUserId: 820005 };
+      await main.inbox.acceptUpdate(commandEvent(3050, 820005));
+      const fence = await claimFor(3050);
+      let wrote = false;
+      await expect(main.inbox.completeWithDomain(fence, async tx => {
+        const chat = await main.chat.recordBotStart(identity, tx);
+        expect(chat.botStartedAt).toBeInstanceOf(Date);
+        wrote = true;
+        // Fault injection after the write, without waiting for wall-clock expiry.
+        expect(await tx.$executeRaw`UPDATE telegram_webhook_updates SET
+          lease_expires_at = clock_timestamp() - interval '1 second'
+          WHERE id = ${fence.id}::uuid`).toBe(1);
+      })).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(wrote).toBe(true);
+      expect(await main.chat.findByTelegramChatId(820005)).toBeNull();
+      expect(await main.inbox.findById(fence.id)).toMatchObject({ status: 'processing', terminalAt: null });
+    });
+
+    it('allows exactly one fenced transition when retry races completion', async () => {
+      await main.inbox.acceptUpdate(commandEvent(3051, 820006));
+      const fence = await claimFor(3051);
+      const retry = { ...fence, delaySeconds: 60, errorCode: 'transient' };
+      const [done, scheduled] = await Promise.all([
+        clientA.inbox.complete(fence), clientB.inbox.scheduleRetry(retry),
+      ]);
+      expect(Number(done) + Number(scheduled)).toBe(1);
+      const row = await main.inbox.findById(fence.id);
+      expect(row).toMatchObject({
+        status: done ? 'processed' : 'received', attemptCount: 1, leaseOwner: null,
+        terminalAt: done ? expect.any(Date) : null, nextAttemptAt: scheduled ? expect.any(Date) : null,
+        lastErrorCode: done ? null : 'transient',
+      });
+      expect(await main.inbox.complete(fence)).toBe(false);
+      expect(await main.inbox.scheduleRetry(retry)).toBe(false);
+      expect(await main.inbox.findById(fence.id)).toEqual(row);
+    });
+
+    it('rejects an obsolete fence before domain work after reclaim', async () => {
       const identity = { telegramChatId: 820004, telegramUserId: 820004 };
       await main.chat.ensurePrivateChat(identity);
       const event = commandEvent(3004, 820004);
@@ -776,6 +814,17 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       }
       const chat = await main.chat.findByTelegramChatId(830040);
       expect(chat?.language).toBe('uz-Latn');
+    });
+
+    it('accepts a provable preference just inside the retention window', async () => {
+      const identity = { telegramChatId: 830045, telegramUserId: 830045 };
+      const fence = await seedProcessingLanguage(uuid(252), 3352n, 830045n, 'ru');
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates SET
+        received_at = clock_timestamp() - interval '30 days' + interval '1 minute'
+        WHERE update_id = 3352`;
+      const result = await main.inbox.completeWithDomain(fence, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      expect(result).toMatchObject({ applied: true, changed: true, chat: { language: 'ru' } });
     });
 
     it('rejects an aged source even after newer history has been removed', async () => {

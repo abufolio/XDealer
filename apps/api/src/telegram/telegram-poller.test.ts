@@ -294,3 +294,41 @@ it('drains active retention before reporting stopped', async () => {
     vi.useRealTimers();
   }
 });
+
+it('bounds repeated dependency outages, resets after recovery and cancels backoff on concurrent stop', async () => {
+  vi.useFakeTimers();
+  const sweep = vi.fn().mockRejectedValue(new Error('simulated outage'));
+  const runOnce = vi.fn().mockResolvedValue({ kind: 'idle' });
+  const poller = new TelegramPollerService(makeInbox({ finalizeExhausted: sweep }), {} as TelegramChatRepository, {
+    handlerAvailable: () => true, jitter: () => 0,
+    workerFactory: () => ({ runOnce } as unknown as TelegramWorkerService),
+  });
+  try {
+    await poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const seconds of [1, 2, 4, 8, 16, 30, 30]) {
+      const count = sweep.mock.calls.length;
+      expect(poller.state).toBe('backoff');
+      await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+      expect(sweep).toHaveBeenCalledTimes(count);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(sweep).toHaveBeenCalledTimes(count + 1);
+    }
+    expect(runOnce).not.toHaveBeenCalled();
+    sweep.mockResolvedValueOnce([]);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(runOnce).toHaveBeenCalledOnce();
+    expect(poller.getStatus()).toMatchObject({
+      state: 'idle', consecutiveInfrastructureFailures: 0, infrastructureFailureCount: 8,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(poller.getStatus()).toMatchObject({ state: 'backoff', consecutiveInfrastructureFailures: 1 });
+    await Promise.all([poller.stop(), poller.stop(), poller.beforeApplicationShutdown()]);
+    expect(poller.state).toBe('stopped');
+    expect(vi.getTimerCount()).toBe(0);
+    expect(sweep).toHaveBeenCalledTimes(10);
+  } finally {
+    await poller.stop();
+    vi.useRealTimers();
+  }
+});

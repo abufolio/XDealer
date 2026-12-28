@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
+import { DEFAULT_TELEGRAM_POLLER_CONFIG } from './telegram-poller.types.js';
+import { TELEGRAM_LEASE_SECONDS } from './telegram-repository.shared.js';
 import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import { TelegramRepositoryValidationError } from './telegram-repository.shared.js';
@@ -100,5 +102,18 @@ describe('Telegram repository input validation without a database', () => {
       ),
     ).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
     await expect(chats.cleanupExpiredChats(101)).rejects.toBeInstanceOf(TelegramRepositoryValidationError);
+  });
+});
+
+it('passes the approved acquisition and execution budgets to the transaction adapter', async () => {
+  const $transaction = vi.fn().mockResolvedValue('adapter-result');
+  const inbox = new TelegramInboxRepository({ $transaction } as unknown as ConstructorParameters<typeof TelegramInboxRepository>[0]);
+  expect(await inbox.transaction(async () => 'unused')).toBe('adapter-result');
+  expect($transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+    isolationLevel: 'ReadCommitted', maxWait: 5000, timeout: 15000,
+  });
+  expect(TELEGRAM_LEASE_SECONDS).toBe(30);
+  expect(DEFAULT_TELEGRAM_POLLER_CONFIG).toMatchObject({
+    shutdownDrainMs: 30000, maxAttempts: 5, handlerProcessingTargetMs: 2000,
   });
 });

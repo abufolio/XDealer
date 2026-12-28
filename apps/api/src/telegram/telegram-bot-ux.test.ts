@@ -78,3 +78,9 @@ describe('telegram Phase 1B UX', () => {
     expect(plan.kind).toBe('answerThenSend');
   });
 });
+it('uses the approved fallback for an unsupported locale at an untyped boundary', () => {
+  const untrusted: unknown = { chatLanguage: 'de', linkedUserLanguage: 'fr', isFirstTime: false };
+  expect(resolveTelegramLocale(untrusted as Parameters<typeof resolveTelegramLocale>[0])).toEqual({
+    kind: 'locale', locale: 'uz-Latn', source: 'fallback',
+  });
+});

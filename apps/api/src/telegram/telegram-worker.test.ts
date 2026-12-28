@@ -259,3 +259,79 @@ describe('audit regression cases', () => {
     expect(inbox.scheduleRetry).not.toHaveBeenCalled();
   });
 });
+
+describe('Phase 1B.6 controlled transaction outcomes', () => {
+  it.each(['failed', 'ignored', 'reclaimed', 'unavailable'])(
+    'does not replay an uncertain write when reconciliation sees %s', async state => {
+      const findById = state === 'unavailable'
+        ? vi.fn().mockRejectedValue(new Error('connection refused'))
+        : vi.fn().mockResolvedValue(state === 'reclaimed'
+          ? baseRow({ leaseOwner: 'other', fencingToken: 8n })
+          : { status: state });
+      const { inbox } = makeInbox({
+        findById, completeWithDomain: vi.fn().mockRejectedValue({ commitOutcome: 'uncertain', code: '40001' }),
+      });
+      const postCommitReply = vi.fn();
+      const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+        handler: vi.fn(), postCommitReply,
+      });
+      expect((await worker.runOnce()).kind).toBe('uncertain_commit');
+      expect(findById).toHaveBeenCalledExactlyOnceWith(baseRow().id);
+      expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+      expect(inbox.fail).not.toHaveBeenCalled();
+      expect(inbox.ignore).not.toHaveBeenCalled();
+      expect(postCommitReply).not.toHaveBeenCalled();
+    },
+  );
+
+  it('retains the original fence through delayed acquisition and a confirmed rollback', async () => {
+    let release!: () => void;
+    const acquired = new Promise<void>(resolve => { release = resolve; });
+    let enter!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const { inbox } = makeInbox({
+      completeWithDomain: vi.fn(async () => {
+        enter();
+        await acquired;
+        throw Object.assign(new Error('driver diagnostic'), { commitOutcome: 'rolled_back' });
+      }),
+      scheduleRetry: vi.fn().mockResolvedValue(false),
+    });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      handler: vi.fn(), jitter: () => 0,
+    });
+    const run = worker.runOnce();
+    await entered;
+    try {
+      expect(inbox.renewLease).toHaveBeenCalledOnce();
+      expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+      expect((await worker.runOnce()).kind).toBe('busy');
+    } finally {
+      release();
+    }
+    expect((await run).kind).toBe('lease_lost');
+    expect(inbox.scheduleRetry).toHaveBeenCalledExactlyOnceWith({
+      id: baseRow().id, leaseOwner: 'worker-1', fencingToken: 7n,
+      delaySeconds: 2, errorCode: 'telegram_processing_failed',
+    });
+    expect(inbox.fail).not.toHaveBeenCalled();
+  });
+
+  it('recovers an abandoned claim after a renewal outage without charging another retry', async () => {
+    const { inbox } = makeInbox({
+      renewLease: vi.fn().mockRejectedValueOnce(new Error('connection refused')).mockResolvedValue(true),
+      reclaimExpired: vi.fn().mockResolvedValue(baseRow({ attemptCount: 2, fencingToken: 8n })),
+    });
+    const worker = new TelegramWorkerService(inbox, {} as TelegramChatRepository, {
+      workerId: 'worker-1', handler: vi.fn(),
+    });
+    expect(await worker.runOnce()).toEqual({ kind: 'infrastructure_error' });
+    expect(inbox.completeWithDomain).not.toHaveBeenCalled();
+    expect(await worker.runOnce()).toEqual({ kind: 'processed', reclaimed: true });
+    expect(inbox.completeWithDomain).toHaveBeenCalledExactlyOnceWith({
+      id: baseRow().id, leaseOwner: 'worker-1', fencingToken: 8n,
+    }, expect.any(Function));
+    expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+    expect(inbox.fail).not.toHaveBeenCalled();
+  });
+});

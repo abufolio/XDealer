@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createTelegramCommandHandler } from './telegram-command-handler.js';
 import { TelegramWorkerService } from './telegram-worker.service.js';
 import { MockTelegramBotApiTransport } from './telegram-bot-api.transport.js';
 import type { TelegramInboxRepository } from './telegram-inbox.repository.js';
@@ -188,4 +189,64 @@ describe.each(['sendMessage', 'answerCallbackQuery', 'answerThenSend'] as const)
     expect(inbox.scheduleRetry).not.toHaveBeenCalled();
     expect(inbox.fail).not.toHaveBeenCalled();
   });
+});
+
+it('dispatches real handler plans across repeated lost acknowledgements', async () => {
+  const row = baseRow({
+    updateType: 'callback_query', eventType: 'callback.language', callbackQueryId: 'cb',
+    payload: { kind: 'language_callback', language: 'ru' },
+  });
+  const inbox = makeInbox(row);
+  const transport = new MockTelegramBotApiTransport();
+  const chat = {
+    applyLanguagePreference: vi.fn().mockResolvedValue({ applied: true, changed: true }),
+  } as unknown as TelegramChatRepository;
+  const handler = createTelegramCommandHandler(chat);
+  const legacy = vi.fn();
+  const worker = new TelegramWorkerService(inbox, chat, { transport, handler, postCommitReply: legacy });
+  for (let n = 0; n < 12; n++) {
+    const callbackQueryId = 'cb-' + n;
+    vi.mocked(inbox.claimNext).mockResolvedValueOnce({ ...row, updateId: BigInt(n + 1), callbackQueryId });
+    transport.enqueueResult({ outcome: 'ambiguous', reasonCode: 'timeout' });
+    expect((await worker.runOnce()).kind).toBe('processed');
+    expect(transport.calls[n]).toEqual({ method: 'answerCallbackQuery', request: { callbackQueryId } });
+  }
+  expect(transport.calls).toHaveLength(12);
+  expect(chat.applyLanguagePreference).toHaveBeenCalledTimes(12);
+  expect(inbox.scheduleRetry).not.toHaveBeenCalled();
+  expect(legacy).not.toHaveBeenCalled();
+});
+
+it('withholds a real command reply until the completion promise resolves', async () => {
+  const inbox = makeInbox(baseRow({ eventType: 'command.help', payload: { kind: 'command', command: 'help' } }));
+  const transport = new MockTelegramBotApiTransport();
+  const chat = {
+    recordInteraction: vi.fn().mockResolvedValue({ language: 'ru', botStartedAt: null }),
+  } as unknown as TelegramChatRepository;
+  let ready!: () => void;
+  let commit!: () => void;
+  const planned = new Promise<void>(resolve => { ready = resolve; });
+  const completion = new Promise<void>(resolve => { commit = resolve; });
+  vi.mocked(inbox.completeWithDomain).mockImplementation(async (_fence, mutate) => {
+    const plan = await mutate({} as Parameters<typeof mutate>[0], {} as Parameters<typeof mutate>[1]);
+    ready();
+    await completion;
+    return plan;
+  });
+  const worker = new TelegramWorkerService(inbox, chat, {
+    handler: createTelegramCommandHandler(chat), transport,
+  });
+  const running = worker.runOnce();
+  await planned;
+  try {
+    expect(chat.recordInteraction).toHaveBeenCalledOnce();
+    expect(transport.calls).toHaveLength(0);
+  } finally {
+    commit();
+    await running;
+  }
+  expect((await running).kind).toBe('processed');
+  expect(transport.calls).toEqual([{
+    method: 'sendMessage', request: { chatId: 42, text: expect.stringContaining('Помощь') },
+  }]);
 });
