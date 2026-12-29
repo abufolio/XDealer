@@ -7,7 +7,8 @@ import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramWorkerService } from './telegram-worker.service.js';
 import { MockTelegramBotApiTransport } from './telegram-bot-api.transport.js';
 import { createTelegramCommandHandler } from './telegram-command-handler.js';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { TelegramPollerService } from './telegram-poller.service.js';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApplication } from '../app.factory.js';
 import { loadConfig, validateConfig } from '../config/env.js';
@@ -128,7 +129,25 @@ describe('Phase 1B.8A owner isolation on disposable PostgreSQL', () => {
 
   it('P06 owner change prevents pending language mutation and replay', async () => {
     await submit(callback);
-    expect((await worker(OTHER).runOnce()).kind).toBe('failed');
+    // Restart with a different owner. Exercise the actual Nest factory and poller wiring.
+    const config = loadConfig({
+      ...ENV, TELEGRAM_OWNER_USER_ID: String(OTHER), TELEGRAM_POLLER_ENABLED: 'true',
+    });
+    try {
+      const restarted = await createApplication(config, createAppLogger(config), {
+        testMode: true, telegramPollerTransport: transport,
+      });
+      try {
+        await restarted.init();
+        const poller = restarted.get(TelegramPollerService);
+        await vi.waitFor(() => expect(poller.getStatus().failedCount).toBe(1), { timeout: 5000 });
+        expect(await row()).toMatchObject({ status: 'failed', lastErrorCode: 'telegram_owner_unauthorized' });
+      } finally {
+        await restarted.close();
+      }
+    } finally {
+      loadConfig({ ...ENV, TELEGRAM_OWNER_USER_ID: String(OWNER) });
+    }
     expect((await worker().runOnce()).kind).toBe('idle');
     expect(await db.telegramChat.count()).toBe(0);
     expect(transport.calls).toHaveLength(0);
@@ -157,11 +176,13 @@ describe('Phase 1B.8A owner isolation on disposable PostgreSQL', () => {
   it('P09 cancelling delivery leaves a committed update terminal', async () => {
     await submit();
     let calls = 0;
+    let cancelled = false;
     const adapter = new FetchTelegramBotApiTransport({
       botToken: 'synthetic', ownerUserId: OWNER,
       fetch: async (_url, init) => {
         calls++;
         adapter.shutdown();
+        cancelled = init?.signal?.aborted === true;
         init?.signal?.throwIfAborted();
         return new Response(null, { status: 500 });
       },
@@ -171,6 +192,7 @@ describe('Phase 1B.8A owner isolation on disposable PostgreSQL', () => {
     });
     expect((await service.runOnce()).kind).toBe('processed');
     expect(calls).toBe(1);
+    expect(cancelled).toBe(true);
     expect(adapter.activeRequestCount).toBe(0);
     expect(await row()).toMatchObject({ status: 'processed', nextAttemptAt: null });
   });
