@@ -31,6 +31,7 @@ export interface AppModuleOptions {
 export class AppModule {
   static register(options: AppModuleOptions = {}): DynamicModule {
     const config = getConfig();
+    const owner = config.telegram.ownerUserId ?? options.telegramPollerOwnerUserId;
     const telegramImports = config.telegram.enabled
       ? [
           TelegramModule.register({
@@ -43,8 +44,8 @@ export class AppModule {
             ...(options.telegramPollerTransport !== undefined
               ? { pollerTransport: options.telegramPollerTransport }
               : {}),
-            ...(options.telegramPollerOwnerUserId !== undefined
-              ? { pollerOwnerUserId: options.telegramPollerOwnerUserId }
+            ...(owner !== undefined
+              ? { pollerOwnerUserId: owner }
               : {}),
           }),
         ]

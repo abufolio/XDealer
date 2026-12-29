@@ -63,7 +63,7 @@ export function parseTelegramOwnerUserId(value: unknown): TelegramOwnerParseResu
 }
 
 export function isTelegramOwnerUserId(value: unknown): value is number {
-  return parseTelegramOwnerUserId(value).ok;
+  return typeof value === 'number' && parseTelegramOwnerUserId(value).ok;
 }
 
 export function isTelegramPrivateChatType(value: unknown): boolean {
@@ -79,43 +79,21 @@ interface NormalizedIdentity {
   readonly hasChat: boolean;
 }
 
-function readPositiveInteger(value: unknown): number | undefined {
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
-    return value;
-  }
-  if (typeof value === 'string' && /^[1-9][0-9]*$/.test(value)) {
-    const parsed = Number(value);
-    if (Number.isSafeInteger(parsed) && parsed > 0) {
-      return parsed;
-    }
-  }
-  return undefined;
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
 }
 
 function normalizeMessageIdentity(input: unknown): NormalizedIdentity {
-  const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
-  const message =
-    typeof record.message === 'object' && record.message !== null
-      ? (record.message as Record<string, unknown>)
-      : record;
-  const from =
-    typeof message.from === 'object' && message.from !== null
-      ? (message.from as Record<string, unknown>)
-      : typeof record.from === 'object' && record.from !== null
-        ? (record.from as Record<string, unknown>)
-        : undefined;
-  const chat =
-    typeof message.chat === 'object' && message.chat !== null
-      ? (message.chat as Record<string, unknown>)
-      : typeof record.chat === 'object' && record.chat !== null
-        ? (record.chat as Record<string, unknown>)
-        : undefined;
-
+  const record = asRecord(input);
+  const message = record?.message === undefined ? record : asRecord(record.message);
+  const from = asRecord(message?.from);
+  const chat = asRecord(message?.chat);
   return {
-    fromId: from === undefined ? undefined : readPositiveInteger(from.id),
-    chatId: chat === undefined ? undefined : readPositiveInteger(chat.id),
+    fromId: isTelegramOwnerUserId(from?.id) ? from.id : undefined,
+    chatId: isTelegramOwnerUserId(chat?.id) ? chat.id : undefined,
     chatType: chat?.type,
-    isBot: from?.is_bot === true,
+    isBot: from?.is_bot !== false,
     hasSender: from !== undefined,
     hasChat: chat !== undefined,
   };
@@ -139,7 +117,8 @@ function normalizeCallbackIdentity(input: unknown): {
   return {
     hasContext: message !== undefined,
     inlineOnly: callback.message === undefined && record.message === undefined,
-    identity: normalizeMessageIdentity({ from: callback.from, chat: message?.chat, message }),
+    // The original keyboard message was sent by the bot. Only the callback actor counts.
+    identity: normalizeMessageIdentity({ from: callback.from, chat: message?.chat }),
   };
 }
 
@@ -190,17 +169,13 @@ export function authorizeTelegramOwnerMessage(
   input: unknown,
   ownerUserId?: unknown,
 ): TelegramOwnerAuthorizationResult {
-  const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
-  const ownerId = ownerUserId === undefined ? record.ownerUserId ?? record.ownerId : ownerUserId;
-  return authorizeIdentity(parseOwner(ownerId), normalizeMessageIdentity(input));
+  return authorizeIdentity(parseOwner(ownerUserId), normalizeMessageIdentity(input));
 }
 
 export function authorizeTelegramOwnerCallback(
   input: unknown,
   ownerUserId?: unknown,
 ): TelegramOwnerAuthorizationResult {
-  const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
-  const ownerId = ownerUserId === undefined ? record.ownerUserId ?? record.ownerId : ownerUserId;
   const normalized = normalizeCallbackIdentity(input);
   if (!normalized.hasContext) {
     return {
@@ -208,7 +183,7 @@ export function authorizeTelegramOwnerCallback(
       reason: normalized.inlineOnly ? 'inline_callback' : 'missing_callback_context',
     };
   }
-  return authorizeIdentity(parseOwner(ownerId), normalized.identity);
+  return authorizeIdentity(parseOwner(ownerUserId), normalized.identity);
 }
 
 export function authorizeTelegramOwnerUpdate(
@@ -216,18 +191,19 @@ export function authorizeTelegramOwnerUpdate(
   ownerUserId?: unknown,
 ): TelegramOwnerAuthorizationResult {
   const record = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
-  const ownerId = ownerUserId === undefined ? record.ownerUserId ?? record.ownerId : ownerUserId;
-
-  if (record.callback_query !== undefined || record.kind === 'callback') {
-    return authorizeTelegramOwnerCallback(input, ownerId);
+  if (record.callback_query !== undefined && record.message !== undefined) {
+    return { allowed: false, reason: 'identity_mismatch' };
   }
-  if (record.message !== undefined || record.kind === 'message') {
-    return authorizeTelegramOwnerMessage(input, ownerId);
+  if (record.callback_query !== undefined) {
+    return authorizeTelegramOwnerCallback(input, ownerUserId);
+  }
+  if (record.message !== undefined) {
+    return authorizeTelegramOwnerMessage(input, ownerUserId);
   }
 
   // Allow callers to pass a pre-extracted identity object.
   if (record.from !== undefined || record.chat !== undefined) {
-    return authorizeTelegramOwnerMessage(input, ownerId);
+    return authorizeTelegramOwnerMessage(input, ownerUserId);
   }
 
   return { allowed: false, reason: 'missing_callback_context' };

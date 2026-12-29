@@ -182,7 +182,7 @@ export class TelegramWorkerService {
     }
 
     // Owner-only authorization is enforced before any domain mutation or reply.
-    if (this.#ownerPolicy?.isConfigured) {
+    if (this.#ownerPolicy !== undefined) {
       const authorization = this.#ownerPolicy.authorizeUpdate({
         message: {
           from: { id: Number(event.telegramUserId), is_bot: false },
@@ -415,7 +415,10 @@ export class TelegramWorkerService {
     const planProvided = plan !== undefined;
     if (planProvided && plan.kind !== 'none' && this.#transport) {
       try {
-        if (plan.kind === 'sendMessage' && this.#ownerPolicy?.isConfigured && !this.#ownerPolicy.isOwner(plan.message.chatId)) {
+        if (this.#ownerPolicy && plan.kind !== 'sendMessage' &&
+            (event.kind !== 'callback.language' || event.callbackQueryId !== plan.callback.callbackQueryId)) {
+          this.#log('telegram_post_commit_transport_destination_denied');
+        } else if (plan.kind === 'sendMessage' && this.#ownerPolicy?.isConfigured && !this.#ownerPolicy.isOwner(plan.message.chatId)) {
           this.#log('telegram_post_commit_transport_destination_denied');
         } else if (plan.kind === 'sendMessage') {
           const result = await this.#transport.sendMessage(plan.message);

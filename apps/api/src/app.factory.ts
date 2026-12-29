@@ -156,7 +156,7 @@ function createRegisteredAppModule(options: {
       ? { telegramPollerTransport: options.telegramPollerTransport }
       : {}),
     ...(options.telegramPollerOwnerUserId !== undefined
-      ? { pollerOwnerUserId: options.telegramPollerOwnerUserId }
+      ? { telegramPollerOwnerUserId: options.telegramPollerOwnerUserId }
       : {}),
   });
 }

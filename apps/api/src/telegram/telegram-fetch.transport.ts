@@ -1,3 +1,4 @@
+import { parseTelegramOwnerUserId } from './telegram-owner-policy.js';
 import type {
   TelegramAnswerCallbackQueryRequest,
   TelegramBotApiTransport,
@@ -25,24 +26,6 @@ export interface FetchTelegramBotApiTransportOptions {
 
 function isPositiveSafeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
-}
-
-function combineAbortSignals(signals: readonly AbortSignal[]): AbortSignal {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (signal.aborted) {
-      controller.abort(signal.reason);
-      return controller.signal;
-    }
-    signal.addEventListener(
-      'abort',
-      () => {
-        controller.abort(signal.reason);
-      },
-      { once: true },
-    );
-  }
-  return controller.signal;
 }
 
 function classifyNetworkError(error: unknown, timedOut: boolean): TelegramTransportResult {
@@ -94,6 +77,8 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
   readonly #allowedChatId: number | undefined;
   readonly #activeControllers = new Set<AbortController>();
 
+  #closed = false;
+
   constructor(
     optionsOrToken?:
       | string
@@ -101,57 +86,20 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
       | FetchTelegramBotApiTransportOptions,
     second?: FetchImplementation | FetchTelegramBotApiTransportOptions,
   ) {
-    let botToken: string | undefined;
-    let fetchImpl: FetchImplementation | undefined;
-    let timeoutMs = DEFAULT_TIMEOUT_MS;
-    let maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES;
-    let signal: AbortSignal | undefined;
-    let allowedChatId: unknown;
-
-    if (typeof optionsOrToken === 'string') {
-      botToken = optionsOrToken;
-      if (typeof second === 'function') {
-        fetchImpl = second;
-      } else if (second !== undefined) {
-        const opts = second as FetchTelegramBotApiTransportOptions;
-        fetchImpl = opts.fetch;
-        timeoutMs = opts.timeoutMs ?? timeoutMs;
-        maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
-        signal = opts.signal;
-        allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
-        botToken = opts.botToken ?? opts.token ?? botToken;
-      }
-    } else if (typeof optionsOrToken === 'function') {
-      fetchImpl = optionsOrToken;
-      botToken = process.env.TELEGRAM_BOT_TOKEN;
-      if (second !== undefined) {
-        const opts = second as FetchTelegramBotApiTransportOptions;
-        fetchImpl = opts.fetch ?? fetchImpl;
-        timeoutMs = opts.timeoutMs ?? timeoutMs;
-        maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
-        signal = opts.signal;
-        allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
-        botToken = opts.botToken ?? opts.token ?? botToken;
-      }
-    } else if (optionsOrToken !== undefined) {
-      const opts = optionsOrToken as FetchTelegramBotApiTransportOptions;
-      botToken = opts.botToken ?? opts.token;
-      fetchImpl = opts.fetch;
-      timeoutMs = opts.timeoutMs ?? timeoutMs;
-      maxResponseBytes = opts.maxResponseBytes ?? maxResponseBytes;
-      signal = opts.signal;
-      allowedChatId = opts.ownerUserId ?? opts.allowedChatId ?? allowedChatId;
-    }
-
-    if (botToken === undefined || botToken.trim() === '') {
-      botToken = process.env.TELEGRAM_BOT_TOKEN;
-    }
+    const opts = typeof optionsOrToken === 'object' ? optionsOrToken
+      : typeof second === 'object' ? second : {};
+    const botToken = opts.botToken ?? opts.token ??
+      (typeof optionsOrToken === 'string' ? optionsOrToken : undefined);
+    const fetchImpl = opts.fetch ?? (typeof optionsOrToken === 'function' ? optionsOrToken
+      : typeof second === 'function' ? second : undefined);
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const maxResponseBytes = opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
     if (botToken === undefined || botToken.trim() === '') {
       throw new Error('Telegram bot token is required for the live transport.');
     }
     this.#botToken = botToken;
 
-    const resolvedFetch = fetchImpl ?? globalThis.fetch;
+    const resolvedFetch = fetchImpl;
     if (typeof resolvedFetch !== 'function') {
       throw new Error('Fetch implementation is not available.');
     }
@@ -166,14 +114,14 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
       throw new Error('Telegram transport response limit must be a positive integer.');
     }
     this.#maxResponseBytes = maxResponseBytes;
-    this.#shutdownSignal = signal;
-    if (typeof allowedChatId === 'number' && Number.isSafeInteger(allowedChatId) && allowedChatId > 0) {
-      this.#allowedChatId = allowedChatId;
-    } else if (typeof allowedChatId === 'string' && /^[1-9][0-9]*$/.test(allowedChatId)) {
-      const parsed = Number(allowedChatId);
-      if (Number.isSafeInteger(parsed) && parsed > 0) {
-        this.#allowedChatId = parsed;
+    this.#shutdownSignal = opts.signal;
+    for (const key of ['ownerUserId', 'allowedChatId'] as const) {
+      if (!(key in opts)) continue;
+      const parsed = parseTelegramOwnerUserId(opts[key]);
+      if (!parsed.ok || (this.#allowedChatId !== undefined && parsed.value !== this.#allowedChatId)) {
+        throw new Error('Invalid Telegram destination policy.');
       }
+      this.#allowedChatId = parsed.value;
     }
   }
 
@@ -188,6 +136,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
   }
 
   shutdown(): void {
+    this.#closed = true;
     this.abortAll();
   }
 
@@ -224,6 +173,9 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
   }
 
   async #call(method: 'sendMessage' | 'answerCallbackQuery', payload: unknown): Promise<TelegramTransportResult> {
+    if (this.#closed || this.#shutdownSignal?.aborted) {
+      return { outcome: 'ambiguous', reasonCode: 'timeout' };
+    }
     const url = `${TELEGRAM_API_ORIGIN}/bot${this.#botToken}/${method}`;
 
     const controller = new AbortController();
@@ -233,101 +185,101 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
     this.#activeControllers.add(controller);
     try {
 
-    const signals: AbortSignal[] = [controller.signal];
-    if (this.#shutdownSignal !== undefined) {
-      signals.push(this.#shutdownSignal);
-    }
-    const signal = combineAbortSignals(signals);
-
-    let response: Response;
-    try {
-      response = await this.#fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(payload),
-        redirect: 'error',
-        signal,
-      });
-    } catch (error) {
-      clearTimeout(timer);
-      const timedOut =
-        controller.signal.aborted &&
-        !(this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted);
-      // If the external shutdown signal aborted, report cancellation as timeout-like ambiguity.
-      const externalCancelled = this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted;
-      if (externalCancelled) {
-        return { outcome: 'ambiguous', reasonCode: 'timeout' };
+      const signals: AbortSignal[] = [controller.signal];
+      if (this.#shutdownSignal !== undefined) {
+        signals.push(this.#shutdownSignal);
       }
-      return classifyNetworkError(error, timedOut || controller.signal.aborted);
-    }
+      const signal = AbortSignal.any(signals);
 
-    // Reject redirect responses defensively, even if fetch followed one.
-    if (response.redirected || (response.status >= 300 && response.status < 400)) {
-      clearTimeout(timer);
+      let response: Response;
       try {
-        await response.body?.cancel();
-      } catch {
-        // Ignore cancellation errors.
+        response = await this.#fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+          redirect: 'error',
+          signal,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        const timedOut =
+          controller.signal.aborted &&
+          !(this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted);
+        // If the external shutdown signal aborted, report cancellation as timeout-like ambiguity.
+        const externalCancelled = this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted;
+        if (externalCancelled) {
+          return { outcome: 'ambiguous', reasonCode: 'timeout' };
+        }
+        return classifyNetworkError(error, timedOut || controller.signal.aborted);
       }
-      return { outcome: 'permanent_failure', code: 'invalid_request' };
-    }
 
-    let text = '';
-    let bytes = 0;
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    try {
-      if (reader !== undefined) {
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) {
-            break;
-          }
-          const value = chunk.value;
-          bytes += value.byteLength;
-          if (bytes > this.#maxResponseBytes) {
-            try {
-              await reader.cancel();
-            } catch {
-              // Ignore cancellation errors.
+      // Reject redirect responses defensively, even if fetch followed one.
+      if (response.redirected || (response.status >= 300 && response.status < 400)) {
+        clearTimeout(timer);
+        try {
+          await response.body?.cancel();
+        } catch {
+          // Ignore cancellation errors.
+        }
+        return { outcome: 'permanent_failure', code: 'invalid_request' };
+      }
+
+      let text = '';
+      let bytes = 0;
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      try {
+        if (reader !== undefined) {
+          while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) {
+              break;
             }
+            const value = chunk.value;
+            bytes += value.byteLength;
+            if (bytes > this.#maxResponseBytes) {
+              try {
+                await reader.cancel();
+              } catch {
+                // Ignore cancellation errors.
+              }
+              clearTimeout(timer);
+              return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
+            }
+            text += decoder.decode(value, { stream: true });
+          }
+          text += decoder.decode();
+        } else {
+          const buffer = await response.arrayBuffer();
+          bytes = buffer.byteLength;
+          if (bytes > this.#maxResponseBytes) {
             clearTimeout(timer);
             return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
           }
-          text += decoder.decode(value, { stream: true });
+          text = new TextDecoder().decode(buffer);
         }
-        text += decoder.decode();
-      } else {
-        const buffer = await response.arrayBuffer();
-        bytes = buffer.byteLength;
-        if (bytes > this.#maxResponseBytes) {
-          clearTimeout(timer);
-          return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
+      } catch {
+        clearTimeout(timer);
+        const externalCancelled = this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted;
+        if (externalCancelled) {
+          return { outcome: 'ambiguous', reasonCode: 'timeout' };
         }
-        text = new TextDecoder().decode(buffer);
+        if (controller.signal.aborted) {
+          return { outcome: 'ambiguous', reasonCode: 'timeout' };
+        }
+        return { outcome: 'ambiguous', reasonCode: 'connection_reset' };
       }
-    } catch {
+
       clearTimeout(timer);
-      const externalCancelled = this.#shutdownSignal !== undefined && this.#shutdownSignal.aborted;
-      if (externalCancelled) {
-        return { outcome: 'ambiguous', reasonCode: 'timeout' };
+
+      let parsed: unknown;
+      try {
+        parsed = text === '' ? undefined : JSON.parse(text);
+      } catch {
+        return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
       }
-      if (controller.signal.aborted) {
-        return { outcome: 'ambiguous', reasonCode: 'timeout' };
-      }
-      return { outcome: 'ambiguous', reasonCode: 'connection_reset' };
-    }
 
-    clearTimeout(timer);
-
-    let parsed: unknown;
-    try {
-      parsed = text === '' ? undefined : JSON.parse(text);
-    } catch {
-      return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
-    }
-
-    return this.#classifyResponse(method, response.status, parsed);
+      return this.#classifyResponse(method, response.status, parsed);
     } finally {
       this.#activeControllers.delete(controller);
       clearTimeout(timer);

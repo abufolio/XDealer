@@ -33,20 +33,20 @@ const ENV_DISABLED: Record<string, string> = {
 const SECRET = ENV_OWNER.TELEGRAM_WEBHOOK_SECRET;
 const OWNER_UPDATE = JSON.stringify({
   update_id: 800,
-  message: { from: { id: 42 }, chat: { id: 42, type: 'private' }, text: '/start' },
+  message: { from: { id: 42, is_bot: false }, chat: { id: 42, type: 'private' }, text: '/start' },
 });
 const NON_OWNER_UPDATE = JSON.stringify({
   update_id: 801,
-  message: { from: { id: 7 }, chat: { id: 7, type: 'private' }, text: '/start' },
+  message: { from: { id: 7, is_bot: false }, chat: { id: 7, type: 'private' }, text: '/start' },
 });
 const IGNORED_UPDATE = JSON.stringify({ update_id: 802, edited_message: { text: '/start' } });
 const CALLBACK_UPDATE = JSON.stringify({
   update_id: 803,
   callback_query: {
     id: 'cb-1',
-    from: { id: 42 },
+    from: { id: 42, is_bot: false },
     data: 'lang:ru',
-    message: { chat: { id: 42, type: 'private' }, message_id: 1 },
+    message: { from: { id: 99, is_bot: true }, chat: { id: 42, type: 'private' }, message_id: 1 },
   },
 });
 
@@ -130,6 +130,30 @@ describe('Phase 1B.8A HTTP H01-H08 owner and ingress', () => {
     expect(await response.json()).toEqual({ ok: true });
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it.each([
+    { message: { from: { id: 42, is_bot: true }, chat: { id: 42, type: 'private' }, text: '/start' } },
+    { message: { from: { id: 7, is_bot: false }, chat: { id: 7, type: 'private' }, text: '/unknown' } },
+    { callback_query: { from: { id: 7, is_bot: false }, id: 'cb', data: 'lang:ru',
+      message: { from: { id: 42, is_bot: false }, chat: { id: 42, type: 'private' } } } },
+  ])('does not store unauthorized updates %#', async (update) => {
+    const accepted = vi.spyOn(TelegramInboxRepository.prototype, 'acceptUpdate').mockRejectedValue(new Error());
+    const ignored = vi.spyOn(TelegramInboxRepository.prototype, 'acceptIgnoredUpdate').mockRejectedValue(new Error());
+    try {
+      const response = await fetch(base + '/api/v1/telegram/webhook', {
+        method: 'POST',
+        headers: { 'X-Telegram-Bot-Api-Secret-Token': SECRET, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ update_id: 901, ...update }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true });
+      expect(accepted).not.toHaveBeenCalled();
+      expect(ignored).not.toHaveBeenCalled();
+    } finally {
+      accepted.mockRestore();
+      ignored.mockRestore();
     }
   });
 

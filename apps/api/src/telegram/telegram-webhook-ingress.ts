@@ -304,32 +304,21 @@ export async function validateTelegramWebhookIngress(
     return rejected(400, TELEGRAM_WEBHOOK_RESPONSES.invalidUpdate, 'invalid_json');
   }
 
+  if (input.ownerUserId !== undefined) {
+    const update = decoded.value;
+    if (typeof update !== 'object' || update === null || !('update_id' in update) ||
+        typeof update.update_id !== 'number' || !Number.isSafeInteger(update.update_id) || update.update_id <= 0) {
+      return rejected(400, TELEGRAM_WEBHOOK_RESPONSES.invalidUpdate, 'invalid_update');
+    }
+    // Gate ignored updates too, before extracting command payloads or retaining metadata.
+    if ((!('message' in update) && !('callback_query' in update)) ||
+        !authorizeTelegramOwnerUpdate(update, input.ownerUserId).allowed) {
+      return { kind: 'unauthorized', response: TELEGRAM_WEBHOOK_RESPONSES.ok };
+    }
+  }
+
   const normalization = normalizeTelegramUpdate(decoded.value);
   if (normalization.status === 'accepted') {
-    if (input.ownerUserId !== undefined) {
-      const event = normalization.event;
-      const identityInput =
-        event.updateType === 'callback_query'
-          ? {
-              callback_query: {
-                from: { id: event.telegramUserId, is_bot: false },
-                message: { chat: { id: event.chatId, type: 'private' } },
-              },
-            }
-          : {
-              message: {
-                from: { id: event.telegramUserId, is_bot: false },
-                chat: { id: event.chatId, type: 'private' },
-              },
-            };
-      const authorization = authorizeTelegramOwnerUpdate(identityInput, input.ownerUserId);
-      if (!authorization.allowed) {
-        return {
-          kind: 'unauthorized',
-          response: TELEGRAM_WEBHOOK_RESPONSES.ok,
-        };
-      }
-    }
     return {
       kind: 'accepted',
       event: normalization.event,

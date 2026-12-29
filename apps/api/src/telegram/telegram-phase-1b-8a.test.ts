@@ -551,3 +551,37 @@ describe('Phase 1B.8A U32-U35 worker and adversarial', () => {
     expect(policy.isConfigured).toBe(false);
   });
 });
+
+describe('offline owner boundary', () => {
+  it('never takes owner configuration from a webhook', () => {
+    const message = { from: { id: 42, is_bot: false }, chat: { id: 42, type: 'private' } };
+    expect(authorizeTelegramOwnerUpdate({ ownerId: 42, message }).allowed).toBe(false);
+    expect(new TelegramOwnerPolicy().authorizeMessage({ ownerUserId: 42, message }).allowed).toBe(false);
+  });
+
+  it('uses the callback actor even when the keyboard was authored by a bot', () => {
+    const message = { from: { id: 99, is_bot: true }, chat: { id: 42, type: 'private' } };
+    const policy = new TelegramOwnerPolicy(42);
+    expect(policy.authorizeCallback({ from: { id: 42, is_bot: false }, message }).allowed).toBe(true);
+    expect(policy.authorizeCallback({ from: { id: 7, is_bot: false }, message }).allowed).toBe(false);
+  });
+
+  it('rejects invalid or conflicting destination restrictions and implicit network access', () => {
+    const opts = { botToken: 'synthetic', fetch: vi.fn() };
+    for (const ownerUserId of [null, '', 0, 2 ** 52, '42x']) {
+      expect(() => new FetchTelegramBotApiTransport({ ...opts, ownerUserId })).toThrow();
+    }
+    expect(() => new FetchTelegramBotApiTransport({ ...opts, ownerUserId: 42, allowedChatId: 7 })).toThrow();
+    expect(() => new FetchTelegramBotApiTransport({ botToken: 'synthetic' })).toThrow();
+    expect(opts.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not start another request after shutdown', async () => {
+    const fetch = vi.fn();
+    const transport = new FetchTelegramBotApiTransport({ botToken: 'synthetic', fetch });
+    transport.shutdown();
+    await transport.sendMessage({ chatId: 42, text: 'test' });
+    await transport.answerCallbackQuery({ callbackQueryId: 'test' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
