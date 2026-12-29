@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import {
   MOCK_DEALER_B_ID,
+  MOCK_OFFER_A_ID,
   MOCK_PRODUCT_ID,
   MOCK_STORE_ID,
   company,
@@ -67,7 +68,10 @@ test('store compares product offers from multiple dealers', async ({ page }) => 
   await expect(page.getByText('Second Dealer')).toBeVisible();
   await expect(page.getByText('12 500,00 UZS')).toBeVisible();
   await expect(page.getByText('14 000,00 UZS')).toBeVisible();
-  await expect(page.locator('.offer-comparison-card')).toHaveCount(2);
+  const offers = page.locator('.offer-comparison-card');
+  await expect(offers).toHaveCount(2);
+  await expect(offers.filter({ hasText: 'Dealer Co' })).toContainText('1 388,888889 UZS');
+  await expect(offers.filter({ hasText: 'Second Dealer' })).toContainText('9 333,333333 UZS');
   await expect(page.getByText('1 litr uchun').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telefon', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Telegram', exact: true })).toBeVisible();
@@ -124,9 +128,12 @@ test('store search honors 429 Retry-After', async ({ page }) => {
 });
 
 test('store contact success reveals the destination once', async ({ page }) => {
+  const contacts: string[] = [];
   await openStoreOffers(page, {
-    'POST /companies/:id/offers/:offerId/contact': () =>
-      json({ data: contactInitiation() }, 201),
+    'POST /companies/:id/offers/:offerId/contact': ({ path }) => {
+      contacts.push(path);
+      return json({ data: contactInitiation() }, 201);
+    },
   });
 
   await page.getByRole('button', { name: 'Telefon', exact: true }).first().click();
@@ -135,10 +142,13 @@ test('store contact success reveals the destination once', async ({ page }) => {
   await expect(
     dialog.getByRole('heading', { name: 'Aloqa ma’lumotini olishni tasdiqlang' }),
   ).toBeVisible();
+  expect(contacts).toHaveLength(0);
+  await expect(page.getByText('+998900000002')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Aloqani tasdiqlash' }).click();
 
   await expect(page.getByText('Aloqa ma’lumotlari tayyor')).toBeVisible();
   await expect(page.getByText('+998900000002')).toBeVisible();
+  expect(contacts).toEqual([`/companies/${MOCK_STORE_ID}/offers/${MOCK_OFFER_A_ID}/contact`]);
   await expect(
     page.getByRole('link', { name: 'Qo‘ng‘iroq qilish' }),
   ).toHaveAttribute('href', 'tel:+998900000002');
@@ -234,4 +244,22 @@ test('a 403 on the selected company does not switch company automatically', asyn
   await page.waitForTimeout(300);
   expect(new URL(page.url()).pathname).toBe(`/store/${MOCK_STORE_ID}`);
   expect(api.requests.some((request) => request.path.includes(MOCK_DEALER_B_ID))).toBe(false);
+});
+
+test('store contact closes confirmation during the server cooldown', async ({ page }) => {
+  let attempts = 0;
+  await openStoreOffers(page, {
+    'POST /companies/:id/offers/:offerId/contact': () => {
+      attempts++;
+      return errorReply(429, 'CONTACT_RATE_LIMITED', 'Too many requests.', { 'Retry-After': '60' });
+    },
+  });
+  const phone = page.getByRole('button', { name: 'Telefon', exact: true });
+  await phone.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Aloqani tasdiqlash' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(phone).toBeDisabled();
+  await expect(page.getByText(/Iltimos, \d+ soniyadan keyin qayta urinib ko‘ring\./).first()).toBeVisible();
+  expect(attempts).toBe(1);
 });

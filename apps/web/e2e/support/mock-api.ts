@@ -134,6 +134,9 @@ export function dealerCompany(overrides: Record<string, unknown> = {}) {
   });
 }
 
+// A 12,500 UZS box contains six 1.5 L bottles. API amounts use six decimals per liter.
+const BOX_PRICE_PER_LITER = '1388.888889';
+
 export function searchProduct(overrides: Record<string, unknown> = {}) {
   return {
     id: MOCK_PRODUCT_ID,
@@ -150,7 +153,7 @@ export function searchProduct(overrides: Record<string, unknown> = {}) {
     dealerCount: 2,
     comparisonBasis: 'per_liter',
     lowestNormalizedPrice: {
-      amount: '8333.33',
+      amount: BOX_PRICE_PER_LITER,
       currency: 'UZS',
       basis: 'per_liter',
     },
@@ -188,7 +191,7 @@ export function productOffersResponse(overrides: {
     id: MOCK_OFFER_B_ID,
     dealer: { companyId: MOCK_DEALER_B_ID, name: 'Second Dealer', logoUrl: null },
     price: { amount: '14000.00', currency: 'UZS', sellingUnit: 'piece', packQuantity: null },
-    normalizedPrice: { amount: '9333.33', currency: 'UZS', basis: 'per_liter' },
+    normalizedPrice: { amount: '9333.333333', currency: 'UZS', basis: 'per_liter' },
     contactChannels: { phone: false, telegram: true },
     minOrderQty: 1,
   })];
@@ -229,7 +232,7 @@ export function comparisonOffer(overrides: Record<string, unknown> = {}) {
     packQuantity: 6,
   };
   const normalizedPrice = (overrides['normalizedPrice'] as Record<string, unknown> | undefined) ?? {
-    amount: '8333.33',
+    amount: BOX_PRICE_PER_LITER,
     currency: 'UZS',
     basis: 'per_liter',
   };
@@ -267,7 +270,7 @@ export function dealerOfferView(overrides: Record<string, unknown> = {}) {
     lastConfirmedAt: MOCK_NOW,
     status: 'active',
     freshness: 'fresh',
-    normalizedPrice: '8333.33',
+    normalizedPrice: BOX_PRICE_PER_LITER,
     normalizedPriceBasis: 'per_liter',
     createdAt: MOCK_NOW,
     updatedAt: MOCK_NOW,
