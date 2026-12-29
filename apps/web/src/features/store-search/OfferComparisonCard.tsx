@@ -76,6 +76,10 @@ export function OfferComparisonCard({
 
   // Invalidate stale contact results when the offer context changes.
   useEffect(() => {
+    requestIdRef.current += 1;
+    setPending(false);
+    setDialogOpen(false);
+    setSelectedChannel(null);
     setResult(null);
     setContactError(null);
     setOfferUnavailable(false);
@@ -128,7 +132,7 @@ export function OfferComparisonCard({
   }, []);
 
   const submitContact = useCallback(async () => {
-    if (selectedChannel === null || pending || !companyId || !productId) {
+    if (selectedChannel === null || pending || cooldownRemaining > 0 || offerUnavailable || !companyId || !productId) {
       return;
     }
     const requestId = requestIdRef.current + 1;
@@ -154,6 +158,9 @@ export function OfferComparisonCard({
       if (requestIdRef.current !== requestId) {
         return;
       }
+      // Surface the error on the card and require a fresh confirmation before retrying.
+      setDialogOpen(false);
+      setSelectedChannel(null);
       if (isApiError(caught)) {
         setContactError(caught);
         if (caught.status === 404) {
@@ -199,6 +206,8 @@ export function OfferComparisonCard({
   }, [
     client,
     companyId,
+    cooldownRemaining,
+    offerUnavailable,
     offer.id,
     onRefreshOffers,
     pending,

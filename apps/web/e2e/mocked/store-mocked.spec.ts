@@ -235,3 +235,21 @@ test('a 403 on the selected company does not switch company automatically', asyn
   expect(new URL(page.url()).pathname).toBe(`/store/${MOCK_STORE_ID}`);
   expect(api.requests.some((request) => request.path.includes(MOCK_DEALER_B_ID))).toBe(false);
 });
+
+test('store contact closes confirmation during the server cooldown', async ({ page }) => {
+  let attempts = 0;
+  await openStoreOffers(page, {
+    'POST /companies/:id/offers/:offerId/contact': () => {
+      attempts++;
+      return errorReply(429, 'CONTACT_RATE_LIMITED', 'Too many requests.', { 'Retry-After': '60' });
+    },
+  });
+  const phone = page.getByRole('button', { name: 'Telefon', exact: true });
+  await phone.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Aloqani tasdiqlash' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(phone).toBeDisabled();
+  await expect(page.getByText(/Iltimos, \d+ soniyadan keyin qayta urinib ko‘ring\./).first()).toBeVisible();
+  expect(attempts).toBe(1);
+});

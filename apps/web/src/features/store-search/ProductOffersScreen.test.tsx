@@ -710,6 +710,26 @@ describe('contact initiation', () => {
     await screen.findByText('+998901112233');
   });
 
+  it('closes confirmation and blocks another contact during Retry-After', async () => {
+    establish();
+    const user = userEvent.setup();
+    const offer = makeOffer({ contactChannels: { phone: true, telegram: true } });
+    const { client, calls } = makeClient((call) => call.url.includes('/contact')
+      ? errorResponse(429, 'CONTACT_RATE_LIMITED', { headers: { 'retry-after': '30' } })
+      : offersResponse([offer]));
+    renderOffers(client);
+    await screen.findByText('Diler A');
+    const phone = screen.getByRole('button', { name: uz.contact.phone });
+    await user.click(phone);
+    await user.click(screen.getByRole('button', { name: uz.contact.confirmContact }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(phone).toBeDisabled();
+    const telegram = screen.getByRole('button', { name: uz.contact.telegram });
+    expect(telegram).toBeDisabled();
+    await user.click(telegram);
+    expect(calls.filter((call) => call.url.includes('/contact'))).toHaveLength(1);
+  });
+
   it('does not replay a contact request after a network failure', async () => {
     establish();
     const user = userEvent.setup();
