@@ -19,6 +19,7 @@ export default defineConfig({
       'src/telegram/telegram-schema.pg.test.ts',
       'src/telegram/telegram-repositories.pg.test.ts',
       'src/telegram/telegram-webhook.pg.test.ts',
+      'src/telegram/telegram-phase-1b-8a.pg.test.ts',
       'src/telegram/telegram-worker.pg.test.ts',
       'src/telegram/telegram-poller.pg.test.ts',
       'src/telegram/telegram-command-handler.pg.test.ts',

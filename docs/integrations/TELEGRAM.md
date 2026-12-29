@@ -169,7 +169,7 @@ Phase 1B.8A adds an offline Node 24 fetch transport and default-deny owner autho
 
 - Dedicated unit scenarios: U01-U35 in `apps/api/src/telegram/telegram-phase-1b-8a.test.ts`.
 - Dedicated HTTP scenarios: H01-H14 in `apps/api/src/telegram/telegram-phase-1b-8a-http.test.ts`.
-- Prepared PostgreSQL scenarios: P01-P14 in `apps/api/src/telegram/telegram-phase-1b-8a.pg.test.ts` (skipped locally).
+- Registered PostgreSQL scenarios: P01-P14 in `apps/api/src/telegram/telegram-phase-1b-8a.pg.test.ts` (disposable integration suite only).
 - All automated tests use synthetic credentials and injected fetch mocks. No real Telegram API call is made.
 
 ### Remaining limitations

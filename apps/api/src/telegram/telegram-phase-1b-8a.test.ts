@@ -585,3 +585,12 @@ describe('offline owner boundary', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+it('does not confirm malformed callback results', async () => {
+  const transport = new FetchTelegramBotApiTransport({
+    botToken: 'synthetic', fetch: async () => makeResponse({ ok: true, result: false }),
+  });
+  expect(await transport.answerCallbackQuery({ callbackQueryId: 'cb' })).toEqual({
+    outcome: 'ambiguous', reasonCode: 'unknown_response',
+  });
+});

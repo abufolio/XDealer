@@ -305,7 +305,7 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
         }
         return { outcome: 'ambiguous', reasonCode: 'unknown_response' };
       }
-      return { outcome: 'callback_answered' };
+      return record.result === true ? { outcome: 'callback_answered' } : { outcome: 'ambiguous', reasonCode: 'unknown_response' };
     }
 
     // Conflicting success envelope on an HTTP error is not trusted.
