@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { AppHeader } from '../../components/app/AppHeader';
 import {
@@ -60,7 +60,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
   const [offer, setOffer] = useState<OfferView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken] = useState(0);
+  const viewGenerationRef = useRef(0);
 
   // Form state.
   const [price, setPrice] = useState('');
@@ -79,6 +79,21 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
   const [archiveOpen, setArchiveOpen] = useState(false);
 
   const hasSession = session.accessToken !== null;
+
+  // Clear view state before loading another company or offer. In-flight
+  // mutation responses from the previous view are ignored by generation.
+  useEffect(() => {
+    viewGenerationRef.current += 1;
+    setOffer(null);
+    setError(null);
+    setMutationError(null);
+    setMutationUncertain(false);
+    setConfirmOpen(false);
+    setArchiveOpen(false);
+    setSaving(false);
+    setConfirming(false);
+    setArchiving(false);
+  }, [companyId, offerId]);
 
   useEffect(() => {
     if (!hasSession) return;
@@ -117,7 +132,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [client, companyId, offerId, hasSession, reloadToken, locale, dict.apiErrors.generic]);
+  }, [client, companyId, offerId, hasSession, locale, dict.apiErrors.generic]);
 
   const canManage = company !== null && (company.status === 'pending' || company.status === 'verified');
   const companyPending = company?.status === 'pending';
@@ -145,6 +160,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
       return;
     }
 
+    const generation = viewGenerationRef.current;
     setSaving(true);
     try {
       const updated = await updateOffer(
@@ -160,6 +176,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
         },
         { ...(client !== undefined ? { client } : {}) },
       );
+      if (viewGenerationRef.current !== generation) return;
       setOffer(updated);
       setPrice(updated.price);
       setSellingUnit(updated.sellingUnit === 'box' ? 'box' : 'piece');
@@ -168,6 +185,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
       setAvailabilityStatus(updated.availabilityStatus === 'out_of_stock' ? 'out_of_stock' : 'in_stock');
       setPriceValidUntil(updated.priceValidUntil ?? '');
     } catch (caught) {
+      if (viewGenerationRef.current !== generation) return;
       if (isApiError(caught)) {
         if (caught.status === 0) {
           setMutationUncertain(true);
@@ -178,20 +196,23 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
         setMutationError(dict.apiErrors.generic);
       }
     } finally {
-      setSaving(false);
+      if (viewGenerationRef.current === generation) setSaving(false);
     }
   }
 
   async function handleConfirm(): Promise<void> {
-    if (confirming) return;
+    if (confirming || !canManage) return;
+    const generation = viewGenerationRef.current;
     setConfirming(true);
     setMutationError(null);
     setMutationUncertain(false);
     setConfirmOpen(false);
     try {
       const updated = await confirmOffer(companyId, offerId, { ...(client !== undefined ? { client } : {}) });
+      if (viewGenerationRef.current !== generation) return;
       setOffer(updated);
     } catch (caught) {
+      if (viewGenerationRef.current !== generation) return;
       if (isApiError(caught)) {
         if (caught.status === 0) setMutationUncertain(true);
         setMutationError(getLocalizedApiErrorMessage(caught, locale));
@@ -200,20 +221,23 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
         setMutationError(dict.apiErrors.generic);
       }
     } finally {
-      setConfirming(false);
+      if (viewGenerationRef.current === generation) setConfirming(false);
     }
   }
 
   async function handleArchive(): Promise<void> {
-    if (archiving) return;
+    if (archiving || offer?.status !== 'active') return;
+    const generation = viewGenerationRef.current;
     setArchiving(true);
     setMutationError(null);
     setMutationUncertain(false);
     setArchiveOpen(false);
     try {
       const updated = await archiveOffer(companyId, offerId, { ...(client !== undefined ? { client } : {}) });
+      if (viewGenerationRef.current !== generation) return;
       setOffer(updated);
     } catch (caught) {
+      if (viewGenerationRef.current !== generation) return;
       if (isApiError(caught)) {
         if (caught.status === 0) setMutationUncertain(true);
         setMutationError(getLocalizedApiErrorMessage(caught, locale));
@@ -222,34 +246,7 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
         setMutationError(dict.apiErrors.generic);
       }
     } finally {
-      setArchiving(false);
-    }
-  }
-
-  async function handleAvailabilityChange(next: 'in_stock' | 'out_of_stock'): Promise<void> {
-    if (saving) return;
-    setSaving(true);
-    setMutationError(null);
-    setMutationUncertain(false);
-    try {
-      const updated = await updateOffer(
-        companyId,
-        offerId,
-        { availabilityStatus: next },
-        { ...(client !== undefined ? { client } : {}) },
-      );
-      setOffer(updated);
-      setAvailabilityStatus(updated.availabilityStatus === 'out_of_stock' ? 'out_of_stock' : 'in_stock');
-    } catch (caught) {
-      if (isApiError(caught)) {
-        if (caught.status === 0) setMutationUncertain(true);
-        setMutationError(getLocalizedApiErrorMessage(caught, locale));
-      } else {
-        setMutationUncertain(true);
-        setMutationError(dict.apiErrors.generic);
-      }
-    } finally {
-      setSaving(false);
+      if (viewGenerationRef.current === generation) setArchiving(false);
     }
   }
 
@@ -422,14 +419,6 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
               >
                 {dict.dealer.confirm}
               </Button>
-              <Select
-                value={availabilityStatus}
-                disabled={!canManage || saving}
-                onChange={(event) => void handleAvailabilityChange(event.target.value === 'out_of_stock' ? 'out_of_stock' : 'in_stock')}
-              >
-                <option value="in_stock">{dict.offers.inStock}</option>
-                <option value="out_of_stock">{dict.offers.outOfStock}</option>
-              </Select>
               <Button
                 variant="danger"
                 onClick={() => setArchiveOpen(true)}
