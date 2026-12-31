@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company, DealerOffer, Product } from '../generated/prisma/client.js';
 import { AvailabilityStatus, CompanyStatus, CompanyType, MemberStatus, ProductBaseUnit, ProductDimension, ProductStatus, SellingUnit } from '../generated/prisma/enums.js';
@@ -18,6 +18,7 @@ function makeRepository() {
     findActiveMembership: vi.fn(),
     findProductById: vi.fn(),
     findOfferById: vi.fn(),
+    lockAndFindOffer: vi.fn(),
     findActiveOffer: vi.fn(),
     listOffers: vi.fn(),
     createOffer: vi.fn(),
@@ -27,6 +28,7 @@ function makeRepository() {
 }
 
 const COMPANY_ID = '11111111-1111-4111-8111-111111111111';
+const OFFER_ID = '11111111-1111-4111-8111-111111111111';
 const USER_ID = '22222222-2222-4222-8222-222222222222';
 const PRODUCT_ID = '55555555-5555-4555-8555-555555555555';
 
@@ -217,6 +219,54 @@ describe('DealerOffersService unit', () => {
 
     const result = await service.getOffer(COMPANY_ID, '11111111-1111-4111-8111-111111111111', USER_ID);
     expect(result.data.freshness).toBe('stale');
+  });
+
+  it('locks the offer row and rejects an archived edit', async () => {
+    repository.lockAndFindOffer.mockResolvedValue({
+      id: OFFER_ID,
+      companyId: COMPANY_ID,
+      productId: PRODUCT_ID,
+      status: 'archived',
+    });
+
+    await expect(
+      service.updateOffer(COMPANY_ID, OFFER_ID, USER_ID, { price: '11.00' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.lockAndFindOffer).toHaveBeenCalledWith(OFFER_ID, undefined);
+    expect(repository.findOfferById).not.toHaveBeenCalled();
+    expect(repository.updateOffer).not.toHaveBeenCalled();
+  });
+
+  it('locks the offer row for archive and confirm', async () => {
+    const p = product(ProductDimension.count, '1', ProductBaseUnit.piece);
+    const active = {
+      id: OFFER_ID,
+      companyId: COMPANY_ID,
+      productId: PRODUCT_ID,
+      price: new Prisma.Decimal('10.00'),
+      currency: 'UZS',
+      sellingUnit: SellingUnit.piece,
+      packQuantity: null,
+      minOrderQty: 1,
+      availabilityStatus: AvailabilityStatus.in_stock,
+      priceValidUntil: null,
+      lastConfirmedAt: new Date('2026-12-20T10:00:00.000Z'),
+      status: 'active',
+      createdAt: new Date('2026-12-20T10:00:00.000Z'),
+      updatedAt: new Date('2026-12-20T10:00:00.000Z'),
+    } as unknown as DealerOffer;
+    repository.findProductById.mockResolvedValue(p);
+    repository.lockAndFindOffer.mockResolvedValue(active);
+    repository.updateOffer.mockResolvedValue({ ...active, status: 'archived' });
+
+    const archived = await service.archiveOffer(COMPANY_ID, OFFER_ID, USER_ID);
+    expect(archived.data.status).toBe('archived');
+    expect(repository.lockAndFindOffer).toHaveBeenCalledWith(OFFER_ID, undefined);
+
+    repository.lockAndFindOffer.mockResolvedValue({ ...active, status: 'archived' });
+    await expect(
+      service.confirmOffer(COMPANY_ID, OFFER_ID, USER_ID),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   describe('public eligibility fail-closed', () => {

@@ -506,7 +506,7 @@ describe('dealer offers PostgreSQL integration', () => {
       },
     });
 
-    const originalFindOfferById = repository.findOfferById.bind(repository);
+    const originalLockAndFindOffer = repository.lockAndFindOffer.bind(repository);
     let mutationLockedResolve!: () => void;
     const mutationLocked = new Promise<void>((resolve) => {
       mutationLockedResolve = resolve;
@@ -517,8 +517,8 @@ describe('dealer offers PostgreSQL integration', () => {
     });
     let mutationSettled = false;
 
-    repository.findOfferById = async (id, tx) => {
-      const offer = await originalFindOfferById(id, tx);
+    repository.lockAndFindOffer = async (id, tx) => {
+      const offer = await originalLockAndFindOffer(id, tx);
       mutationLockedResolve();
       await mutationGate;
       return offer;
@@ -589,7 +589,85 @@ describe('dealer offers PostgreSQL integration', () => {
       expect(memberRow?.status).toBe(MemberStatus.removed);
     } finally {
       releaseMutation();
-      repository.findOfferById = originalFindOfferById;
+      repository.lockAndFindOffer = originalLockAndFindOffer;
+    }
+  });
+
+  it('serializes concurrent edit and archive on the same offer', async () => {
+    const created = await service.createOffer(COMPANY_ID, USER_ID, {
+      productId: PRODUCT_ID,
+      price: '10.00',
+      sellingUnit: SellingUnit.piece,
+      minOrderQty: 1,
+      availabilityStatus: AvailabilityStatus.in_stock,
+    });
+
+    const originalLockAndFindOffer = repository.lockAndFindOffer.bind(repository);
+    let firstCall = true;
+    let updateLockedResolve!: () => void;
+    const updateLocked = new Promise<void>((resolve) => {
+      updateLockedResolve = resolve;
+    });
+    let releaseUpdate!: () => void;
+    const updateGate = new Promise<void>((resolve) => {
+      releaseUpdate = resolve;
+    });
+    repository.lockAndFindOffer = async (id, tx) => {
+      const offer = await originalLockAndFindOffer(id, tx);
+      if (firstCall) {
+        firstCall = false;
+        updateLockedResolve();
+        await updateGate;
+      }
+      return offer;
+    };
+
+    try {
+      const updatePromise = service.updateOffer(COMPANY_ID, created.data.id, USER_ID, {
+        price: '11.00',
+      });
+      await updateLocked;
+
+      let archiveSettled = false;
+      const archivePromise = service
+        .archiveOffer(COMPANY_ID, created.data.id, USER_ID)
+        .finally(() => {
+          archiveSettled = true;
+        });
+
+      const deadline = Date.now() + 10_000;
+      let blocked = false;
+      while (Date.now() < deadline) {
+        const rows = await prisma.$queryRaw<{ count: number }[]>`
+          SELECT COUNT(*)::int AS "count"
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND wait_event_type = 'Lock'
+            AND query ILIKE '%dealer_offers%'
+            AND query ILIKE '%FOR UPDATE%'
+        `;
+        if ((rows[0]?.count ?? 0) > 0) {
+          blocked = true;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(blocked).toBe(true);
+      expect(archiveSettled).toBe(false);
+
+      releaseUpdate();
+      const updated = await updatePromise;
+      expect(updated.data.price).toBe('11');
+      const archived = await archivePromise;
+      expect(archived.data.status).toBe(OfferStatus.archived);
+
+      const offerRow = await prisma.dealerOffer.findUnique({
+        where: { id: created.data.id },
+      });
+      expect(offerRow?.status).toBe(OfferStatus.archived);
+    } finally {
+      releaseUpdate();
+      repository.lockAndFindOffer = originalLockAndFindOffer;
     }
   });
 

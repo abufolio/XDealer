@@ -353,7 +353,7 @@ export class DealerOffersService {
           throw new ForbiddenException();
         }
 
-        const existing = await this.repository.findOfferById(offerId, tx);
+        const existing = await this.repository.lockAndFindOffer(offerId, tx);
         if (existing === null || existing.companyId !== companyId || existing.status !== 'active') {
           throw new NotFoundException();
         }
@@ -448,7 +448,7 @@ export class DealerOffersService {
           throw new ForbiddenException();
         }
 
-        const existing = await this.repository.findOfferById(offerId, tx);
+        const existing = await this.repository.lockAndFindOffer(offerId, tx);
         if (existing === null || existing.companyId !== companyId || existing.status !== 'active') {
           throw new NotFoundException();
         }
@@ -498,7 +498,7 @@ export class DealerOffersService {
           throw new ForbiddenException();
         }
 
-        const existing = await this.repository.findOfferById(offerId, tx);
+        const existing = await this.repository.lockAndFindOffer(offerId, tx);
         if (existing === null || existing.companyId !== companyId || existing.status !== 'active') {
           throw new NotFoundException();
         }
