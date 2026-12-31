@@ -270,10 +270,10 @@ because permissions are per company membership `[FROM_TZ §3.1]`.
   in `user_permissions`. Resolution order: **user grant → role permissions → deny**. Each grant requires a reason and
   an expiry (Q-Identity-07); expired grants give no access. Grant and revoke are audited, and self-grant is forbidden.
   A company-scoped grant can never contain a platform-reserved permission (`settings:manage`,
-  `role:manage`, `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`). **Approved target (`ODR-ADMIN-01`,
-  2026-12-31):** `dealer:read` and `dealer:moderate` are also platform-only and must not be grantable through
-  company-scoped grants; the current provisioning code does not yet include them in the reserved set. No schema change is
-  required for this permission data change.
+  `role:manage`, `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`, `dealer:read`, `dealer:moderate`).
+  The shared catalog exports this list as `PLATFORM_ONLY_PERMISSION_CODES`; no schema change is required. The runtime
+  catalog now contains the approved mappings; existing database roles are not provisioned and production activation
+  remains unapproved.
 - `AdminModule` writes `user_roles` and `user_permissions` (Q-Identity-06). `CompaniesModule` reads them for
   permission resolution only. Role/permission catalog and `role_permissions` writer ownership remains TD-01 open.
 - `CompanyMembersModule` owns membership lifecycle. On membership removal it calls the public

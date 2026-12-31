@@ -106,9 +106,8 @@ effective_permissions(user, company) =
 - `user_permissions` exists because `[FROM_TZ §3.1]` requires an explicit grant exception (e.g. a moderator allowed to
   manage plans). Grants are audited, carry a `reason`, and may expire.
 - A company-scoped grant can never contain a platform-reserved permission (`settings:manage`, `role:manage`,
-  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`). **Approved target (`ODR-ADMIN-01`, 2026-12-31):**
-  `dealer:read` and `dealer:moderate` are also platform-only and must be rejected in company-scoped grants. The current
-  provisioning code denies only the list above and does not yet enforce this addition.
+  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`, `dealer:read`, `dealer:moderate`). The canonical
+  list is exported from the shared catalog as `PLATFORM_ONLY_PERMISSION_CODES`.
 - Deny wins: the absence of a permission is a denial; there is no implicit wildcard.
 
 ### 4.1 Implemented authorization resolution (Production Security Integration)
@@ -159,6 +158,28 @@ approved target. It does not claim the target is implemented.
 - Q-Identity-07, Q-Identity-08 and Q-Identity-09 remain approved and unchanged (`ODR-ADMIN-09`). Their implementation gaps
   listed in §4.1 stay open until separately closed. In particular, Q-Identity-08 enforcement must cover role assignment
   and dealer membership changes with concurrency-safe checks, not only the moderation action.
+
+### 4.2 Dealer administration permission catalog (ADMIN-03)
+
+- **IMPLEMENTED IN CODE:** the shared authorization catalog defines `dealer:read` once and keeps `dealer:moderate`.
+  Neither permission implies the other; both are in `PLATFORM_ONLY_PERMISSION_CODES`.
+- **IMPLEMENTED IN CODE:** approved role mappings are `super_admin` = `role:manage`, `settings:manage`, `dealer:read`,
+  `dealer:moderate`; `dealer_moderator` = `dealer:read`, `dealer:moderate`; `catalog_moderator`, `dealer_owner` and
+  `store` keep no dealer administration permissions. There is no wildcard or permission inheritance.
+- **IMPLEMENTED IN CODE:** `AdminService` rejects company-scoped individual grants of every platform-only code,
+  including both dealer permissions. `AuthorizationResolutionService` excludes platform-only codes from company-scope
+  results, so legacy or malformed company-scoped rows cannot authorize dealer administration. Platform scope still
+  resolves only active platform roles and global grants; this filter does not affect `dealer:staff_manage`.
+- **TESTED IN ISOLATED CI:** unit tests cover catalog uniqueness and exact mappings, grant rejection, resolution
+  separation, provisioning reconciliation and guards; PostgreSQL integration tests cover catalog reconciliation and
+  persisted permission resolution in the hosted disposable database.
+- **NOT YET PROVISIONED / NOT YET ACTIVATED IN PRODUCTION:** no database was changed. Catalog code changes do not
+  update existing roles or grants. Adding the new mappings through controlled provisioning changes effective access for
+  every existing holder of `super_admin` and `dealer_moderator`; before activation, operators must list current role
+  holders, review Q-Identity-08 conflicts, confirm Q-Identity-09 Super Admin 2FA, inspect legacy company-scoped dealer
+  grants, and run catalog provisioning as an explicit audited deployment step (application startup never auto-provisions).
+- `dealer:read` catalog presence does not implement `AdminCompaniesReadController` or `GET /admin/companies` endpoints; that
+  remains ADMIN-04 work. Roles and permissions stay out of JWTs (`ODR-ADMIN-10`).
 
 ## 5. Escape hatches
 

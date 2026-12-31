@@ -28,6 +28,13 @@ Roles come directly from the TZ `[FROM_TZ §3]`. The platform has eight conceptu
 `[ASSUMPTION]` Dealer staff sub-roles (Owner/Manager/Operator) are the TZ §5.8 staff roles and map onto
 `dealer_owner`, `dealer_manager`, `dealer_operator` company memberships.
 
+> **Runtime catalog note (ADMIN-03, implemented in code):** the shared authorization catalog defines `dealer:read` and
+> `dealer:moderate` as independent platform-only permissions. Approved runtime mappings are `super_admin` =
+> `role:manage`, `settings:manage`, `dealer:read`, `dealer:moderate` and `dealer_moderator` = `dealer:read`,
+> `dealer:moderate`; `catalog_moderator`, `dealer_owner` and `store` get no dealer administration permissions. This is
+> a code/catalog change only: existing database roles are not yet provisioned and production activation is not
+> authorized. See [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.2.
+
 ## 2. Permission catalog
 
 Permissions are atomic strings, granted via roles and scoped by company.
@@ -53,8 +60,8 @@ Permissions are atomic strings, granted via roles and scoped by company.
 | `analytics:dealer` | View own dealer analytics. |
 | `subscription:manage` | Manage own subscription/plan. |
 | `complaint:create` | Submit a complaint. |
-| `dealer:read` | Read authorized dealer company lists and details for moderation review; no mutation authority (approved target, `ODR-ADMIN-01`; not yet in runtime catalog). |
-| `dealer:moderate` | Approve, reject, suspend, restore and reconsider dealer companies. |
+| `dealer:read` | Read authorized dealer company lists and details for moderation review; no mutation authority (implemented in runtime catalog, `ODR-ADMIN-01`; read endpoints not implemented). |
+| `dealer:moderate` | Approve, reject, suspend, restore and reconsider dealer companies (implemented in runtime catalog; five moderation POST endpoints implemented). |
 | `product:moderate` | Merge/hide products; handle match requests. |
 | `promotion:moderate` | Review promotions. |
 | `complaint:moderate` | Review complaints. |
