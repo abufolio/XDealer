@@ -57,13 +57,13 @@ All five routes are implemented in `AdminController` under `/admin/companies` wi
 Current verified behavior: self-moderation (primary user or active member) returns 403; invalid source status returns
 409; soft-deleted/missing company returns 404; each success writes an audit row in the same transaction.
 
-Approved corrections, not implemented yet (`ODR-ADMIN-06`, `ODR-ADMIN-11`):
+Implemented moderation corrections (ADMIN-02A, `ODR-ADMIN-04`, `ODR-ADMIN-06`, `ODR-ADMIN-11`):
 
 - Non-dealer companies, missing companies and soft-deleted companies return generic 404 `RESOURCE_NOT_FOUND` for
-  authorized callers on detail and all five actions. The current code does not yet check `company.type = dealer`.
-- Responses become explicit minimal allowlisted DTOs instead of the raw `Company` entity, for example
-  `{ "data": { "id": "<uuid>", "type": "dealer", "status": "verified", "updatedAt": "<ISO-8601>" } }`.
-  Existing consumers must be reviewed before the response contract changes.
+  authorized callers on all five actions. `AdminRepository.lockCompanyById` locks the row `FOR UPDATE` and includes
+  `company.type`; no mutation or audit row is written for rejected targets.
+- All five mutation endpoints return the minimal allowlisted DTO `{ "data": { "id": "<uuid>", "status": "<resulting status>" } }`.
+  No raw `Company` fields leave HTTP. The approved read detail DTO below remains not implemented.
 
 **Outdated planned routes.** Earlier versions of this document listed `GET /admin/dealers`, `GET /admin/dealers/:id`,
 `PATCH /admin/dealers/:id/status`, `PATCH /admin/dealers/:id/plan`. Those routes are **not implemented** and are
@@ -100,8 +100,8 @@ superseded for the MVP by the dealer routes above. `PATCH status` is not part of
 - `PATCH /admin/products/match-requests/:id` — `{ decision: "approve" | "merge" | "reject", targetProductId?, note? }`;
   writes audit; notifies dealer.
 
-None of these endpoints is implemented. Permission codes listed are conceptual and are not all present in the current
-shared authorization catalog.
+None of the catalog endpoints in this section is implemented. Permission codes listed are conceptual and are not all
+present in the current shared authorization catalog.
 
 ## 4. Categories and brands — Planned / deferred
 
