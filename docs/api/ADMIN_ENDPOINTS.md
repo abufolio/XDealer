@@ -139,7 +139,7 @@ Rules: do not expose passwords or tokens; sensitive actions audited.
 | Group | Permission |
 |---|---|
 | dashboard/analytics | `analytics:platform` |
-| dealers | `dealer:moderate` |
+| dealers | `dealer:moderate` (moderation catalog implemented); `dealer:read` (catalog implemented, read endpoints not implemented) |
 | dealer plan | `plan:manage` |
 | catalog | `product:moderate` |
 | plans | `plan:manage` |

@@ -106,7 +106,8 @@ effective_permissions(user, company) =
 - `user_permissions` exists because `[FROM_TZ §3.1]` requires an explicit grant exception (e.g. a moderator allowed to
   manage plans). Grants are audited, carry a `reason`, and may expire.
 - A company-scoped grant can never contain a platform-reserved permission (`settings:manage`, `role:manage`,
-  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`).
+  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`, `dealer:read`, `dealer:moderate`). The canonical
+  list is exported from the shared catalog as `PLATFORM_ONLY_PERMISSION_CODES`.
 - Deny wins: the absence of a permission is a denial; there is no implicit wildcard.
 
 ### 4.1 Implemented authorization resolution (Production Security Integration)
@@ -117,6 +118,28 @@ effective_permissions(user, company) =
 - Revoked assignments/grants and expired grants (`expires_at <= now`) are denied. Expiry is evaluated with the injected trusted clock in the provider; PostgreSQL clock/locking behavior is not verified by tests. Malformed persisted rows, cross-company rows returned by a query, non-active users, invalid input and provider errors all fail closed (`{ allowed: false }` → 403 `AUTH_FORBIDDEN`). Missing provider/malformed decision handling remains in `requireAuthorization`.
 - Authentication and authorization remain separate: `AuthGuard` attaches only the principal; `PermissionsGuard` enforces route metadata; the provider resolves permissions only from an actor id, permission and nullable company scope. Services never treat a client-supplied role or company id as authorization. `AdminService` and `CompanyMembersService` consume the provider through the H-2 gate, and the HTTP membership mutation routes enforce the same contract earlier through `PermissionsGuard`. `CompaniesModule` read/ownership routes and company member listing rely on the authenticated principal (`@AuthenticatedOnly()`) and scoped repository queries because no declarative permission contract exists for them yet.
 - Owner-policy gaps are not silently invented: Q-Identity-07's rule that only Super Admin grants individual permissions is currently enforced through the platform-reserved `role:manage` permission, not a separate `super_admin` role-code check; Q-Identity-08 moderator/dealer conflict enforcement is not implemented; Q-Identity-09 production Super Admin 2FA is not implemented (no approved method/enrollment/recovery contract or schema field); Q-17, Q-18 and audit event names/payloads remain open as recorded in the open-questions/owner-decision documents.
+
+### 4.2 Dealer administration permission catalog (ADMIN-03)
+
+- **IMPLEMENTED IN CODE:** the shared authorization catalog defines `dealer:read` once and keeps `dealer:moderate`.
+  Neither permission implies the other; both are in `PLATFORM_ONLY_PERMISSION_CODES`.
+- **IMPLEMENTED IN CODE:** approved role mappings are `super_admin` = `role:manage`, `settings:manage`, `dealer:read`,
+  `dealer:moderate`; `dealer_moderator` = `dealer:read`, `dealer:moderate`; `catalog_moderator`, `dealer_owner` and
+  `store` keep no dealer administration permissions. There is no wildcard or permission inheritance.
+- **IMPLEMENTED IN CODE:** `AdminService` rejects company-scoped individual grants of every platform-only code,
+  including both dealer permissions. `AuthorizationResolutionService` excludes platform-only codes from company-scope
+  results, so legacy or malformed company-scoped rows cannot authorize dealer administration. Platform scope still
+  resolves only active platform roles and global grants; this filter does not affect `dealer:staff_manage`.
+- **TESTED IN ISOLATED CI:** unit tests cover catalog uniqueness and exact mappings, grant rejection, resolution
+  separation, provisioning reconciliation and guards; PostgreSQL integration tests cover catalog reconciliation and
+  persisted permission resolution in the hosted disposable database.
+- **NOT YET PROVISIONED / NOT YET ACTIVATED IN PRODUCTION:** no database was changed. Catalog code changes do not
+  update existing roles or grants. Adding the new mappings through controlled provisioning changes effective access for
+  every existing holder of `super_admin` and `dealer_moderator`; before activation, operators must list current role
+  holders, review Q-Identity-08 conflicts, confirm Q-Identity-09 Super Admin 2FA, inspect legacy company-scoped dealer
+  grants, and run catalog provisioning as an explicit audited deployment step (application startup never auto-provisions).
+- `dealer:read` catalog presence does not implement `AdminCompaniesReadController` or `GET /admin/companies` endpoints; that
+  remains ADMIN-04 work. Roles and permissions stay out of JWTs (`ODR-ADMIN-10`).
 
 ## 5. Escape hatches
 

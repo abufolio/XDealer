@@ -507,6 +507,8 @@ describe('AdminService', () => {
       'plan:manage',
       'analytics:platform',
       'audit:read',
+      'dealer:read',
+      'dealer:moderate',
     ])('rejects reserved permission %s for a company-scoped grant', async (code) => {
       repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code });
 
@@ -523,6 +525,37 @@ describe('AdminService', () => {
       expect(repository.lockMembership).not.toHaveBeenCalled();
       expect(repository.createUserPermission).not.toHaveBeenCalled();
       expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(['dealer:read', 'dealer:moderate'])(
+      'allows an authorized global platform grant of %s',
+      async (code) => {
+      const created = makeGrantRow();
+      repository.findPermissionById.mockResolvedValue({ id: PERMISSION_ID, code });
+      repository.lockActiveUserPermissionForTuple.mockResolvedValue(null);
+      repository.createUserPermission.mockResolvedValue(created);
+
+      const result = await service.grantPermission(ACTOR_ID, {
+        userId: USER_ID,
+        permissionId: PERMISSION_ID,
+        companyId: null,
+        reason: 'approved platform grant',
+        expiresAt: FUTURE,
+      });
+
+      expect(result).toBe(created);
+      expect(repository.lockMembership).not.toHaveBeenCalled();
+      expect(repository.createUserPermission).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ companyId: null, permissionId: PERMISSION_ID }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          action: PROVISIONAL_ADMIN_AUDIT_ACTIONS.permissionGranted,
+          entityType: 'UserPermission',
+        }),
+      );
     });
 
     it.each([

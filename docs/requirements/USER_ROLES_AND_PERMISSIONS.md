@@ -19,6 +19,13 @@ Roles come directly from the TZ `[FROM_TZ §3]`. The platform has eight roles. A
 `[ASSUMPTION]` Dealer staff sub-roles (Owner/Manager/Operator) are the TZ §5.8 staff roles and map onto
 `dealer_owner`, `dealer_manager`, `dealer_operator` company memberships.
 
+> **Runtime catalog note (ADMIN-03, implemented in code):** the shared authorization catalog defines `dealer:read` and
+> `dealer:moderate` as independent platform-only permissions. Approved runtime mappings are `super_admin` =
+> `role:manage`, `settings:manage`, `dealer:read`, `dealer:moderate` and `dealer_moderator` = `dealer:read`,
+> `dealer:moderate`; `catalog_moderator`, `dealer_owner` and `store` get no dealer administration permissions. This is
+> a code/catalog change only: existing database roles are not yet provisioned and production activation is not
+> authorized. See [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.2.
+
 ## 2. Permission catalog
 
 Permissions are atomic strings, granted via roles and scoped by company.
@@ -45,6 +52,7 @@ Permissions are atomic strings, granted via roles and scoped by company.
 | `subscription:manage` | Manage own subscription/plan. |
 | `complaint:create` | Submit a complaint. |
 | `dealer:moderate` | Approve/reject/suspend dealers. |
+| `dealer:read` | Read authorized dealer company lists and details for moderation review; no mutation authority (runtime catalog, `ODR-ADMIN-01`). |
 | `product:moderate` | Merge/hide products; handle match requests. |
 | `promotion:moderate` | Review promotions. |
 | `complaint:moderate` | Review complaints. |
