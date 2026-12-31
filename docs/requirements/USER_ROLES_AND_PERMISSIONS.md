@@ -8,9 +8,11 @@ Roles come directly from the TZ `[FROM_TZ §3]`. The platform has eight conceptu
 > defines five roles: `super_admin`, `catalog_moderator`, `dealer_moderator`, `dealer_owner` and `store`. The
 > approved Admin Panel target adds `dealer:read`, maps `dealer_moderator` to `dealer:read` + `dealer:moderate`, and
 > explicitly gives `super_admin` `dealer:read` + `dealer:moderate` alongside `role:manage` + `settings:manage`
-> (`ODR-ADMIN-01`, `ODR-ADMIN-02`). These changes are approved policy, not yet implemented in the catalog. The
-> canonical decision source is [`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md); see
-> §8 below and [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md).
+> (`ODR-ADMIN-01`, `ODR-ADMIN-02`). These mapping changes are implemented in the shared catalog code (ADMIN-03,
+> tested by unit tests and disposable hosted PostgreSQL CI). Existing database roles are **not yet provisioned** and
+> production activation is **not authorized**. The canonical decision source is
+> [`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md); see §8 below and
+> [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md).
 
 ## 1. Role definitions
 
@@ -33,7 +35,7 @@ Roles come directly from the TZ `[FROM_TZ §3]`. The platform has eight conceptu
 > `role:manage`, `settings:manage`, `dealer:read`, `dealer:moderate` and `dealer_moderator` = `dealer:read`,
 > `dealer:moderate`; `catalog_moderator`, `dealer_owner` and `store` get no dealer administration permissions. This is
 > a code/catalog change only: existing database roles are not yet provisioned and production activation is not
-> authorized. See [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.2.
+> authorized. See [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.3.
 
 ## 2. Permission catalog
 
@@ -165,8 +167,9 @@ users ──< company_members >── companies
 
 ## 8. Approved Admin Panel role mapping and scope
 
-This section records the approved target (`ODR-ADMIN-01`, `ODR-ADMIN-02`); it is not yet implemented in the shared
-catalog or provisioned into a database.
+This section records the approved decisions (`ODR-ADMIN-01`, `ODR-ADMIN-02`). The shared catalog code now implements
+the mappings (ADMIN-03); existing database roles are **not yet provisioned** and production activation is **not
+authorized**.
 
 | Role | Scope | Existing permissions | Approved admin target permissions |
 |---|---|---|---|

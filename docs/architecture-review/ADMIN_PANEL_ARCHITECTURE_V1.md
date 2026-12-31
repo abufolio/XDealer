@@ -5,9 +5,15 @@
   [`OWNER_DECISION_REGISTER.md`](OWNER_DECISION_REGISTER.md).
 - **Inputs:** Phase ADMIN-01 read-only architecture and authorization audit (2026-12-31); repository evidence on `main`; existing
   authorization, API, database and frontend documentation.
-- **Labels used in this document:** **Implemented** = verified in the repository on 2026-12-31. **Approved target** = fixed by an
-  `ODR-ADMIN-*` or existing owner decision. **Technical recommendation** = design choice that is not owner-approved policy.
-  **Open prerequisite** = not yet decided or not implemented.
+- **Implementation status note (ADMIN-03A integration baseline, 2026-12-31):** this revision reconciles the implementation
+  inventory with Draft PRs #9, #10 and #11 integrated on one verification branch. Approved decisions are unchanged. Code
+  implementation is not database provisioning or production activation.
+- **Labels used in this document:** **Implemented in code** = present in the integrated ADMIN-03A baseline and covered by
+  repository tests. **Tested locally** = offline unit/typecheck/build checks without a database. **Tested in disposable hosted
+  CI** = unit/HTTP/PostgreSQL checks run only in the hosted GitHub Actions workflow. **Not yet provisioned / not activated in
+  production** = runtime catalog code exists but no database role/grant was changed and production activation is not authorized.
+  **Approved target** = fixed by an `ODR-ADMIN-*` or existing owner decision. **Technical recommendation** = design choice that
+  is not owner-approved policy. **Open prerequisite** = not yet decided or not implemented.
 - **Readiness:** Database Freeze stays **NO-GO**. Production readiness verdicts do not change because of this document.
 
 ## 1. Approved decisions and references
@@ -33,27 +39,31 @@ conflict policy), `Q-Identity-09` (production Super Admin 2FA), `ODR-E01`…`ODR
 
 ## 2. Current implementation inventory
 
-**Implemented and verified on `main` (2026-12-31):**
+**Current implementation inventory (integrated ADMIN-03A baseline: PR #9 + PR #10 + PR #11, 2026-12-31):**
 
 | Area | Evidence | Current behavior |
 |---|---|---|
-| Admin controller | `apps/api/src/admin/admin.controller.ts` | `@Controller('admin/companies')` with class-level `@RequirePermission('dealer:moderate', { scope: 'platform' })`. Only five `POST :companyId/{approve,reject,suspend,restore,reconsider}` actions. No GET/list/detail endpoint. Responses return the raw `Company` entity inside `{ data }`. |
-| Admin service | `apps/api/src/admin/admin.service.ts` | `transitionCompany` re-checks platform `dealer:moderate`, locks the company, rejects self-moderation by primary user or active member, checks allowed source status, updates the company, and writes an audit row in the same transaction. It does not check `company.type = dealer`. |
-| Admin repository | `apps/api/src/admin/admin.repository.ts` | `lockCompanyById` uses `FOR UPDATE`; soft-deleted rows return 404 at service level. No admin read/list query exists. |
-| Authorization catalog | `packages/shared/src/contracts/authorization-catalog.ts` | `dealer:moderate` exists. `dealer:read` does not exist. `dealer_moderator` has only `dealer:moderate`. `super_admin` has only `role:manage` and `settings:manage`. |
-| Guards and provider | `apps/api/src/auth/auth.module.ts`, `auth.guard.ts`, `permissions.guard.ts`, `apps/api/src/common/authorization.ts`, `apps/api/src/companies/authorization-resolution.service.ts` | Global `AuthGuard` then `PermissionsGuard`; fail-closed permission checks; platform scope uses active platform roles and global grants; revoked/expired grants and invalid sessions deny. |
-| Provisioning | `apps/api/src/admin/authorization-catalog.provisioning.ts` | Idempotent catalog provisioning from the shared catalog; rejects unexpected extra permissions on an existing managed role; requires `role:manage`; writes audit rows. |
+| Admin controller | `apps/api/src/admin/admin.controller.ts` | `@Controller('admin/companies')` with class-level `@RequirePermission('dealer:moderate', { scope: 'platform' })`. Only five `POST :companyId/{approve,reject,suspend,restore,reconsider}` actions. No GET/list/detail endpoint. Responses return the minimal allowlisted `CompanyModerationResponseDto` `{ data: { id, status } }`. |
+| Admin service | `apps/api/src/admin/admin.service.ts` | `transitionCompany` re-checks platform `dealer:moderate`, locks the company with `type`, rejects non-dealer, missing and soft-deleted companies with generic 404 before ownership/membership/status checks, rejects self-moderation by primary user or active member, checks allowed source status, updates the company, and writes an audit row in the same transaction. |
+| Admin repository | `apps/api/src/admin/admin.repository.ts` | `lockCompanyById` uses `FOR UPDATE` and selects `company.type`; no admin read/list query exists. |
+| Authorization catalog | `packages/shared/src/contracts/authorization-catalog.ts` | `dealer:read` and `dealer:moderate` exist exactly once and are independent platform-only permissions. `dealer_moderator` has `dealer:read` + `dealer:moderate`; `super_admin` has `role:manage`, `settings:manage`, `dealer:read`, `dealer:moderate`; other roles have no dealer administration permissions. `PLATFORM_ONLY_PERMISSION_CODES` is exported from the shared catalog. Existing database roles are not yet provisioned. |
+| Guards and provider | `apps/api/src/auth/auth.module.ts`, `auth.guard.ts`, `permissions.guard.ts`, `apps/api/src/common/authorization.ts`, `apps/api/src/companies/authorization-resolution.service.ts` | Global `AuthGuard` then `PermissionsGuard`; fail-closed permission checks; platform scope uses active platform roles and global grants; revoked/expired grants and invalid sessions deny; company-scope resolution filters platform-only codes while preserving legitimate company permissions such as `dealer:staff_manage`. |
+| Provisioning | `apps/api/src/admin/authorization-catalog.provisioning.ts` | Idempotent catalog provisioning from the shared catalog; reconciles missing approved mappings on existing `super_admin` and `dealer_moderator` roles; rejects unexpected extra permissions on an existing managed role; requires `role:manage`; writes audit rows. Provisioning has not been run against any real database. |
 | Companies API | `apps/api/src/companies/companies.controller.ts` | `@AuthenticatedOnly()` owner/member-scoped company API; this is not an admin read API and has no admin scope. |
 | Audit | `apps/api/src/audit/audit.service.ts` | Write-only audit with payload redaction. No read/list endpoint. |
 | Auth API | `apps/api/src/auth/auth.controller.ts` | Auth, logout, session revocation. `GET /api/v1/auth/me` does not exist. |
 | Frontend | `apps/web/app`, `apps/web/src` | No `/admin` route, admin layout, admin feature or admin localized strings. Session is memory-only and the backend is authoritative. |
 | Rate limiting | `apps/api/src/auth/otp-rate-limiter.ts` | OTP limiter exists. No `/admin/*` limiter exists. |
-| Schema | `apps/api/prisma/schema.prisma` | `Company`, `Dealer`, `Role`, `Permission`, `UserRole`, `RolePermission`, `UserPermission`, `AuditLog` exist. `Company` has `@@index([status, type])`. `Dealer` is 1:1 with `Company` via unique `companyId`. |
+| Schema | `apps/api/prisma/schema.prisma` | `Company`, `Dealer`, `Role`, `Permission`, `UserRole`, `RolePermission`, `UserPermission`, `AuditLog` exist. `Company` has `@@index([status, type])`. `Dealer` is 1:1 with `Company` via unique `companyId`. No schema or migration change was made by ADMIN-02A/ADMIN-03. |
 
-**Implementation gaps (not approved by this document as completed):** `dealer:read` catalog item, approved role mappings,
-platform-only reserved enforcement for both dealer permissions, `AdminCompaniesReadController`, dealer-only type enforcement,
-minimal read and mutation DTOs, `GET /auth/me`, admin rate limiter, admin frontend, and the Q-Identity-07/08/09 enforcement gaps
-already recorded in [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
+**Implemented in code (ADMIN-02A/ADMIN-03):** `dealer:read` catalog item, approved role mappings, platform-only enforcement for
+both dealer permissions, dealer-only type enforcement for all five moderation actions, and minimal mutation response DTOs.
+These are covered by source-PR CI and the combined ADMIN-03A unit/HTTP suite; combined PostgreSQL checks run only in the
+disposable hosted CI workflow.
+
+**Remaining implementation gaps:** `AdminCompaniesReadController` and `GET /admin/companies` + detail endpoints with read DTOs
+(ADMIN-04), `GET /auth/me`, admin rate limiter, admin frontend, controlled catalog provisioning and production activation, and
+the Q-Identity-07/08/09 enforcement gaps already recorded in [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
 
 ## 3. Target architecture
 
@@ -76,7 +86,7 @@ already recorded in [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
 
 ## 4. Permission matrix
 
-### 4.1 Current behavior (implemented)
+### 4.1 Current behavior (implemented code in the ADMIN-03A integration baseline)
 
 | Actor | Admin area | Dealer list/detail | Moderation actions | Audit history | Sensitive data |
 |---|---|---|---|---|---|
@@ -85,13 +95,14 @@ already recorded in [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
 | `store` member | No UI | Route absent | 403 | Route absent | Not exposed |
 | `dealer_owner` / dealer member | No UI | Route absent | 403 | Route absent | Not exposed |
 | `catalog_moderator` | No UI | Route absent | 403 | Route absent | Not exposed |
-| `dealer_moderator` | No UI | Route absent | 200 (platform `dealer:moderate`) | Route absent | Raw `Company` entity returned by mutation |
-| `super_admin` | No UI | Route absent | 403 (lacks `dealer:moderate`) | Route absent | Not exposed |
+| `dealer_moderator` | No UI | Route absent | 201 minimal `{data:{id,status}}` on allowed transition; 404 non-dealer/missing/deleted; 403 self-moderation/membership | Route absent | Only `id` and `status` |
+| `super_admin` | No UI | Route absent | 201 with explicit `dealer:moderate` mapping; 403 when role lacks it; 404 non-dealer; no bypass | Route absent | Only `id` and `status` |
 | Revoked/expired grant user | — | — | 403 | — | — |
 | Suspended or deleted user | — | — | 401/403 | — | — |
 
-The current list/detail "route absent" cells mean the endpoint does not exist; they are not a security guarantee for a future
-route.
+The list/detail "route absent" cells mean the GET endpoint does not exist; they are not a security guarantee for a future
+route. The catalog mappings are implemented in code only: an existing deployed database role is not provisioned until an
+explicit audited provisioning step, so a live `super_admin` or `dealer_moderator` row may receive 403 until then.
 
 ### 4.2 Approved target behavior
 
@@ -471,8 +482,8 @@ No future milestone is marked complete. Runtime implementation does not start as
    is approved.
 2. **Conditional DTO fields:** responsible person, legal address, description and masked-phone/STIR exact masking format need
    business justification and final disclosure rules before inclusion.
-3. **Mutation response compatibility:** inspect all existing API consumers of the five moderation endpoints before replacing
-   the raw entity response with the minimal DTO.
+3. **Mutation response compatibility:** the minimal `{ data: { id, status } }` DTO is implemented in code (ADMIN-02A);
+   existing API consumers were reviewed in that scope, and future admin frontend work must consume only this DTO.
 4. **Permission discovery payload:** exact shape of `GET /auth/me` (identity fields, minimal memberships if needed, platform
    permissions array) is a technical contract to finalize in ADMIN-04, consistent with Q-19/M1.
 5. **Moderate-only UX:** confirm the presentation rule when a caller can mutate but cannot read company details; backend
@@ -489,6 +500,9 @@ No future milestone is marked complete. Runtime implementation does not start as
 
 - PR #6 (Telegram, `80e23fb`), PR #7 (Store, `64419e5`) and PR #8 (Dealer Offers, `e11033c`) are open Draft PRs based on
   `main`. Admin Panel documentation starts from verified `origin/main` and includes no feature commits from those branches.
+- PR #9 (architecture docs, `c056541`), PR #10 (moderation security, `452a146`) and PR #11 (authorization catalog,
+  `e61e147`) are integrated only on the isolated ADMIN-03A verification branch; the original Draft PRs remain open and
+  unmerged.
 - Project memory files (`docs/project/PROJECT_STATUS.md`, `SESSION_HANDOFF.md`, `ENGINEERING_BACKLOG.md`) exist only on PR #6.
   This branch intentionally does not create or overwrite them.
 - Admin runtime work has no hard code dependency on PR #6, #7 or #8. Merging those Draft PRs remains an owner decision; do

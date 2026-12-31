@@ -129,7 +129,7 @@ effective_permissions(user, company) =
 The Project Owner approved `ODR-ADMIN-01`…`ODR-ADMIN-12`; the canonical record is
 [`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md) and the design detail is in
 [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). This subsection records the
-approved target. It does not claim the target is implemented.
+approved policy; implementation and provisioning status are tracked separately in §4.1 and §4.3.
 
 - `dealer:read` and `dealer:moderate` are independent platform-scoped permissions. `dealer:read` allows approved dealer
   company list/detail reads; `dealer:moderate` allows approve, reject, suspend, restore and reconsider. Neither implies
@@ -146,8 +146,8 @@ approved target. It does not claim the target is implemented.
   memberships and company roles never contribute to platform routes.
 - Dealer admin routes operate only on `type = dealer` companies. Authorized requests for non-dealer, missing or
   soft-deleted companies return generic 404 `RESOURCE_NOT_FOUND`; authentication and authorization failures keep their
-  existing 401/403 semantics. This applies to list, detail and all five moderation actions; current code still needs the
-  type check and `lockCompanyById` projection correction.
+  existing 401/403 semantics. This applies to list, detail and all five moderation actions; the type check and
+  `lockCompanyById` projection correction are implemented in code (ADMIN-02A). Read endpoints remain approved target.
 - Admin read routes use a separate `AdminCompaniesReadController` with platform `dealer:read`. Read responses and the five
   mutation responses use explicit allowlisted DTOs; raw `Company` entities and default-excluded sensitive fields are not
   returned. `dealer:read` and `dealer:moderate` do not grant audit history; `audit:read` is not created by these
@@ -159,7 +159,7 @@ approved target. It does not claim the target is implemented.
   listed in §4.1 stay open until separately closed. In particular, Q-Identity-08 enforcement must cover role assignment
   and dealer membership changes with concurrency-safe checks, not only the moderation action.
 
-### 4.2 Dealer administration permission catalog (ADMIN-03)
+### 4.3 Dealer administration permission catalog and integration status (ADMIN-03 / ADMIN-03A)
 
 - **IMPLEMENTED IN CODE:** the shared authorization catalog defines `dealer:read` once and keeps `dealer:moderate`.
   Neither permission implies the other; both are in `PLATFORM_ONLY_PERMISSION_CODES`.
@@ -170,9 +170,10 @@ approved target. It does not claim the target is implemented.
   including both dealer permissions. `AuthorizationResolutionService` excludes platform-only codes from company-scope
   results, so legacy or malformed company-scoped rows cannot authorize dealer administration. Platform scope still
   resolves only active platform roles and global grants; this filter does not affect `dealer:staff_manage`.
-- **TESTED IN ISOLATED CI:** unit tests cover catalog uniqueness and exact mappings, grant rejection, resolution
-  separation, provisioning reconciliation and guards; PostgreSQL integration tests cover catalog reconciliation and
-  persisted permission resolution in the hosted disposable database.
+- **TESTED IN ISOLATED CI (source PRs):** unit tests cover catalog uniqueness and exact mappings, grant rejection,
+  resolution separation, provisioning reconciliation and guards; PostgreSQL integration tests cover catalog
+  reconciliation and persisted permission resolution in the hosted disposable database. ADMIN-03A adds cross-PR HTTP +
+  real provider regression tests (`admin-authorization.integration.test.ts`) to the same combined baseline.
 - **NOT YET PROVISIONED / NOT YET ACTIVATED IN PRODUCTION:** no database was changed. Catalog code changes do not
   update existing roles or grants. Adding the new mappings through controlled provisioning changes effective access for
   every existing holder of `super_admin` and `dealer_moderator`; before activation, operators must list current role
@@ -186,9 +187,9 @@ approved target. It does not claim the target is implemented.
 | Case | Rule |
 |---|---|
 | Platform admin | Explicit permissions; still audited. |
-| Dealer moderator | Explicit platform permissions; target `dealer:read` + `dealer:moderate` mapping requires catalog implementation. |
+| Dealer moderator | Explicit platform permissions; runtime catalog defines `dealer:read` + `dealer:moderate` (implemented in code, not yet provisioned in existing databases). |
 | Moderator | Explicit permissions; cannot change plans/payments unless granted `plan:manage` `[FROM_TZ §3.1]`. |
-| Super Admin | Explicit permissions (`settings:manage`, `role:manage`, and target `dealer:read`, `dealer:moderate`); no wildcard or bypass. |
+| Super Admin | Explicit permissions (`settings:manage`, `role:manage`, `dealer:read`, `dealer:moderate` in the runtime catalog, implemented in code, not yet provisioned); no wildcard or bypass. |
 | Multi-company user | Membership resolved per request; `X-Company-Id` selects, never authorizes. |
 
 ## 6. Data scoping in repositories

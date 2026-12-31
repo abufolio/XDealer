@@ -7,8 +7,13 @@ resolve permission from a company membership. The canonical approved admin desig
 
 **Status labels in this document:**
 
-- **Implemented** — verified in the repository on `main` (2026-12-31).
+- **Implemented in code** — present in the integrated ADMIN-03A baseline (PR #9 + PR #10 + PR #11) and covered by
+  repository tests.
+- **Tested in disposable hosted CI** — unit/HTTP/PostgreSQL tests run only in the hosted GitHub Actions workflow; no
+  local database.
 - **Approved target** — decided by the Project Owner; runtime implementation is not done yet.
+- **Not yet provisioned / not activated in production** — catalog code exists, but no database role or grant was
+  changed and production activation is not authorized.
 - **Planned / deferred** — not implemented and outside the Admin Panel MVP; do not treat as available.
 
 All private admin responses use `Cache-Control: no-store`. Failures use the global error envelope with codes from
@@ -57,7 +62,8 @@ All five routes are implemented in `AdminController` under `/admin/companies` wi
 Current verified behavior: self-moderation (primary user or active member) returns 403; invalid source status returns
 409; soft-deleted/missing company returns 404; each success writes an audit row in the same transaction.
 
-Implemented moderation corrections (ADMIN-02A, `ODR-ADMIN-04`, `ODR-ADMIN-06`, `ODR-ADMIN-11`):
+Implemented moderation corrections (ADMIN-02A, `ODR-ADMIN-04`, `ODR-ADMIN-06`, `ODR-ADMIN-11`; covered by unit, HTTP
+and disposable PostgreSQL tests):
 
 - Non-dealer companies, missing companies and soft-deleted companies return generic 404 `RESOURCE_NOT_FOUND` for
   authorized callers on all five actions. `AdminRepository.lockCompanyById` locks the row `FOR UPDATE` and includes
@@ -176,13 +182,15 @@ Rules: do not expose passwords or tokens; sensitive actions audited. Not impleme
 
 | Group | Permission | Scope | Status |
 |---|---|---|---|
-| Dealer list/detail | `dealer:read` | platform | Approved target; catalog and endpoints not implemented |
-| Dealer moderation actions | `dealer:moderate` | platform | Implemented for five POST actions; target corrections pending |
+| Dealer list/detail | `dealer:read` | platform | Approved target; `dealer:read` implemented in code catalog, GET endpoints and read DTOs not implemented (ADMIN-04) |
+| Dealer moderation actions | `dealer:moderate` | platform | Implemented in code for five POST actions; dealer-only 404 and minimal `{data:{id,status}}` DTO implemented (ADMIN-02A) |
 | Audit history | `audit:read` (future, not created) | platform | Deferred and not in shared catalog |
 | Other groups above | as listed per endpoint | platform | Planned/deferred; catalog coverage varies |
 
 Shared catalog rules for the admin MVP (`ODR-ADMIN-01`, `ODR-ADMIN-02`): approved mapping is `dealer_moderator` with
 `dealer:read` + `dealer:moderate`; `super_admin` with `role:manage`, `settings:manage`, `dealer:read`,
 `dealer:moderate`; `catalog_moderator`, `dealer_owner` and `store` receive no additional dealer permissions. Both dealer
-permissions are platform-only and must not be grantable through company-scoped grants. No wildcard exists. This
-paragraph is the approved target; current runtime catalog does not yet contain these changes.
+permissions are platform-only and must not be grantable through company-scoped grants. No wildcard exists. The shared
+runtime catalog now implements these mappings and exports `PLATFORM_ONLY_PERMISSION_CODES`; company-scope resolution
+filters platform-only codes. Existing database roles are **not yet provisioned** and production activation is **not
+authorized**.
