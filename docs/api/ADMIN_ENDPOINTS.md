@@ -18,20 +18,40 @@ mutation writes an `audit_logs` row.
 
 ## 2. Dealers
 
-### `GET /admin/dealers`
-- Permission: `dealer:moderate`.
-- Query: `status`, `regionId`, `q`, `page`, `limit`.
-### `GET /admin/dealers/:id`
-- Full dealer data, documents, offers, statistics.
-### `PATCH /admin/dealers/:id/status`
-- Permission: `dealer:moderate`.
-- Request: `{ "status": "verified" | "rejected" | "suspended" | "inactive", "reason": "..." }`.
-- Rules: valid transitions only; writes audit; notifies dealer; updates public visibility.
-- Errors: `VALIDATION_FAILED`, `RESOURCE_NOT_FOUND`.
-### `PATCH /admin/dealers/:id/plan`
-- Permission: `plan:manage`.
-- Request: `{ "planId" }`.
-- Writes audit; applies limits.
+Approved Admin Panel decisions are recorded in `OWNER_DECISION_REGISTER.md` (`ODR-ADMIN-01`…`ODR-ADMIN-12`)
+and `ADMIN_PANEL_ARCHITECTURE_V1.md` (PR #9).
+
+### Implemented moderation actions — `/api/v1/admin/companies`
+
+All five routes require platform `dealer:moderate` and operate only on `type = dealer` companies. `dealer:read` is not
+required for mutations and `dealer:moderate` does not grant read access.
+
+| Method and path | Transition | Reason |
+|---|---|---|
+| `POST /admin/companies/:companyId/approve` | `pending → verified` | Optional |
+| `POST /admin/companies/:companyId/reject` | `pending → rejected` | Required |
+| `POST /admin/companies/:companyId/suspend` | `verified → suspended` | Required |
+| `POST /admin/companies/:companyId/restore` | `suspended → verified` | Optional |
+| `POST /admin/companies/:companyId/reconsider` | `rejected → pending` | Optional |
+
+- Success (201) returns the minimal allowlisted DTO `{ "data": { "id": "<uuid>", "status": "<resulting status>" } }`.
+  No other company fields are returned (`ODR-ADMIN-04`, `ODR-ADMIN-11`).
+- Authorized requests for a non-dealer, missing or soft-deleted company return generic 404 `RESOURCE_NOT_FOUND` with no
+  mutation and no audit row (`ODR-ADMIN-06`).
+- Self-moderation by the primary user or an active member returns 403. An invalid source status returns 409
+  `CONFLICT`. Invalid UUID or missing mandatory reason returns 400.
+- Each success writes an audit row in the same transaction with actor, company id, action, before/after status and the
+  reason where applicable.
+
+### Approved target — not implemented
+
+- `GET /admin/companies` — platform `dealer:read`, dealer type only; planned `AdminCompaniesReadController`.
+- `GET /admin/companies/:companyId` — platform `dealer:read`, dealer type only; generic 404 for non-dealer, missing or
+  soft-deleted companies.
+
+The earlier planned `GET /admin/dealers`, `GET /admin/dealers/:id`, `PATCH /admin/dealers/:id/status` and
+`PATCH /admin/dealers/:id/plan` routes are not implemented; `ODR-ADMIN-03` supersedes `/admin/dealers` and `PATCH status`
+for the Admin Panel MVP. Plan changes remain a deferred capability.
 
 ## 3. Catalog
 

@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { NotFoundException } from '@nestjs/common';
 import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 
 import {
@@ -209,6 +210,82 @@ describe('company verification PostgreSQL integration', () => {
       where: { entityType: 'Company', entityId: DEALER_PENDING, action: 'admin.company.verified' },
     });
     expect(auditCount).toBe(1);
+  });
+
+  it('locks real company rows and returns the canonical company type', async () => {
+    const repository = new AdminRepository(prisma as never);
+
+    const types = await repository.transaction(async (tx) => ({
+      dealer: (await repository.lockCompanyById(tx, DEALER_PENDING))?.type,
+      store: (await repository.lockCompanyById(tx, STORE_A))?.type,
+    }));
+
+    expect(types).toEqual({ dealer: CompanyType.dealer, store: CompanyType.store });
+  });
+
+  it('rejects non-dealer companies for all five actions without mutation or audit', async () => {
+    const nonDealerIds = {
+      approve: uuid(911),
+      reject: uuid(912),
+      suspend: uuid(913),
+      restore: uuid(914),
+      reconsider: uuid(915),
+    };
+    const sourceStatuses = {
+      approve: CompanyStatus.pending,
+      reject: CompanyStatus.pending,
+      suspend: CompanyStatus.verified,
+      restore: CompanyStatus.suspended,
+      reconsider: CompanyStatus.rejected,
+    } as const;
+    await prisma.company.createMany({
+      data: (Object.keys(nonDealerIds) as (keyof typeof nonDealerIds)[]).map((action) => ({
+        id: nonDealerIds[action],
+        type: CompanyType.store,
+        name: `Store ${action}`,
+        status: sourceStatuses[action],
+        primaryUserId: USER_STORE,
+        regionId: REGION_A,
+      })),
+    });
+
+    const calls = [
+      [nonDealerIds.approve, () => adminService.approveCompany(ACTOR, nonDealerIds.approve)],
+      [
+        nonDealerIds.reject,
+        () => adminService.rejectCompany(ACTOR, nonDealerIds.reject, 'Incomplete documents'),
+      ],
+      [
+        nonDealerIds.suspend,
+        () => adminService.suspendCompany(ACTOR, nonDealerIds.suspend, 'Compliance review'),
+      ],
+      [nonDealerIds.restore, () => adminService.restoreCompany(ACTOR, nonDealerIds.restore)],
+      [nonDealerIds.reconsider, () => adminService.reconsiderCompany(ACTOR, nonDealerIds.reconsider)],
+    ] as const;
+
+    for (const [id, call] of calls) {
+      await expect(call()).rejects.toBeInstanceOf(NotFoundException);
+      const row = await prisma.company.findUnique({ where: { id } });
+      const action = (Object.keys(nonDealerIds) as (keyof typeof nonDealerIds)[]).find(
+        (key) => nonDealerIds[key] === id,
+      );
+      expect(action).toBeDefined();
+      expect(row?.status).toBe(action === undefined ? undefined : sourceStatuses[action]);
+    }
+
+    const auditCount = await prisma.auditLog.count({ where: { entityType: 'Company' } });
+    expect(auditCount).toBe(0);
+  });
+
+  it('still rejects a non-dealer company when the source status would also be invalid', async () => {
+    await expect(adminService.approveCompany(ACTOR, STORE_A)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+
+    const store = await prisma.company.findUnique({ where: { id: STORE_A } });
+    expect(store?.status).toBe(CompanyStatus.verified);
+    const auditCount = await prisma.auditLog.count({ where: { entityId: STORE_A } });
+    expect(auditCount).toBe(0);
   });
 
   it('rolls back the company status when audit insertion fails', async () => {

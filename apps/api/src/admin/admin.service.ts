@@ -11,7 +11,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 
-import { AuditActorType, CompanyStatus } from '../generated/prisma/enums.js';
+import { AuditActorType, CompanyStatus, CompanyType } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company, UserPermission, UserRole } from '../generated/prisma/client.js';
 import {
@@ -609,7 +609,11 @@ export class AdminService {
 
     return this.repository.transaction(async (tx) => {
       const locked = await this.repository.lockCompanyById(tx, companyId);
-      if (locked === null || locked.deletedAt !== null) {
+      if (
+        locked === null ||
+        locked.deletedAt !== null ||
+        locked.type !== CompanyType.dealer
+      ) {
         throw new NotFoundException();
       }
       if (canonicalUuid(locked.primaryUserId) === actor) {
