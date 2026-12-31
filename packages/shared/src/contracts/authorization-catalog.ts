@@ -35,6 +35,10 @@ export const AUTHORIZATION_PERMISSIONS = [
     description: 'Approve, reject, suspend, restore, and reconsider dealer companies',
   },
   {
+    code: 'dealer:read',
+    description: 'Read authorized dealer company lists and details for moderation review',
+  },
+  {
     code: 'dealer:staff_manage',
     description: 'Invite and remove company staff',
   },
@@ -71,6 +75,25 @@ export const AUTHORIZATION_PERMISSIONS = [
 export type AuthorizationPermissionCode =
   (typeof AUTHORIZATION_PERMISSIONS)[number]['code'];
 
+/**
+ * Permissions that belong to platform scope only. They are never valid in a
+ * company-scoped role or a company-scoped individual grant, and company-scope
+ * resolution must not surface them.
+ *
+ * `dealer:read` and `dealer:moderate` were added by `ODR-ADMIN-01`; the other
+ * entries are the previously documented platform-reserved permissions.
+ */
+export const PLATFORM_ONLY_PERMISSION_CODES = [
+  'settings:manage',
+  'role:manage',
+  'user:manage',
+  'plan:manage',
+  'analytics:platform',
+  'audit:read',
+  'dealer:read',
+  'dealer:moderate',
+] as const;
+
 export type AuthorizationRoleScope = 'platform' | 'company';
 
 export interface AuthorizationPermissionDefinition {
@@ -90,7 +113,7 @@ export const AUTHORIZATION_ROLES = [
     code: 'super_admin',
     name: 'Super Admin',
     scope: 'platform',
-    permissions: ['role:manage', 'settings:manage'],
+    permissions: ['role:manage', 'settings:manage', 'dealer:read', 'dealer:moderate'],
   },
   {
     code: 'catalog_moderator',
@@ -107,7 +130,7 @@ export const AUTHORIZATION_ROLES = [
     code: 'dealer_moderator',
     name: 'Platform Dealer Moderator',
     scope: 'platform',
-    permissions: ['dealer:moderate'],
+    permissions: ['dealer:read', 'dealer:moderate'],
   },
   {
     code: 'dealer_owner',

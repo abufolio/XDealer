@@ -106,7 +106,8 @@ effective_permissions(user, company) =
 - `user_permissions` exists because `[FROM_TZ §3.1]` requires an explicit grant exception (e.g. a moderator allowed to
   manage plans). Grants are audited, carry a `reason`, and may expire.
 - A company-scoped grant can never contain a platform-reserved permission (`settings:manage`, `role:manage`,
-  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`).
+  `user:manage`, `plan:manage`, `analytics:platform`, `audit:read`, `dealer:read`, `dealer:moderate`). The canonical
+  list is exported from the shared catalog as `PLATFORM_ONLY_PERMISSION_CODES`.
 - Deny wins: the absence of a permission is a denial; there is no implicit wildcard.
 
 ### 4.1 Implemented authorization resolution (Production Security Integration)
@@ -117,14 +118,78 @@ effective_permissions(user, company) =
 - Revoked assignments/grants and expired grants (`expires_at <= now`) are denied. Expiry is evaluated with the injected trusted clock in the provider; PostgreSQL clock/locking behavior is not verified by tests. Malformed persisted rows, cross-company rows returned by a query, non-active users, invalid input and provider errors all fail closed (`{ allowed: false }` → 403 `AUTH_FORBIDDEN`). Missing provider/malformed decision handling remains in `requireAuthorization`.
 - Authentication and authorization remain separate: `AuthGuard` attaches only the principal; `PermissionsGuard` enforces route metadata; the provider resolves permissions only from an actor id, permission and nullable company scope. Services never treat a client-supplied role or company id as authorization. `AdminService` and `CompanyMembersService` consume the provider through the H-2 gate, and the HTTP membership mutation routes enforce the same contract earlier through `PermissionsGuard`. `CompaniesModule` read/ownership routes and company member listing rely on the authenticated principal (`@AuthenticatedOnly()`) and scoped repository queries because no declarative permission contract exists for them yet.
 - Owner-policy gaps are not silently invented: Q-Identity-07's rule that only Super Admin grants individual permissions is currently enforced through the platform-reserved `role:manage` permission, not a separate `super_admin` role-code check; Q-Identity-08 moderator/dealer conflict enforcement is not implemented; Q-Identity-09 production Super Admin 2FA is not implemented (no approved method/enrollment/recovery contract or schema field); Q-17, Q-18 and audit event names/payloads remain open as recorded in the open-questions/owner-decision documents.
+- ADMIN-02A moderation corrections (`ODR-ADMIN-04`, `ODR-ADMIN-06`, `ODR-ADMIN-11`): `AdminRepository.lockCompanyById`
+  locks the row `FOR UPDATE` and includes `company.type`; `AdminService.transitionCompany` rejects non-dealer, missing and
+  soft-deleted companies with generic 404 before ownership, membership or status checks. All five moderation mutation
+  endpoints return the minimal allowlisted DTO `{ data: { id, status } }`; no raw `Company` fields leave HTTP. Mutation
+  authorization still requires only platform `dealer:moderate` and does not require `dealer:read`.
+
+### 4.2 Approved Admin Panel permission model (2026-12-31)
+
+The Project Owner approved `ODR-ADMIN-01`…`ODR-ADMIN-12`; the canonical record is
+[`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md) and the design detail is in
+[`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). This subsection records the
+approved policy; implementation and provisioning status are tracked separately in §4.1 and §4.3.
+
+- `dealer:read` and `dealer:moderate` are independent platform-scoped permissions. `dealer:read` allows approved dealer
+  company list/detail reads; `dealer:moderate` allows approve, reject, suspend, restore and reconsider. Neither implies
+  the other: mutation authorization does not require `dealer:read`, and read authorization does not accept
+  `dealer:moderate`. The provider has no hierarchy or implication today; keep it that way.
+- Approved role mapping: `dealer_moderator` gets `dealer:read` + `dealer:moderate`; `super_admin` keeps `role:manage` +
+  `settings:manage` and explicitly receives `dealer:read` + `dealer:moderate`; `catalog_moderator`, `dealer_owner` and
+  `store` get no additional dealer administration permissions. The existing `dealer_moderator` permission must not be
+  broadened silently; provisioning is controlled, idempotent and audited, and no actual provisioning is authorized by the
+  documentation decision.
+- There is no wildcard. Super Admin remains subject to permission enforcement, self-moderation and conflict-of-interest
+  rules, mandatory audit, production 2FA, and account/session validity.
+- Both dealer permissions are platform-only and must not be grantable through company-scoped grants. Company
+  memberships and company roles never contribute to platform routes.
+- Dealer admin routes operate only on `type = dealer` companies. Authorized requests for non-dealer, missing or
+  soft-deleted companies return generic 404 `RESOURCE_NOT_FOUND`; authentication and authorization failures keep their
+  existing 401/403 semantics. This applies to list, detail and all five moderation actions; the type check and
+  `lockCompanyById` projection correction are implemented in code (ADMIN-02A). Read endpoints remain approved target.
+- Admin read routes use a separate `AdminCompaniesReadController` with platform `dealer:read`. Read responses and the five
+  mutation responses use explicit allowlisted DTOs; raw `Company` entities and default-excluded sensitive fields are not
+  returned. `dealer:read` and `dealer:moderate` do not grant audit history; `audit:read` is not created by these
+  decisions.
+- `GET /api/v1/auth/me` is an approved future authenticated endpoint for current-user identity and effective platform
+  permissions needed by the frontend. Roles and permissions are never embedded in JWTs (preserves Q-19 and M1); frontend
+  checks are UX only and the backend remains authoritative on every request.
+- Q-Identity-07, Q-Identity-08 and Q-Identity-09 remain approved and unchanged (`ODR-ADMIN-09`). Their implementation gaps
+  listed in §4.1 stay open until separately closed. In particular, Q-Identity-08 enforcement must cover role assignment
+  and dealer membership changes with concurrency-safe checks, not only the moderation action.
+
+### 4.3 Dealer administration permission catalog and integration status (ADMIN-03 / ADMIN-03A)
+
+- **IMPLEMENTED IN CODE:** the shared authorization catalog defines `dealer:read` once and keeps `dealer:moderate`.
+  Neither permission implies the other; both are in `PLATFORM_ONLY_PERMISSION_CODES`.
+- **IMPLEMENTED IN CODE:** approved role mappings are `super_admin` = `role:manage`, `settings:manage`, `dealer:read`,
+  `dealer:moderate`; `dealer_moderator` = `dealer:read`, `dealer:moderate`; `catalog_moderator`, `dealer_owner` and
+  `store` keep no dealer administration permissions. There is no wildcard or permission inheritance.
+- **IMPLEMENTED IN CODE:** `AdminService` rejects company-scoped individual grants of every platform-only code,
+  including both dealer permissions. `AuthorizationResolutionService` excludes platform-only codes from company-scope
+  results, so legacy or malformed company-scoped rows cannot authorize dealer administration. Platform scope still
+  resolves only active platform roles and global grants; this filter does not affect `dealer:staff_manage`.
+- **TESTED IN ISOLATED CI (source PRs):** unit tests cover catalog uniqueness and exact mappings, grant rejection,
+  resolution separation, provisioning reconciliation and guards; PostgreSQL integration tests cover catalog
+  reconciliation and persisted permission resolution in the hosted disposable database. ADMIN-03A adds cross-PR HTTP +
+  real provider regression tests (`admin-authorization.integration.test.ts`) to the same combined baseline.
+- **NOT YET PROVISIONED / NOT YET ACTIVATED IN PRODUCTION:** no database was changed. Catalog code changes do not
+  update existing roles or grants. Adding the new mappings through controlled provisioning changes effective access for
+  every existing holder of `super_admin` and `dealer_moderator`; before activation, operators must list current role
+  holders, review Q-Identity-08 conflicts, confirm Q-Identity-09 Super Admin 2FA, inspect legacy company-scoped dealer
+  grants, and run catalog provisioning as an explicit audited deployment step (application startup never auto-provisions).
+- `dealer:read` catalog presence does not implement `AdminCompaniesReadController` or `GET /admin/companies` endpoints; that
+  remains ADMIN-04 work. Roles and permissions stay out of JWTs (`ODR-ADMIN-10`).
 
 ## 5. Escape hatches
 
 | Case | Rule |
 |---|---|
-| Platform admin | Explicit `admin` permissions; still audited. |
+| Platform admin | Explicit permissions; still audited. |
+| Dealer moderator | Explicit platform permissions; runtime catalog defines `dealer:read` + `dealer:moderate` (implemented in code, not yet provisioned in existing databases). |
 | Moderator | Explicit permissions; cannot change plans/payments unless granted `plan:manage` `[FROM_TZ §3.1]`. |
-| Super Admin | Separately granted `settings:manage`, `role:manage`. |
+| Super Admin | Explicit permissions (`settings:manage`, `role:manage`, `dealer:read`, `dealer:moderate` in the runtime catalog, implemented in code, not yet provisioned); no wildcard or bypass. |
 | Multi-company user | Membership resolved per request; `X-Company-Id` selects, never authorizes. |
 
 ## 6. Data scoping in repositories
@@ -167,6 +232,11 @@ findOffers(companyId: string): Promise<Offer[]> {
 | Body contains `companyId` on create | Ignored; row created under the resolved company |
 | Branch of another company referenced in an offer | DB constraint error → 400/404, never stored |
 | Unverified dealer offer in public search | not returned |
+| Admin list/detail without `dealer:read` (for example `dealer:moderate` only) | 403 |
+| Admin moderation action without `dealer:moderate` (for example `dealer:read` only) | 403 |
+| Authorized admin request for a non-dealer, missing or soft-deleted company | 404 `RESOURCE_NOT_FOUND` |
+| Company-scoped grant containing `dealer:read` or `dealer:moderate` | rejected |
+| Revoked/expired grant user calls admin endpoint | 403 on the next request |
 
 Related: [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md),
 [SECURITY_REVIEW](../architecture-review/SECURITY_REVIEW.md), [TEST_CASES](../testing/TEST_CASES.md).

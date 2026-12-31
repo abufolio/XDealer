@@ -81,13 +81,27 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 
 ## 4. Admin endpoints
 
+**Status (2026-12-31):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-12`); most admin endpoints below are
+planned and not implemented. The canonical contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
+
+Approved Admin Panel MVP dealer endpoints (list/detail not implemented yet; the five POST actions are implemented):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/companies` | Dealer moderation queue/list (planned; platform `dealer:read`, dealer type only) |
+| GET | `/admin/companies/:companyId` | Dealer detail (planned; platform `dealer:read`, dealer type only) |
+| POST | `/admin/companies/:companyId/approve` | Approve (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/reject` | Reject with reason (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/suspend` | Suspend with reason (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/restore` | Restore (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/reconsider` | Reconsider (implemented; platform `dealer:moderate`) |
+
+Deferred/planned admin endpoints (not implemented, outside Admin Panel MVP):
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/admin/dashboard` | Platform metrics |
-| GET | `/admin/dealers` | Dealer queue |
-| GET | `/admin/dealers/:id` | Dealer details |
-| PATCH | `/admin/dealers/:id/status` | Approve/reject/suspend |
-| PATCH | `/admin/dealers/:id/plan` | Change plan |
+| PATCH | `/admin/dealers/:id/plan` | Change plan (deferred; not an MVP route) |
 | GET | `/admin/products` | Catalog admin |
 | POST | `/admin/products` | Create canonical product |
 | PATCH | `/admin/products/:id` | Update |
