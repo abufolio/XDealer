@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AppHeader } from '../../components/app/AppHeader';
 import {
@@ -79,8 +79,31 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const viewGenerationRef = useRef(0);
+  const searchRequestRef = useRef<{ id: number; controller: AbortController } | null>(null);
+  const searchRequestIdRef = useRef(0);
 
   const hasSession = session.accessToken !== null;
+
+  // Clear the form before switching to another company. In-flight mutation
+  // responses from the previous view or after unmount are ignored by
+  // generation. Cleanup also runs on unmount and Strict Mode re-mount.
+  useEffect(() => {
+    viewGenerationRef.current += 1;
+    setSelectedProduct(null);
+    setPrice('');
+    setSellingUnit('piece');
+    setPackQuantity('');
+    setMinOrderQty('1');
+    setAvailabilityStatus('in_stock');
+    setPriceValidUntil('');
+    setFieldErrors({});
+    setFormError(null);
+    setSubmitting(false);
+    return () => {
+      viewGenerationRef.current += 1;
+    };
+  }, [companyId]);
 
   useEffect(() => {
     if (!hasSession) return;
@@ -102,7 +125,12 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
   const searchProducts = useCallback(
     async (page: number) => {
       if (!hasSession) return;
+      searchRequestRef.current?.controller.abort();
+      const requestId = searchRequestIdRef.current + 1;
+      searchRequestIdRef.current = requestId;
       const controller = new AbortController();
+      searchRequestRef.current = { id: requestId, controller };
+      const isStale = () => controller.signal.aborted || searchRequestRef.current?.id !== requestId;
       setProductLoading(true);
       setProductError(null);
       try {
@@ -114,18 +142,17 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
           },
           { ...(client !== undefined ? { client } : {}), signal: controller.signal },
         );
-        if (controller.signal.aborted) return;
+        if (isStale()) return;
         setProductResults(result.data);
         setProductMeta(result.meta);
       } catch (caught) {
-        if (controller.signal.aborted) return;
+        if (isStale()) return;
         setProductError(
           isApiError(caught) ? getLocalizedApiErrorMessage(caught, locale) : dict.apiErrors.generic,
         );
       } finally {
-        if (!controller.signal.aborted) setProductLoading(false);
+        if (!isStale()) setProductLoading(false);
       }
-      return controller;
     },
     [client, dict.apiErrors.generic, hasSession, locale, productQuery],
   );
@@ -133,6 +160,9 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
   useEffect(() => {
     if (!hasSession) return;
     void searchProducts(productPage);
+    return () => {
+      searchRequestRef.current?.controller.abort();
+    };
   }, [hasSession, productPage]);
 
   const canManage = company !== null && (company.status === 'pending' || company.status === 'verified');
@@ -163,6 +193,7 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
       return;
     }
     if (submitting) return;
+    const generation = viewGenerationRef.current;
     setSubmitting(true);
     const input: CreateOfferInput = {
       productId: selectedProduct.id,
@@ -176,8 +207,10 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
 
     try {
       const created = await createOffer(companyId, input, { ...(client !== undefined ? { client } : {}) });
+      if (viewGenerationRef.current !== generation) return;
       router.push(`/dealer/${encodeURIComponent(companyId)}/offers/${encodeURIComponent(created.id)}`);
     } catch (caught) {
+      if (viewGenerationRef.current !== generation) return;
       if (isApiError(caught)) {
         if (caught.code === 'OFFER_DUPLICATE') {
           setFormError(dict.dealer.duplicateOffer ?? 'Duplicate offer');
@@ -188,7 +221,7 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
         setFormError(dict.apiErrors.generic);
       }
     } finally {
-      setSubmitting(false);
+      if (viewGenerationRef.current === generation) setSubmitting(false);
     }
   }
 
@@ -258,8 +291,8 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
                     size="sm"
                     disabled={!canManage || submitting || productLoading}
                     onClick={() => {
-                      setProductPage(1);
-                      void searchProducts(1);
+                      if (productPage === 1) void searchProducts(1);
+                      else setProductPage(1);
                     }}
                   >
                     {dict.storeSearch.searchAction}

@@ -103,6 +103,24 @@ export class DealerOffersRepository {
     return this.client(tx).dealerOffer.findUnique({ where: { id } });
   }
 
+  /**
+   * Lock the offer row for the duration of the caller's transaction, then
+   * return its current state. Serializes edit, confirm and archive mutations
+   * on the same offer so a stale active check cannot win a race.
+   */
+  async lockAndFindOffer(
+    id: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<DealerOffer | null> {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "dealer_offers" WHERE "id" = ${id}::uuid FOR UPDATE
+    `;
+    if (rows.length === 0) {
+      return null;
+    }
+    return tx.dealerOffer.findUnique({ where: { id } });
+  }
+
   findActiveOffer(
     companyId: string,
     productId: string,
