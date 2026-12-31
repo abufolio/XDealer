@@ -8,7 +8,7 @@
 - **Name:** XDealer
 - **Type:** B2B FMCG catalog platform `[FROM_TZ]`
 - **Market:** Uzbekistan; **first region:** Namangan `[FROM_TZ]`
-- **Status:** Documentation baseline v1.0. **No application code exists yet.**
+- **Status:** Historical requirements baseline. See [current engineering status](project/PROJECT_STATUS.md).
 - **Source of truth:** `docs/XDealer_Texnik_Topshiriq_TZ.pdf` (23 pages, read in full).
 
 ## 2. Business purpose

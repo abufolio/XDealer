@@ -1,8 +1,9 @@
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
-import { describe, beforeAll, afterAll, beforeEach, it, expect } from 'vitest';
+import { describe, beforeAll, afterAll, beforeEach, it, expect, vi } from 'vitest';
 
+import { classifyWorkerError } from './telegram-failure-classifier.js';
 import { TelegramChatRepository } from './telegram-chat.repository.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import {
@@ -580,7 +581,94 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(inbox[0]?.terminal_at).not.toBeNull();
     });
 
-    it('rolls back the chat mutation when fenced finalization fails', async () => {
+    it('checks expiry after a lock wait for every fenced operation', async () => {
+      const fences = await Promise.all(Array.from({ length: 6 }, async (_, index) => {
+        const { row } = await main.inbox.acceptUpdate(commandEvent(31000 + index));
+        return markProcessing(row.id);
+      }));
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates
+        SET lease_expires_at = clock_timestamp() + interval '2 seconds'
+        WHERE update_id BETWEEN 31000 AND 31005`;
+      let domainCalls = 0;
+      let pending: Promise<PromiseSettledResult<boolean>[]> | undefined;
+      try {
+        await main.inbox.transaction(async tx => {
+          await tx.$queryRaw`SELECT id FROM telegram_webhook_updates
+            WHERE update_id BETWEEN 31000 AND 31005 FOR UPDATE`;
+          pending = Promise.allSettled([
+            clientA.inbox.renewLease(fences[0]!),
+            clientA.inbox.complete(fences[1]!),
+            clientB.inbox.scheduleRetry({ ...fences[2]!, delaySeconds: 2, errorCode: 'retry' }),
+            clientB.inbox.fail({ ...fences[3]!, errorCode: 'handler_failed' }),
+            clientC.inbox.ignore({ ...fences[4]!, reasonCode: 'unsupported_command' }),
+            clientC.inbox.completeWithDomain(fences[5]!, async () => {
+              domainCalls++;
+              return true;
+            }),
+          ]);
+          // Observe all six contenders before expiry, then hold the unmodified
+          // rows until the database clock has crossed the lease deadline.
+          await vi.waitFor(async () => {
+            const [state] = await tx.$queryRaw<{ waiting: number; live: boolean }[]>`
+              SELECT (SELECT count(DISTINCT pid)::int FROM pg_locks
+                WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS waiting,
+                min(lease_expires_at) > clock_timestamp() AS live FROM telegram_webhook_updates`;
+            expect(state).toEqual({ waiting: 6, live: true });
+          }, { timeout: 3000 });
+          await vi.waitFor(async () => {
+            const [state] = await tx.$queryRaw<{ expired: boolean }[]>`
+              SELECT max(lease_expires_at) <= clock_timestamp() AS expired FROM telegram_webhook_updates`;
+            expect(state?.expired).toBe(true);
+          }, { timeout: 4000 });
+        });
+      } finally {
+        await pending;
+      }
+      const outcomes = await pending;
+      expect(outcomes?.slice(0, 5)).toEqual(Array(5).fill({ status: 'fulfilled', value: false }));
+      expect(outcomes?.[5]).toMatchObject({ status: 'rejected', reason: expect.any(TelegramLeaseLostError) });
+      expect(domainCalls).toBe(0);
+    });
+
+    it('rolls back a completed chat write when the lease expires inside the transaction', async () => {
+      const identity = { telegramChatId: 820005, telegramUserId: 820005 };
+      await main.inbox.acceptUpdate(commandEvent(3050, 820005));
+      const fence = await claimFor(3050);
+      let wrote = false;
+      await expect(main.inbox.completeWithDomain(fence, async tx => {
+        const chat = await main.chat.recordBotStart(identity, tx);
+        expect(chat.botStartedAt).toBeInstanceOf(Date);
+        wrote = true;
+        // Fault injection after the write, without waiting for wall-clock expiry.
+        expect(await tx.$executeRaw`UPDATE telegram_webhook_updates SET
+          lease_expires_at = clock_timestamp() - interval '1 second'
+          WHERE id = ${fence.id}::uuid`).toBe(1);
+      })).rejects.toBeInstanceOf(TelegramLeaseLostError);
+      expect(wrote).toBe(true);
+      expect(await main.chat.findByTelegramChatId(820005)).toBeNull();
+      expect(await main.inbox.findById(fence.id)).toMatchObject({ status: 'processing', terminalAt: null });
+    });
+
+    it('allows exactly one fenced transition when retry races completion', async () => {
+      await main.inbox.acceptUpdate(commandEvent(3051, 820006));
+      const fence = await claimFor(3051);
+      const retry = { ...fence, delaySeconds: 60, errorCode: 'transient' };
+      const [done, scheduled] = await Promise.all([
+        clientA.inbox.complete(fence), clientB.inbox.scheduleRetry(retry),
+      ]);
+      expect(Number(done) + Number(scheduled)).toBe(1);
+      const row = await main.inbox.findById(fence.id);
+      expect(row).toMatchObject({
+        status: done ? 'processed' : 'received', attemptCount: 1, leaseOwner: null,
+        terminalAt: done ? expect.any(Date) : null, nextAttemptAt: scheduled ? expect.any(Date) : null,
+        lastErrorCode: done ? null : 'transient',
+      });
+      expect(await main.inbox.complete(fence)).toBe(false);
+      expect(await main.inbox.scheduleRetry(retry)).toBe(false);
+      expect(await main.inbox.findById(fence.id)).toEqual(row);
+    });
+
+    it('rejects an obsolete fence before domain work after reclaim', async () => {
       const identity = { telegramChatId: 820004, telegramUserId: 820004 };
       await main.chat.ensurePrivateChat(identity);
       const event = commandEvent(3004, 820004);
@@ -736,13 +824,13 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       // would truncate both to .123 and mis-order by update_id.
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = $1::uuid`,
         olderId,
       );
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123457+00'::timestamptz
+         SET "received_at" = (SELECT "received_at" FROM "telegram_webhook_updates" WHERE "update_id" = 3202) + interval '1 microsecond'
          WHERE "id" = $1::uuid`,
         newerId,
       );
@@ -778,6 +866,89 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       expect(chat?.language).toBe('uz-Latn');
     });
 
+    it('keeps the newer choice when simultaneous callbacks have identical receipt timestamps', async () => {
+      const identity = { telegramChatId: 830046, telegramUserId: 830046 };
+      await main.chat.ensurePrivateChat(identity);
+      const older = await seedProcessingLanguage(uuid(253), 3353n, 830046n, 'uz-Latn');
+      const newer = await seedProcessingLanguage(uuid(254), 3354n, 830046n, 'ru');
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates SET received_at = statement_timestamp()
+        WHERE update_id IN (3353, 3354)`;
+      let arrived = 0;
+      let release!: () => void;
+      const bothLocked = new Promise<void>(resolve => { release = resolve; });
+      const apply = (client: Client, fence: typeof older) =>
+        client.inbox.completeWithDomain(fence, async (tx, source) => {
+          if (++arrived === 2) release();
+          await bothLocked;
+          return client.chat.applyLanguagePreference(identity, source, tx);
+        });
+      const outcomes = await Promise.all([apply(clientA, older), apply(clientB, newer)]);
+      expect(outcomes[1].applied).toBe(true);
+      expect((await main.chat.findByTelegramChatId(830046))?.language).toBe('ru');
+      for (const fence of [older, newer]) {
+        expect((await main.inbox.findById(fence.id))?.status).toBe('processed');
+      }
+    });
+
+    it('recognizes a real serializable write conflict and rolls back the losing update', async () => {
+      const { row } = await main.inbox.acceptUpdate(commandEvent(31006));
+      const conflict = clientA.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM telegram_webhook_updates WHERE update_id = 31006`;
+        const claimed = await clientB.inbox.claimNext('winner');
+        expect(claimed?.id).toBe(row.id);
+        await tx.$executeRaw`UPDATE telegram_webhook_updates SET attempt_count = 2 WHERE update_id = 31006`;
+      }, { isolationLevel: 'Serializable' });
+      const [result] = await Promise.allSettled([conflict]);
+      if (result.status !== 'rejected') throw new Error('expected serialization failure');
+      expect(result.reason).toMatchObject({ code: 'P2010', meta: {
+        driverAdapterError: { cause: { originalCode: '40001' } },
+      } });
+      expect(classifyWorkerError(result.reason)).toBe('retryable_transaction');
+      expect(await main.inbox.findById(row.id)).toMatchObject({ attemptCount: 1, leaseOwner: 'winner' });
+    });
+
+    it('accepts a provable preference just inside the retention window', async () => {
+      const identity = { telegramChatId: 830045, telegramUserId: 830045 };
+      const fence = await seedProcessingLanguage(uuid(252), 3352n, 830045n, 'ru');
+      await main.prisma.$executeRaw`UPDATE telegram_webhook_updates SET
+        received_at = clock_timestamp() - interval '30 days' + interval '1 minute'
+        WHERE update_id = 3352`;
+      const result = await main.inbox.completeWithDomain(fence, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      expect(result).toMatchObject({ applied: true, changed: true, chat: { language: 'ru' } });
+    });
+
+    it('rejects an aged source even after newer history has been removed', async () => {
+      const identity = { telegramChatId: 830043, telegramUserId: 830043 };
+      const newer = await seedProcessingLanguage(uuid(250), 3350n, 830043n, 'ru');
+      await main.inbox.completeWithDomain(newer, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      await main.prisma.$executeRaw`DELETE FROM "telegram_webhook_updates" WHERE "update_id" = 3350`;
+      const delayed = await seedProcessingLanguage(uuid(251), 3351n, 830043n, 'uz-Latn');
+      await main.prisma.$executeRaw`UPDATE "telegram_webhook_updates"
+        SET "received_at" = clock_timestamp() - interval '30 days' WHERE "update_id" = 3351`;
+      const result = await main.inbox.completeWithDomain(delayed, (tx, source) =>
+        main.chat.applyLanguagePreference(identity, source, tx));
+      expect(result).toMatchObject({ applied: false, reason: 'stale_update', chat: { language: 'ru' } });
+      expect((await main.chat.findByTelegramChatId(830043))?.language).toBe('ru');
+    });
+
+    it('reports exactly one first start across two transactions', async () => {
+      const identity = { telegramChatId: 830044, telegramUserId: 830044 };
+      let arrived = 0;
+      let release!: () => void;
+      const barrier = new Promise<void>(resolve => { release = resolve; });
+      const start = () => main.inbox.transaction(async tx => {
+        if (++arrived === 2) release();
+        await barrier;
+        return main.chat.recordBotStartWithFirstStart(identity, tx);
+      });
+      const [a, b] = await Promise.all([start(), start()]);
+      expect([a.firstStart, b.firstStart].sort()).toEqual([false, true]);
+      expect(a.chat.botStartedAt).toBeInstanceOf(Date);
+      expect(b.chat.botStartedAt).toEqual(a.chat.botStartedAt);
+    });
+
     it('uses update_id as a deterministic tie-break only when received_at is identical', async () => {
       const identity = { telegramChatId: 830041, telegramUserId: 830041 };
       await main.chat.ensurePrivateChat(identity);
@@ -787,7 +958,7 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       const newerId = await languageRowId(3303);
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
         olderId,
         newerId,
@@ -820,7 +991,7 @@ describe('Telegram Phase 1B.2 repositories PostgreSQL integration', () => {
       const newerId = await languageRowId(3312);
       await main.prisma.$executeRawUnsafe(
         `UPDATE "telegram_webhook_updates"
-         SET "received_at" = '2026-12-26T10:00:00.123456+00'::timestamptz
+         SET "received_at" = date_trunc('day', clock_timestamp()) - interval '1 day' + interval '123456 microseconds'
          WHERE "id" = ANY (ARRAY[$1::uuid, $2::uuid])`,
         olderId,
         newerId,

@@ -675,7 +675,7 @@ Unit tests (no DB):
 - Content-Type and Content-Encoding decisions.
 - Normalizer regression for accepted, ignored and rejected results.
 - Ignored record builder for valid `update_id` with nullable identity and bounded reason codes.
-- Backoff and jitter bounds and `retry_after` clamping.
+- Backoff and jitter bounds; never shorten a legitimate `retry_after`.
 - Proof fencing/finalization predicates build correctly.
 - Logging redaction for webhook header, body, `initData`, message text, tokens and secrets.
 

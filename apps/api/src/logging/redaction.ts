@@ -7,8 +7,8 @@
  *   `initData`, ...) is replaced as a whole, so its value never reaches the
  *   stream.
  * - Every string is scrubbed for embedded credentials: bearer tokens, JWTs,
- *   URL user:password pairs, `key=value` pairs, JSON-style `"key":"value"`
- *   pairs and Telegram `initData` hash signatures.
+ *   Telegram bot tokens, URL user:password pairs, `key=value` pairs,
+ *   JSON-style `"key":"value"` pairs and Telegram `initData` hash signatures.
  *
  * Redaction runs before pino, so the pino stream never sees a raw secret.
  * If redaction cannot finish, the value fails closed to `[REDACTION_FAILED]`.
@@ -67,16 +67,45 @@ const JSON_STYLE_ASSIGNMENT = new RegExp(
   'gi',
 );
 
+/**
+ * Telegram bot tokens in free text and Bot API URLs.
+ *
+ * The accepted token format is `numeric-id:35 secret characters`, where the
+ * id is 1 to 20 digits starting with a non-zero digit and the secret uses
+ * `A-Z a-z 0-9 _ -`. The secret may end with `-` or `_`, so a trailing word
+ * boundary alone is not sufficient. The match allows an optional `bot` URL
+ * path prefix, which is how Bot API and file API URLs carry the token.
+ * The secret part is greedy so a longer token-like run is redacted as a
+ * whole instead of leaving a credential fragment behind.
+ */
+// Accept URL-encoded delimiters. A greedy run can absorb a following
+// token's numeric id, so consume consecutive secret segments as well.
+const TELEGRAM_BOT_TOKEN =
+  /(?:(?<![0-9A-Za-z_])|(?<=%[0-9a-f]{2})|(?<=\bbot)|(?<=%2fbot))[1-9][0-9]{0,19}(?:(?::|%3a)(?:[A-Za-z0-9_-]|%2d|%5f){35,})+/gi;
+
 const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 20;
 const MAX_STRING_LENGTH = 2000;
 
 /** Replace credentials embedded in free text. */
 export function redactString(value: string): string {
-  const trimmed =
-    value.length > MAX_STRING_LENGTH ? `${value.slice(0, MAX_STRING_LENGTH)}[truncated]` : value;
+  // Scan only a bounded prefix. Look past the cut by one maximum
+  // credential (20 digits, encoded colon, 35 encoded characters). Never emit
+  // lookahead text, even when earlier replacements shorten the string.
+  let end = MAX_STRING_LENGTH;
+  if (value.length > end) {
+    for (const match of value.slice(0, end + 128).matchAll(TELEGRAM_BOT_TOKEN)) {
+      if (match.index < end && match.index + match[0].length > end) {
+        end = match.index + match[0].length;
+        break;
+      }
+    }
+  }
+  const trimmed = value.slice(0, end) + (value.length > MAX_STRING_LENGTH ? '[truncated]' : '');
 
+  // Bearer redaction alone would consume just the numeric id before ':'.
   return trimmed
+    .replace(TELEGRAM_BOT_TOKEN, REDACTED)
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, `Bearer ${REDACTED}`)
     .replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, REDACTED)
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${REDACTED}@`)
@@ -125,7 +154,7 @@ function redactInternal(value: unknown, depth: number, seen: WeakSet<object>): u
   if (value instanceof Error) {
     const stack = value.stack === undefined ? undefined : redactString(value.stack);
     return {
-      name: value.name,
+      name: redactString(value.name),
       message: redactString(value.message),
       ...(stack === undefined ? {} : { stack }),
     };
@@ -149,7 +178,7 @@ function redactInternal(value: unknown, depth: number, seen: WeakSet<object>): u
     const output: Record<string, unknown> = {};
     try {
       for (const [key, entry] of Object.entries(value)) {
-        output[key] = SENSITIVE_KEY.test(key) ? REDACTED : redactInternal(entry, depth + 1, seen);
+        output[key.replace(TELEGRAM_BOT_TOKEN, REDACTED)] = SENSITIVE_KEY.test(key) ? REDACTED : redactInternal(entry, depth + 1, seen);
       }
     } catch {
       // An unreadable property or proxy trap must not leak raw data.

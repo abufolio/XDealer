@@ -7,6 +7,7 @@ import {
 } from './telegram-webhook-body.js';
 import { decodeTelegramStrictJson } from './telegram-strict-json.js';
 import { normalizeTelegramUpdate } from './telegram-update-normalizer.js';
+import { authorizeTelegramOwnerUpdate } from './telegram-owner-policy.js';
 import {
   validateTelegramWebhookSecret,
 } from './telegram-webhook-secret.js';
@@ -94,6 +95,10 @@ export type TelegramWebhookIngressResult =
       readonly response: TelegramWebhookResponseContract;
     }
   | {
+      readonly kind: 'unauthorized';
+      readonly response: TelegramWebhookResponseContract;
+    }
+  | {
       readonly kind: 'rejected';
       readonly status: 400 | 401 | 413 | 415;
       readonly reason: TelegramWebhookIngressRejectionReason;
@@ -104,6 +109,7 @@ export interface TelegramWebhookIngressInput {
   readonly rawHeaders: readonly string[];
   readonly body: Readable;
   readonly configuredSecret: string | undefined;
+  readonly ownerUserId?: unknown;
 }
 
 type RawHeaderCollection =
@@ -296,6 +302,19 @@ export async function validateTelegramWebhookIngress(
       return rejected(413, TELEGRAM_WEBHOOK_RESPONSES.payloadTooLarge, 'payload_too_large');
     }
     return rejected(400, TELEGRAM_WEBHOOK_RESPONSES.invalidUpdate, 'invalid_json');
+  }
+
+  if (input.ownerUserId !== undefined) {
+    const update = decoded.value;
+    if (typeof update !== 'object' || update === null || !('update_id' in update) ||
+        typeof update.update_id !== 'number' || !Number.isSafeInteger(update.update_id) || update.update_id <= 0) {
+      return rejected(400, TELEGRAM_WEBHOOK_RESPONSES.invalidUpdate, 'invalid_update');
+    }
+    // Gate ignored updates too, before extracting command payloads or retaining metadata.
+    if ((!('message' in update) && !('callback_query' in update)) ||
+        !authorizeTelegramOwnerUpdate(update, input.ownerUserId).allowed) {
+      return { kind: 'unauthorized', response: TELEGRAM_WEBHOOK_RESPONSES.ok };
+    }
   }
 
   const normalization = normalizeTelegramUpdate(decoded.value);
