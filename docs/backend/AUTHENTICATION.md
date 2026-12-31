@@ -144,6 +144,11 @@ Rules:
 - Refresh-token rotation/reuse detection, logout-all triggers on password change/Telegram unlink/user block/role removal, cleanup/retention jobs, and session-listing are not implemented. Session revocation writes no audit event because approved authentication/session audit names and payloads are still open. Transaction behavior is covered with controlled doubles, not PostgreSQL concurrency/locking verification.
 - Planned revoke-all triggers remain: logout-all, password change, Telegram unlink, user block, role removal.
 - Blocked/deleted users cannot refresh.
+- **Approved target (`ODR-ADMIN-10`, 2026-12-31):** a future authenticated `GET /api/v1/auth/me` returns necessary
+  current-user identity and effective platform permissions needed by the frontend. Roles and permissions are not embedded
+  in JWTs; the existing Q-19 and M1 designs are preserved. The endpoint is not implemented. See
+  [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md) §8 and
+  [`AUTH_ENDPOINTS.md`](../api/AUTH_ENDPOINTS.md).
 
 ## 9. Failure responses
 

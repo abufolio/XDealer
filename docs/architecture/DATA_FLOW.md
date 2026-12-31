@@ -24,7 +24,7 @@ sequenceDiagram
     API->>DB: user created
     W->>API: POST /companies (dealer profile)
     API->>DB: companies(status=pending), company_members
-    ADM->>API: PATCH /admin/dealers/:id/status (verified)
+    ADM->>API: POST /admin/companies/:companyId/approve (implemented route)
     API->>DB: companies(status=verified), audit_logs
     API->>N: notify dealer
     N->>D: Telegram/SMS "verified"
