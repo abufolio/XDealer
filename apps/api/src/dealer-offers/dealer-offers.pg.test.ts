@@ -643,7 +643,7 @@ describe('dealer offers PostgreSQL integration', () => {
           FROM pg_stat_activity
           WHERE datname = current_database()
             AND wait_event_type = 'Lock'
-            AND query ILIKE '%dealer_offers%'
+            AND query ILIKE '%FROM "companies"%'
             AND query ILIKE '%FOR UPDATE%'
         `;
         if ((rows[0]?.count ?? 0) > 0) {
