@@ -107,6 +107,12 @@ function establish() {
   sessionStore.establish({ accessToken: 'access-dealer-detail', refreshToken: 'refresh-1', expiresIn: 900 });
 }
 
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve();
+  }
+}
+
 beforeEach(() => {
   nav.push.mockClear();
   nav.replace.mockClear();
@@ -282,6 +288,55 @@ describe('dealer offer detail lifecycle', () => {
 
     expect(screen.queryByText(uz.apiErrors.server)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: uz.dealer.archive })).not.toBeDisabled();
+  });
+
+  it('ignores an edit response after unmount without navigation', async () => {
+    establish();
+    const user = userEvent.setup();
+    const patchGate = deferred<Response>();
+    const { client, calls } = makeClient((call) => {
+      if (call.method === 'PATCH') return patchGate.promise;
+      if (call.url.endsWith('/companies/company-1')) return companyResponse('company-1');
+      return jsonResponse({ data: makeOffer() });
+    });
+    const view = renderScreen(client);
+    const priceInput = await screen.findByLabelText(`${uz.dealer.priceLabel} *`);
+    await user.clear(priceInput);
+    await user.type(priceInput, '14000.00');
+    await user.click(screen.getByRole('button', { name: uz.dealer.update }));
+    await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
+
+    view.unmount();
+    patchGate.resolve(jsonResponse({ data: makeOffer({ price: '14000.00' }) }));
+    await flushMicrotasks();
+
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('ignores an archive failure after unmount', async () => {
+    establish();
+    const user = userEvent.setup();
+    const archiveGate = deferred<Response>();
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/offers/offer-1/archive')) return archiveGate.promise;
+      if (call.url.endsWith('/companies/company-1')) return companyResponse('company-1');
+      return jsonResponse({ data: makeOffer() });
+    });
+    const view = renderScreen(client);
+    await screen.findByLabelText(`${uz.dealer.priceLabel} *`);
+
+    await user.click(screen.getByRole('button', { name: uz.dealer.archive }));
+    const archiveDialog = screen.getByRole('dialog', { name: uz.dealer.archive });
+    await user.click(within(archiveDialog).getByRole('button', { name: uz.dealer.archive }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.url.endsWith('/offers/offer-1/archive'))).toBe(true),
+    );
+
+    view.unmount();
+    archiveGate.resolve(errorResponse(500, 'INTERNAL_ERROR'));
+    await flushMicrotasks();
+
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it('disables edit and confirm for a suspended company', async () => {

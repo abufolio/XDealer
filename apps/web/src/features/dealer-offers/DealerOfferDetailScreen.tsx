@@ -81,7 +81,8 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
   const hasSession = session.accessToken !== null;
 
   // Clear view state before loading another company or offer. In-flight
-  // mutation responses from the previous view are ignored by generation.
+  // mutation responses from the previous view or after unmount are ignored
+  // by generation. Cleanup also runs on unmount and Strict Mode re-mount.
   useEffect(() => {
     viewGenerationRef.current += 1;
     setOffer(null);
@@ -93,6 +94,9 @@ export function DealerOfferDetailScreen({ companyId, offerId, client }: DealerOf
     setSaving(false);
     setConfirming(false);
     setArchiving(false);
+    return () => {
+      viewGenerationRef.current += 1;
+    };
   }, [companyId, offerId]);
 
   useEffect(() => {

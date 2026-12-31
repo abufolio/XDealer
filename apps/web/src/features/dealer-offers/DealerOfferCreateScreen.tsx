@@ -86,7 +86,8 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
   const hasSession = session.accessToken !== null;
 
   // Clear the form before switching to another company. In-flight mutation
-  // responses from the previous company are ignored by generation.
+  // responses from the previous view or after unmount are ignored by
+  // generation. Cleanup also runs on unmount and Strict Mode re-mount.
   useEffect(() => {
     viewGenerationRef.current += 1;
     setSelectedProduct(null);
@@ -99,6 +100,9 @@ export function DealerOfferCreateScreen({ companyId, client }: DealerOfferCreate
     setFieldErrors({});
     setFormError(null);
     setSubmitting(false);
+    return () => {
+      viewGenerationRef.current += 1;
+    };
   }, [companyId]);
 
   useEffect(() => {

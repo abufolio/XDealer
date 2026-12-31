@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApiClient } from '../../lib/api/client';
@@ -11,6 +12,7 @@ import { SessionProvider } from '../../providers/SessionProvider';
 import {
   createMockFetch,
   deferred,
+  errorResponse,
   jsonResponse,
   type RecordedCall,
 } from '../../test/http';
@@ -95,6 +97,30 @@ function renderScreen(client: ReturnType<typeof makeClient>['client'], companyId
 
 function establish() {
   sessionStore.establish({ accessToken: 'access-dealer-create', refreshToken: 'refresh-1', expiresIn: 900 });
+}
+
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+function renderStrictScreen(client: ReturnType<typeof makeClient>['client']) {
+  return render(
+    <StrictMode>
+      <LocaleProvider>
+        <SessionProvider>
+          <DealerOfferCreateScreen client={client} companyId="company-1" />
+        </SessionProvider>
+      </LocaleProvider>
+    </StrictMode>,
+  );
+}
+
+async function fillCreateForm(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.click(await screen.findByRole('button', { name: /Coca-Cola 1.5 L/ }));
+  await user.type(screen.getByLabelText(`${uz.dealer.priceLabel} *`), '15000.00');
+  await user.click(screen.getByRole('button', { name: uz.dealer.create }));
 }
 
 beforeEach(() => {
@@ -183,6 +209,61 @@ describe('dealer offer creation', () => {
     );
     const params = new URL(searchCall?.url ?? '', 'http://localhost').searchParams;
     expect(params.get('page')).toBe('1');
+  });
+
+  it('does not navigate when a create response resolves after unmount', async () => {
+    establish();
+    const user = userEvent.setup();
+    const postGate = deferred<Response>();
+    const { client, calls } = makeClient((call) => {
+      if (call.method === 'POST') return postGate.promise;
+      if (call.url.endsWith('/companies/company-1')) return companyResponse('company-1');
+      return productsResponse([makeProduct()]);
+    });
+    const view = renderScreen(client);
+    await fillCreateForm(user);
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+
+    view.unmount();
+    postGate.resolve(jsonResponse({ data: { id: 'offer-9' } }, 201));
+    await flushMicrotasks();
+
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('ignores a create rejection after unmount without navigation or unhandled errors', async () => {
+    establish();
+    const user = userEvent.setup();
+    const postGate = deferred<Response>();
+    const { client, calls } = makeClient((call) => {
+      if (call.method === 'POST') return postGate.promise;
+      if (call.url.endsWith('/companies/company-1')) return companyResponse('company-1');
+      return productsResponse([makeProduct()]);
+    });
+    const view = renderScreen(client);
+    await fillCreateForm(user);
+    await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+
+    view.unmount();
+    postGate.resolve(errorResponse(409, 'OFFER_DUPLICATE'));
+    await flushMicrotasks();
+
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it('still navigates to the created offer under React Strict Mode', async () => {
+    establish();
+    const user = userEvent.setup();
+    const { client, calls } = makeClient((call) => {
+      if (call.method === 'POST') return jsonResponse({ data: { id: 'offer-9' } }, 201);
+      if (call.url.endsWith('/companies/company-1')) return companyResponse('company-1');
+      return productsResponse([makeProduct()]);
+    });
+    renderStrictScreen(client);
+    await fillCreateForm(user);
+
+    await waitFor(() => expect(nav.push).toHaveBeenCalledWith('/dealer/company-1/offers/offer-9'));
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 
   it('does not navigate from a stale create response after the company changes', async () => {
