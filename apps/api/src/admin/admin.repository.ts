@@ -421,6 +421,7 @@ export class AdminRepository {
     id: string,
   ): Promise<{
     id: string;
+    type: string;
     status: string;
     primaryUserId: string;
     verifiedAt: Date | null;
@@ -432,6 +433,7 @@ export class AdminRepository {
     const rows = await tx.$queryRaw<
       {
         id: string;
+        type: string;
         status: string;
         primaryUserId: string;
         verifiedAt: Date | string | null;
@@ -441,7 +443,8 @@ export class AdminRepository {
         deletedAt: Date | string | null;
       }[]
     >`
-      SELECT "id", "status"::text AS "status", "primary_user_id" AS "primaryUserId",
+      SELECT "id", "type"::text AS "type", "status"::text AS "status",
+             "primary_user_id" AS "primaryUserId",
              "verified_at" AS "verifiedAt", "verified_by" AS "verifiedBy",
              "suspended_at" AS "suspendedAt", "suspended_reason" AS "suspendedReason",
              "deleted_at" AS "deletedAt"
@@ -455,6 +458,7 @@ export class AdminRepository {
     }
     return {
       id: row.id,
+      type: row.type,
       status: row.status,
       primaryUserId: row.primaryUserId,
       verifiedAt:
