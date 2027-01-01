@@ -756,7 +756,6 @@
 .admin-capability-list {
   display: flex;
   flex-direction: column;
-  gap: var(--admin-space-3);
 }
 
 .admin-capability-item {
@@ -764,10 +763,12 @@
   align-items: flex-start;
   gap: var(--admin-space-4);
   min-width: 0;
-  padding: var(--admin-space-4);
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-md);
-  background: var(--admin-surface-muted);
+  padding: var(--admin-space-4) 0;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-capability-item:last-child {
+  border-bottom: none;
 }
 
 .admin-capability-icon {
@@ -1526,5 +1527,289 @@
 
   .admin-skel {
     animation: none;
+  }
+}
+
+/* ADMIN-07 dealer list */
+.admin-companies-toolbar {
+  gap: var(--admin-space-3);
+}
+
+.admin-companies-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--admin-space-3);
+}
+
+.admin-search-field {
+  display: flex;
+  align-items: center;
+  gap: var(--admin-space-2);
+  flex: 1 1 260px;
+  min-width: 220px;
+  position: relative;
+}
+
+.admin-search-field .ui-input {
+  padding-left: 34px;
+}
+
+.admin-search-field svg {
+  position: absolute;
+  left: 10px;
+  color: var(--admin-muted);
+  pointer-events: none;
+}
+
+.admin-search-clear {
+  position: absolute;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--admin-muted);
+  cursor: pointer;
+}
+
+.admin-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.admin-filter-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--admin-muted);
+}
+
+.admin-page-size-field {
+  min-width: 110px;
+}
+
+.admin-reset-btn {
+  align-self: flex-end;
+}
+
+.admin-result-range {
+  margin: 0;
+  font-size: 13px;
+  color: var(--admin-muted);
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface);
+}
+
+.admin-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-data-table th,
+.admin-data-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-data-table thead th {
+  background: var(--admin-surface-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--admin-muted);
+  white-space: nowrap;
+}
+
+.admin-data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.admin-data-table tbody tr:hover td {
+  background: var(--admin-surface-muted);
+}
+
+.admin-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+
+.admin-col-company {
+  min-width: 220px;
+}
+
+.admin-company-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-company-name {
+  font-weight: 600;
+  color: var(--admin-ink);
+  overflow-wrap: anywhere;
+}
+
+.admin-col-status {
+  white-space: nowrap;
+}
+
+.admin-col-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--admin-muted);
+}
+
+.admin-capability-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  color: var(--admin-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.admin-capability-action:hover {
+  background: var(--admin-primary-soft);
+}
+
+.admin-table-error {
+  margin-top: var(--admin-space-3);
+}
+
+.admin-pagination-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--admin-space-4);
+}
+
+.admin-table-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-space-2);
+  padding: var(--admin-space-3) 0;
+}
+
+.admin-skeleton-row {
+  width: 100%;
+}
+
+.admin-table-loading-overlay {
+  padding: var(--admin-space-2) 0;
+}
+
+.admin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* mobile drawer brand */
+.admin-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--admin-border);
+  margin-bottom: 12px;
+}
+
+.admin-drawer-brand-name {
+  font-weight: 700;
+  color: var(--admin-ink);
+}
+
+@media (max-width: 640px) {
+  .admin-companies-toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-search-field {
+    min-width: 0;
+  }
+  .admin-pagination-row {
+    justify-content: center;
+  }
+}
+
+.admin-mobile-list {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: var(--admin-space-3);
+}
+
+.admin-mobile-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface);
+}
+
+.admin-mobile-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-mobile-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-mobile-item-date {
+  font-size: 12.5px;
+  color: var(--admin-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .admin-table-wrap {
+    display: none;
+  }
+  .admin-mobile-list {
+    display: flex;
+    flex-direction: column;
   }
 }

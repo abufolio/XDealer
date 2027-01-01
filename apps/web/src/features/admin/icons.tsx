@@ -17,7 +17,8 @@ export type AdminIconName =
   | 'check'
   | 'read'
   | 'moderate'
-  | 'arrowRight';
+  | 'arrowRight'
+  | 'search';
 
 const PATHS: Record<AdminIconName, ReactNode> = {
   overview: (
@@ -123,6 +124,12 @@ const PATHS: Record<AdminIconName, ReactNode> = {
     <>
       <path d="M5 12h14" />
       <path d="M13 6l6 6-6 6" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="m20 20-4.3-4.3" />
     </>
   ),
 };

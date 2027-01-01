@@ -11,6 +11,7 @@ interface CapabilityItem {
   readonly icon: AdminIconName;
   readonly title: string;
   readonly description: string;
+  readonly href?: string;
 }
 
 export function AdminHomePage() {
@@ -24,6 +25,7 @@ export function AdminHomePage() {
       icon: 'read',
       title: dict.admin.capabilityReadTitle,
       description: dict.admin.capabilityReadDescription,
+      href: '/admin/companies',
     });
   }
   if (profile.canModerateDealers) {
@@ -39,10 +41,7 @@ export function AdminHomePage() {
 
   return (
     <div className="admin-page">
-      <AdminPageHeader
-        title={dict.admin.overviewTitle}
-        description={dict.admin.overviewDescription}
-      />
+      <AdminPageHeader title={dict.admin.overviewTitle} />
 
       {moderateOnly && (
         <Alert
@@ -59,13 +58,12 @@ export function AdminHomePage() {
           <h2 id="admin-capabilities-title" className="admin-panel-title">
             {dict.admin.capabilitiesTitle}
           </h2>
-          <p className="admin-panel-description">{dict.admin.capabilitiesDescription}</p>
         </div>
         <ul className="admin-capability-list">
           {capabilities.map((capability) => (
             <li key={capability.id} className="admin-capability-item">
               <span className="admin-capability-icon" aria-hidden="true">
-                <AdminIcon name={capability.icon} size={21} />
+                <AdminIcon name={capability.icon} size={20} />
               </span>
               <div className="admin-capability-copy">
                 <div className="admin-capability-head">
@@ -77,6 +75,12 @@ export function AdminHomePage() {
                 </div>
                 <p className="admin-capability-description">{capability.description}</p>
               </div>
+              {capability.href !== undefined && (
+                <a className="admin-capability-action" href={capability.href}>
+                  {dict.admin.capabilityOpen}
+                  <AdminIcon name="arrowRight" size={16} />
+                </a>
+              )}
             </li>
           ))}
         </ul>

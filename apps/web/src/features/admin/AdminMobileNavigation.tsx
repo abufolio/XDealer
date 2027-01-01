@@ -1,6 +1,7 @@
 'use client';
 
 import { Dialog } from '../../components/ui';
+import { Logo } from '../../components/landing/Logo';
 import type { ApiClient } from '../../lib/api/client';
 import { useLocale } from '../../providers/LocaleProvider';
 import { useLogout } from '../auth/useLogout';
@@ -36,6 +37,10 @@ export function AdminMobileNavigation({
       className="admin-drawer"
     >
       <div className="admin-drawer-content">
+        <div className="admin-drawer-brand">
+          <Logo />
+          <span className="admin-drawer-brand-name">XDealer</span>
+        </div>
         <AdminNavigation
           profile={profile}
           pathname={pathname}

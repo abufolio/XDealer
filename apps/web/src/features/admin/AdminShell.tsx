@@ -14,10 +14,11 @@ import type { AdminProfile } from './types';
 export interface AdminShellProps {
   readonly profile: AdminProfile;
   readonly client?: ApiClient | undefined;
+  readonly refreshProfile?: (() => void) | undefined;
   readonly children: ReactNode;
 }
 
-export function AdminShell({ profile, client, children }: AdminShellProps) {
+export function AdminShell({ profile, client, refreshProfile, children }: AdminShellProps) {
   const { dict } = useLocale();
   const pathname = usePathname() ?? '/admin';
   const [collapsed, setCollapsed] = useState(false);
@@ -28,7 +29,7 @@ export function AdminShell({ profile, client, children }: AdminShellProps) {
   }, [pathname]);
 
   return (
-    <AdminProfileProvider profile={profile}>
+    <AdminProfileProvider profile={profile} refreshProfile={refreshProfile}>
       <div className="admin-root">
         <a className="admin-skip-link" href="#admin-main">
           {dict.admin.skipToContent}

@@ -40,7 +40,7 @@ export function AdminAccessBoundary({
     return <AdminAccessDenied client={client} />;
   }
   return (
-    <AdminShell profile={state.profile} client={client}>
+    <AdminShell profile={state.profile} client={client} refreshProfile={refreshProfile}>
       {children}
     </AdminShell>
   );
