@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -27,6 +28,13 @@ import type { ListCompaniesQueryDto } from './dto/list-companies-query.dto.js';
 import type { CreateCompanyDto } from './dto/create-company.dto.js';
 import type { UpdateCompanyDto } from './dto/update-company.dto.js';
 import type { CompanyListEnvelope } from './companies.types.js';
+import {
+  COMPANY_LOGO_POLICY,
+  EMPTY_COMPANY_LOGO_POLICY,
+  sanitizeCompanyLogoUrl,
+  validateCompanyLogoUrl,
+  type CompanyLogoPolicy,
+} from '../common/company-logo-url.js';
 
 /**
  * New companies start in `pending` verification status (DATA_FLOW.md §1,
@@ -65,7 +73,31 @@ export class CompaniesService {
     @Optional()
     @Inject(COMPANY_OWNER_MEMBERSHIP_PROVISIONER)
     private ownerMembershipProvisioner?: CompanyOwnerMembershipProvisioner,
+    @Optional()
+    @Inject(COMPANY_LOGO_POLICY)
+    private readonly logoPolicy?: CompanyLogoPolicy,
   ) {}
+
+  private policy(): CompanyLogoPolicy {
+    return this.logoPolicy ?? EMPTY_COMPANY_LOGO_POLICY;
+  }
+
+  private requireValidLogoUrl(value: unknown): string | null {
+    const result = validateCompanyLogoUrl(value, this.policy());
+    if (!result.ok) {
+      // Never log or echo the rejected raw value.
+      throw new BadRequestException({ code: 'VALIDATION_FAILED' });
+    }
+    return result.value;
+  }
+
+  private toSafeCompany(company: Company): Company {
+    const safeLogo = sanitizeCompanyLogoUrl(company.logoUrl, this.policy());
+    if ((company.logoUrl ?? null) === safeLogo) {
+      return company;
+    }
+    return { ...company, logoUrl: safeLogo };
+  }
 
   setOwnerMembershipProvisioner(
     provisioner: CompanyOwnerMembershipProvisioner,
@@ -75,6 +107,8 @@ export class CompaniesService {
 
   async createCompany(userId: string, input: CreateCompanyDto): Promise<Company> {
     this.requireDealerStir(input.type, input.stir);
+    const logoUrl =
+      input.logoUrl === undefined ? null : this.requireValidLogoUrl(input.logoUrl);
 
     const data: Prisma.CompanyUncheckedCreateInput = {
       id: randomUUID(),
@@ -84,7 +118,7 @@ export class CompaniesService {
       legalAddress: input.legalAddress ?? null,
       regionId: input.regionId ?? null,
       districtId: input.districtId ?? null,
-      logoUrl: input.logoUrl ?? null,
+      logoUrl,
       description: input.description ?? null,
       status: INITIAL_COMPANY_STATUS,
       primaryUserId: userId,
@@ -101,7 +135,7 @@ export class CompaniesService {
             company.type,
           );
         }
-        return company;
+        return this.toSafeCompany(company);
       }),
     );
   }
@@ -111,7 +145,7 @@ export class CompaniesService {
     if (company === null) {
       throw new NotFoundException();
     }
-    return company;
+    return this.toSafeCompany(company);
   }
 
   async listCompanies(
@@ -128,7 +162,7 @@ export class CompaniesService {
       }),
     );
     return {
-      data: items,
+      data: items.map((item) => this.toSafeCompany(item)),
       meta: {
         page,
         limit: safeLimit,
@@ -158,14 +192,17 @@ export class CompaniesService {
     if (input.legalAddress !== undefined) data.legalAddress = input.legalAddress;
     if (input.regionId !== undefined) data.regionId = input.regionId;
     if (input.districtId !== undefined) data.districtId = input.districtId;
-    if (input.logoUrl !== undefined) data.logoUrl = input.logoUrl;
     if (input.description !== undefined) data.description = input.description;
-
-    if (Object.keys(data).length === 0) {
-      return existing;
+    if (input.logoUrl !== undefined) {
+      data.logoUrl = this.requireValidLogoUrl(input.logoUrl);
     }
 
-    return persist(() => this.repository.updateForUser(userId, id, data));
+    if (Object.keys(data).length === 0) {
+      return this.toSafeCompany(existing);
+    }
+
+    const updated = await persist(() => this.repository.updateForUser(userId, id, data));
+    return this.toSafeCompany(updated);
   }
 
   private requireDealerStir(type: CompanyType, stir: string | undefined): void {
