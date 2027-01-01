@@ -1,7 +1,8 @@
 # XDealer — Admin Panel Architecture V1
 
 - **Status:** Approved design baseline for the Admin Panel MVP. Implementation is not authorized by this document.
-- **Approval source:** Project Owner decisions `ODR-ADMIN-01`…`ODR-ADMIN-12`, approved 2026-12-31. The canonical approval record is
+- **Approval source:** Project Owner decisions `ODR-ADMIN-01`…`ODR-ADMIN-12` (approved 2026-12-31) and `ODR-ADMIN-13`
+  (approved 2027-01-01). The canonical approval record is
   [`OWNER_DECISION_REGISTER.md`](OWNER_DECISION_REGISTER.md).
 - **Inputs:** Phase ADMIN-01 read-only architecture and authorization audit (2026-12-31); repository evidence on `main`; existing
   authorization, API, database and frontend documentation.
@@ -33,6 +34,7 @@
 | D10 | `ODR-ADMIN-10` | Future authenticated `GET /api/v1/auth/me` returns necessary identity and effective platform permissions only. No roles or permissions are embedded in JWTs. Frontend checks are UX only; backend stays authoritative. |
 | D11 | `ODR-ADMIN-11` | All five moderation mutations return explicit minimal allowlisted DTOs. A caller with `dealer:moderate` but no `dealer:read` must not obtain unrelated company details from a mutation response. |
 | D12 | `ODR-ADMIN-12` | Admin Panel MVP scope is fixed; all other admin modules are deferred. |
+| D13 | `ODR-ADMIN-13` | Company logo URLs require an exact configured storage/CDN host allowlist; HTTPS is required in production; unsafe schemes and unapproved hosts are rejected on input and projected as `null` on company, admin and Store Search reads. See [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md). |
 
 Preserved approvals: `Q-Identity-06` (module ownership), `Q-Identity-07` (individual grants), `Q-Identity-08` (moderator/dealer
 conflict policy), `Q-Identity-09` (production Super Admin 2FA), `ODR-E01`…`ODR-E08` (error contract), `ODR-R01`…`ODR-R07`
@@ -255,7 +257,7 @@ See §8. It is an authenticated contract for the current user only.
 | Company `status` | Yes | Yes | Yes | Allowlisted |
 | `regionId` / region information | Yes | Yes | No | Allowlisted; region label if available |
 | `createdAt`, `updatedAt` | Yes | Yes | `updatedAt` only | Allowlisted |
-| Approved logo information | Yes | Yes | No | Allowlisted; no arbitrary HTML |
+| Approved logo information (`logoUrl`) | Yes | Yes | No | Allowlisted; valid approved URL or `null` (`ODR-ADMIN-13`); no arbitrary HTML |
 | Phone | No | Masked | No | Masking only; raw phone excluded by default |
 | STIR | No | Masked | No | Masking only; full STIR excluded by default |
 | Responsible person | No | Conditional | No | Only when business necessity and disclosure rules are defined |
@@ -482,7 +484,7 @@ Safe future provisioning requirements (not executed):
 | ADMIN-02A | Existing moderation security corrections: dealer-only enforcement for all five actions, generic 404, minimal mutation DTOs, compatibility review, regression tests | ADMIN-02 | `AdminController`, `AdminService`, `AdminRepository`, DTOs, tests, consumer compatibility notes | Platform `dealer:moderate` only; no implicit `dealer:read` | A (no schema change) | All five actions reject non-dealer targets with 404; minimal DTOs; existing consumers updated or confirmed compatible | Unit, HTTP, PG where authorized | Runtime implementation separately authorized; no DB migration; no schema change | Diff, test results, CI |
 | ADMIN-03 | Authorization catalog integration: `dealer:read`, approved role mappings, platform-only enforcement, catalog/provisioning tests | ADMIN-02 (and no DB provisioning authorization) | `packages/shared/src/contracts/authorization-catalog.ts`, catalog tests, provisioning service/tests, reserved-permission set | Catalog change only; no actual provisioning run without approval | B (catalog code); D/E only when separately authorized | Catalog/provisioning tests pass; no silent grants | Unit + PG only when authorized | Catalog code change separately authorized; provisioning execution and DB access separate approval | Diff, tests, CI |
 | ADMIN-04 | Admin read-only API and `/auth/me` contract | ADMIN-03 | `AdminCompaniesReadController`, read service/repository methods, read DTOs, auth controller/service for `/auth/me`, tests | Platform `dealer:read`; `/auth/me` authenticated self | A + C; no schema change | List/detail contract and permission discovery pass tests | Unit + HTTP | Implementation separately authorized; no JWT permission claims | Diff, tests, CI |
-| ADMIN-05 | Backend authorization and API acceptance tests | ADMIN-04 | API unit/integration/PG tests for matrix, revocation, filtering, masking, isolation, concurrency | Uses existing auth test fixtures | Disposable test DB only if separately authorized | Full backend acceptance matrix green | Unit, integration, PG | Test DB access outside approved scope requires separate approval | Test output, CI |
+| ADMIN-05 | Backend acceptance, logo URL policy and integrated authorization verification | ADMIN-04 | `ODR-ADMIN-13` logo URL policy, company/admin/Store Search integration, eight-endpoint acceptance matrix and PostgreSQL acceptance source | Uses existing auth test fixtures | Disposable hosted PostgreSQL CI only | Policy and integrated backend acceptance green | Unit, HTTP, integration, PG | Local PostgreSQL and production activation remain prohibited | Test output, CI, [`ADMIN_05_BACKEND_ACCEPTANCE.md`](ADMIN_05_BACKEND_ACCEPTANCE.md) |
 | ADMIN-06 | Admin frontend foundation | ADMIN-04/05 | `(admin)/admin/layout.tsx`, `AdminShell`, `AdminSidebar`, i18n keys, `useAdminPermissions` | Session guard; backend authoritative; no admin data fetch without permission | None | Layout, permission-aware navigation, 401/403 states | Component tests | Frontend implementation separately authorized | Diff, tests, screenshot evidence |
 | ADMIN-07 | Dealer moderation list | ADMIN-06 | `/admin/companies` page, filters, search, pagination, empty/error states | Platform `dealer:read` for data | None | List workflow with URL state, stale cancellation | Component + mocked E2E | Frontend implementation authorized separately | Diff, tests, visual evidence |
 | ADMIN-08 | Dealer details and moderation actions | ADMIN-07 | Detail page, action dialogs, reason form, mutation handling | Read with `dealer:read`; actions with `dealer:moderate`; minimal DTO handling | None | Detail and all five actions work; moderate-only handling documented | Component + mocked E2E | Frontend implementation authorized separately | Diff, tests, visual evidence |

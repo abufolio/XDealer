@@ -13,6 +13,12 @@ import {
   type AuthorizationProvider,
 } from '../common/authorization.js';
 import { canonicalUuid } from '../common/uuid.js';
+import {
+  COMPANY_LOGO_POLICY,
+  EMPTY_COMPANY_LOGO_POLICY,
+  sanitizeCompanyLogoUrl,
+  type CompanyLogoPolicy,
+} from '../common/company-logo-url.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { CompanyStatus, CompanyType } from '../generated/prisma/enums.js';
 import { AdminRepository } from './admin.repository.js';
@@ -149,7 +155,17 @@ export class AdminCompaniesReadService {
     @Optional()
     @Inject(AUTHORIZATION_PROVIDER)
     private readonly authorization?: AuthorizationProvider,
+    @Optional()
+    @Inject(COMPANY_LOGO_POLICY)
+    private readonly logoPolicy?: CompanyLogoPolicy,
   ) {}
+
+  private safeLogo(value: string | null): string | null {
+    return sanitizeCompanyLogoUrl(
+      value,
+      this.logoPolicy ?? EMPTY_COMPANY_LOGO_POLICY,
+    );
+  }
 
   async listDealerCompanies(
     actorId: string,
@@ -218,7 +234,9 @@ export class AdminCompaniesReadService {
 
     const total = result.total;
     return {
-      data: result.items.map((item) => toDealerCompanySummaryDto(item)),
+      data: result.items.map((item) =>
+        toDealerCompanySummaryDto({ ...item, logoUrl: this.safeLogo(item.logoUrl) }),
+      ),
       meta: {
         page,
         limit,
@@ -252,6 +270,8 @@ export class AdminCompaniesReadService {
     if (row === null || row.type !== CompanyType.dealer) {
       throw new NotFoundException();
     }
-    return { data: toDealerCompanyDetailDto(row) };
+    return {
+      data: toDealerCompanyDetailDto({ ...row, logoUrl: this.safeLogo(row.logoUrl) }),
+    };
   }
 }

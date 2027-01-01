@@ -81,9 +81,10 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 
 ## 4. Admin endpoints
 
-**Status (2026-12-31 / ADMIN-04):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-12`); the dealer read
-and moderation endpoints are implemented, and other admin endpoints below are planned and not implemented. The canonical
-contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
+**Status (ADMIN-05):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-13`); the dealer read and
+moderation endpoints are implemented and accepted at backend level, and other admin endpoints below are planned and
+not implemented. Company logo URL responses follow [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md).
+The canonical contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
 
 Approved Admin Panel MVP dealer endpoints (list/detail and the five POST actions are implemented):
 

@@ -30,6 +30,7 @@ import { AuthRepository } from '../auth/auth.repository.js';
 import { PermissionsGuard } from '../auth/permissions.guard.js';
 import { PersistedAuthorizationProvider } from '../auth/persisted-authorization.provider.js';
 import { CLOCK } from '../common/clock.js';
+import { COMPANY_LOGO_POLICY } from '../common/company-logo-url.js';
 import {
   AUTHORIZATION_PROVIDER,
   type AuthorizationRequest,
@@ -334,6 +335,10 @@ const fakeVerifier: AccessTokenVerifier = {
     { provide: AuthorizationResolutionService, useValue: resolution },
     { provide: AUTHORIZATION_PROVIDER, useValue: authorization },
     { provide: AdminRepository, useValue: fakeAdminRepository },
+    {
+      provide: COMPANY_LOGO_POLICY,
+      useValue: { allowedHosts: ['cdn.example.test'], isProduction: false },
+    },
     AdminCompaniesReadService,
   ],
 })

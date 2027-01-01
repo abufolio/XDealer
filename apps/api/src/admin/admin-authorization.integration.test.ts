@@ -22,9 +22,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { configureApplication } from '../app.factory.js';
 import { AuditService } from '../audit/audit.service.js';
+import { AdminCompaniesReadController } from './admin-companies-read.controller.js';
+import { AdminCompaniesReadService } from './admin-companies-read.service.js';
 import { AdminController } from './admin.controller.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
+import { COMPANY_LOGO_POLICY } from '../common/company-logo-url.js';
 import {
   ACCESS_TOKEN_VERIFIER,
   type AccessTokenVerifier,
@@ -210,6 +213,8 @@ const state = {
 
 const identity = {
   userActive: true,
+  sessionRevoked: false,
+  sessionExpired: false,
   platformAssignments: [] as PlatformAssignment[],
   grants: [] as GrantRow[],
   membership: null as MembershipRow | null,
@@ -217,10 +222,29 @@ const identity = {
 
 const tx = { marker: 'admin-integration-transaction' };
 
+const dealerReadRow = {
+  id: COMPANY_ID,
+  name: 'Dealer Co',
+  type: CompanyType.dealer,
+  status: CompanyStatus.pending,
+  regionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  logoUrl: 'https://cdn.example.test/logo.png',
+  createdAt: NOW,
+  updatedAt: NOW,
+  stir: '901000001',
+  dealer: { phone: '+998901112233' },
+  primaryUserId: 'marker-primary-user-secret',
+  internalNotes: 'marker-internal-note-secret',
+};
+
 const fakeAdminRepository = {
   transaction: vi.fn(async (operation: (client: unknown) => Promise<unknown>) => operation(tx)),
   lockCompanyById: vi.fn(async () => (state.locked === null ? null : { ...state.locked })),
   findActiveCompanyMembership: vi.fn(async () => state.moderationMembership),
+  findDealerCompanies: vi.fn(async () => ({ items: [dealerReadRow], total: 1 })),
+  findDealerCompanyById: vi.fn(async (id: string) =>
+    id === COMPANY_ID ? dealerReadRow : null,
+  ),
   updateCompany: vi.fn(
     async (_tx: unknown, id: string, data: Record<string, unknown>) => {
       const base = state.locked ?? makeLockedCompany();
@@ -368,8 +392,10 @@ const fakeIdentityPrisma = {
       return {
         id: SESSION_ID,
         userId: state.actorId,
-        revokedAt: null,
-        expiresAt: new Date(NOW.getTime() + 86_400_000),
+        revokedAt: identity.sessionRevoked ? NOW : null,
+        expiresAt: identity.sessionExpired
+          ? new Date(NOW.getTime() - 1_000)
+          : new Date(NOW.getTime() + 86_400_000),
         user: { id: state.actorId, status: 'active', deletedAt: null },
       };
     }),
@@ -405,9 +431,13 @@ const fakeVerifier: AccessTokenVerifier = {
 };
 
 @Module({
-  controllers: [AdminController],
+  controllers: [AdminController, AdminCompaniesReadController],
   providers: [
     { provide: PrismaService, useValue: fakeIdentityPrisma },
+    {
+      provide: COMPANY_LOGO_POLICY,
+      useValue: { allowedHosts: ['cdn.example.test'], isProduction: false },
+    },
     { provide: CLOCK, useValue: () => NOW },
     { provide: ACCESS_TOKEN_VERIFIER, useValue: fakeVerifier },
     { provide: Reflector, useValue: new Reflector() },
@@ -421,6 +451,7 @@ const fakeVerifier: AccessTokenVerifier = {
     { provide: AdminRepository, useValue: fakeAdminRepository },
     { provide: AuditService, useValue: fakeAudit },
     AdminService,
+    AdminCompaniesReadService,
   ],
 })
 class AdminAuthorizationIntegrationModule {}
@@ -444,7 +475,11 @@ function memoryStream(): DestinationStream {
 
 async function api(
   path: string,
-  options: { readonly token?: string; readonly body?: unknown } = {},
+  options: {
+    readonly token?: string;
+    readonly body?: unknown;
+    readonly method?: 'GET' | 'POST';
+  } = {},
 ): Promise<ApiResponse> {
   const headers: Record<string, string> = {};
   if (options.token !== undefined) {
@@ -454,7 +489,7 @@ async function api(
     headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(`${base}/api/v1${path}`, {
-    method: 'POST',
+    method: options.method ?? 'POST',
     headers,
     ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
   });
@@ -551,6 +586,8 @@ beforeEach(() => {
   state.moderationMembership = null;
   state.updated = null;
   identity.userActive = true;
+  identity.sessionRevoked = false;
+  identity.sessionExpired = false;
   identity.platformAssignments.length = 0;
   identity.grants.length = 0;
   identity.membership = null;
@@ -918,6 +955,225 @@ describe('integrated moderation and authorization contracts (ADMIN-03A)', () => 
         expect(fakeAudit.record).not.toHaveBeenCalled();
       },
     );
+  });
+
+  describe('J. integrated read and mutation acceptance matrix', () => {
+    it('rejects unauthenticated read and mutation requests with 401', async () => {
+      const list = await api('/admin/companies', { method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, { method: 'GET' });
+      const mutation = await api(`/admin/companies/${COMPANY_ID}/approve`, { body: {} });
+
+      expect(list.status).toBe(401);
+      expect(detail.status).toBe(401);
+      expect(mutation.status).toBe(401);
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+      expect(fakeAdminRepository.transaction).not.toHaveBeenCalled();
+    });
+
+    it('denies an authenticated ordinary user all admin reads and moderation', async () => {
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const mutation = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect(list.status).toBe(403);
+      expect(detail.status).toBe(403);
+      expect(mutation.status).toBe(403);
+      expect(errorCode(list.body)).toBe('AUTH_FORBIDDEN');
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+      expect(fakeAdminRepository.transaction).not.toHaveBeenCalled();
+    });
+
+    it('allows dealer:read only for list/detail and denies all five mutations', async () => {
+      assignPlatformRole(platformRole(['dealer:read']));
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+
+      expect(list.status).toBe(200);
+      const items = (list.body as { data: Array<Record<string, unknown>> }).data;
+      expect(items).toHaveLength(1);
+      expect(items[0]?.['logoUrl']).toBe('https://cdn.example.test/logo.png');
+      expect(detail.status).toBe(200);
+      const detailData = (detail.body as { data: Record<string, unknown> }).data;
+      expect(detailData['maskedPhone']).toBe('+**********33');
+      expect(detailData['maskedStir']).toBe('*******01');
+      expect(detail.text).not.toContain('marker-');
+      expect(detail.text).not.toContain('+998901112233');
+      expect(detail.text).not.toContain('901000001');
+
+      for (const testCase of ACTIONS) {
+        state.locked = makeLockedCompany({ status: testCase.source });
+        const response = await api(`/admin/companies/${COMPANY_ID}/${testCase.action}`, {
+          token: TOKEN,
+          body: testCase.body,
+        });
+        expect(response.status).toBe(403);
+      }
+      expect(fakeAdminRepository.updateCompany).not.toHaveBeenCalled();
+      expect(fakeAudit.record).not.toHaveBeenCalled();
+    });
+
+    it('allows dealer:moderate only for moderation and denies list/detail', async () => {
+      assignPlatformRole(platformRole(['dealer:moderate']));
+      state.locked = makeLockedCompany({ status: CompanyStatus.pending });
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const approve = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect(list.status).toBe(403);
+      expect(detail.status).toBe(403);
+      expect(approve.status).toBe(201);
+      expect(approve.body).toEqual({
+        data: { id: COMPANY_ID, status: CompanyStatus.verified },
+      });
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+      expect(fakeAdminRepository.findDealerCompanyById).not.toHaveBeenCalled();
+    });
+
+    it('allows both dealer permissions through the dealer_moderator role', async () => {
+      assignPlatformRole(functionRole('dealer_moderator'));
+      state.locked = makeLockedCompany({ status: CompanyStatus.pending });
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const approve = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect(list.status).toBe(200);
+      expect(detail.status).toBe(200);
+      expect(approve.status).toBe(201);
+    });
+
+    it('denies platform reads and mutations to company-scope and dealer_owner membership', async () => {
+      addCompanyMembership(functionRole('dealer_owner'));
+      addGrant('dealer:read', { companyId: COMPANY_ID });
+      addGrant('dealer:moderate', { companyId: COMPANY_ID });
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const mutation = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect(list.status).toBe(403);
+      expect(detail.status).toBe(403);
+      expect(mutation.status).toBe(403);
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+      expect(fakeAdminRepository.transaction).not.toHaveBeenCalled();
+    });
+
+    it('applies explicit super_admin mappings to reads and mutations without bypassing restrictions', async () => {
+      assignPlatformRole(functionRole('super_admin'));
+      state.locked = makeLockedCompany({ status: CompanyStatus.pending });
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const approve = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect(list.status).toBe(200);
+      expect(detail.status).toBe(200);
+      expect(approve.status).toBe(201);
+    });
+
+    it('rejects reads and mutations when the account is inactive or deleted', async () => {
+      assignPlatformRole(functionRole('dealer_moderator'));
+      identity.userActive = false;
+
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const detail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const approve = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+
+      expect([list.status, detail.status, approve.status]).toEqual([401, 401, 401]);
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+      expect(fakeAdminRepository.transaction).not.toHaveBeenCalled();
+    });
+
+    it('denies reads and mutations for a revoked or expired session', async () => {
+      assignPlatformRole(functionRole('dealer_moderator'));
+
+      identity.sessionRevoked = true;
+      const revokedList = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const revokedMutation = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+      expect(revokedList.status).toBe(401);
+      expect(revokedMutation.status).toBe(401);
+
+      identity.sessionRevoked = false;
+      identity.sessionExpired = true;
+      const expiredDetail = await api(`/admin/companies/${COMPANY_ID}`, {
+        token: TOKEN,
+        method: 'GET',
+      });
+      const expiredMutation = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+      expect(expiredDetail.status).toBe(401);
+      expect(expiredMutation.status).toBe(401);
+    });
+
+    it('ignores expired and revoked grants for reads while preserving overlapping active sources', async () => {
+      addGrant('dealer:read', { expiresAt: new Date(NOW.getTime() - 1) });
+      const denied = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      expect(denied.status).toBe(403);
+
+      identity.grants.length = 0;
+      addGrant('dealer:read', { revokedAt: new Date(NOW.getTime() - 1) });
+      const revokedDenied = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      expect(revokedDenied.status).toBe(403);
+
+      identity.grants.length = 0;
+      assignPlatformRole(platformRole(['dealer:read']));
+      addGrant('dealer:read', { expiresAt: new Date(NOW.getTime() - 1) });
+      addGrant('dealer:moderate');
+      state.locked = makeLockedCompany({ status: CompanyStatus.pending });
+      const list = await api('/admin/companies', { token: TOKEN, method: 'GET' });
+      const approve = await api(`/admin/companies/${COMPANY_ID}/approve`, {
+        token: TOKEN,
+        body: {},
+      });
+      expect(list.status).toBe(200);
+      expect(approve.status).toBe(201);
+    });
   });
 
   describe('I. sensitive response minimization', () => {
