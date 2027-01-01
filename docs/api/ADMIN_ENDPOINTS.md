@@ -7,7 +7,7 @@ resolve permission from a company membership. The canonical approved admin desig
 
 **Status labels in this document:**
 
-- **Implemented in code** — present in the integrated ADMIN-03A baseline (PR #9 + PR #10 + PR #11) and covered by
+- **Implemented in code** — present in code (ADMIN-03A integrated baseline plus ADMIN-04 read API) and covered by
   repository tests.
 - **Tested in disposable hosted CI** — unit/HTTP/PostgreSQL tests run only in the hosted GitHub Actions workflow; no
   local database.
@@ -21,30 +21,60 @@ All private admin responses use `Cache-Control: no-store`. Failures use the glob
 
 ## 1. Implemented and approved dealer endpoints
 
-### `GET /admin/companies` — Approved target, not implemented
+### `GET /admin/companies` — Implemented (ADMIN-04)
 
 - Permission: `dealer:read`, scope `platform`.
-- Controller: separate `AdminCompaniesReadController` (do not inherit the mutation controller's class-level
+- Controller: separate `AdminCompaniesReadController` (does not inherit the mutation controller's class-level
   `dealer:moderate`).
-- Type: dealer only. Soft-deleted companies are excluded. Non-dealer companies never appear.
-- Query DTO: `page` (min 1, default 1), `limit` (min 1, max 100, default 20), `status`
-  (`pending|verified|rejected|suspended`; `inactive` policy is a technical decision if needed), `q` (trimmed, max 100,
-  company name), `regionId` (UUID, optional), `sort` (`created_at_desc|created_at_asc|name_asc`, default
-  `created_at_desc`), optional justified date range. Unknown parameters return 400 `VALIDATION_FAILED`.
-- Sort tie-break: `id ASC`.
+- Type: dealer only. Soft-deleted companies are excluded. Non-dealer companies never appear. Eligibility is part of the
+  database query and the matching count query; rows are never fetched and filtered in memory.
+- Query DTO: `page` (integer, min 1, max 1,000,000, default 1), `limit` (integer, min 1, max 100, default 20), `q`
+  (optional trimmed and whitespace-normalized company name search, 1..100 characters), `status` (any canonical
+  `CompanyStatus`: `pending|verified|rejected|suspended|inactive`), `regionId` (optional UUID, compared to the existing
+  `companies.region_id` scalar), `sortBy` (`createdAt|updatedAt|name`, default `createdAt`), `sortOrder` (`asc|desc`,
+  default `desc`). Unknown query parameters return 400 `VALIDATION_FAILED`.
+- Sort tie-break: `id ASC` after the chosen sort key.
 - Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with
-  `data: []`. List allowlist: company ID, name, type, status, region information, created/updated timestamps, approved
-  logo information. Raw phone, full STIR, Telegram identifiers, moderation details, internal fields and audit metadata
-  are not returned.
+  `data: []` and `totalPages: 0`.
+- List allowlist: `id`, `name`, `type` (always `dealer`), `status`, `regionId`, `logoUrl` (approved logo URL string),
+  `createdAt`, `updatedAt`. Raw phone, full STIR, Telegram identifiers, moderation details, internal fields and audit
+  metadata are not returned.
+- Cache headers: `Cache-Control: no-store` and `Pragma: no-cache`.
+- Example:
 
-### `GET /admin/companies/:companyId` — Approved target, not implemented
+```json
+{
+  "data": [
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "name": "Example Dealer",
+      "type": "dealer",
+      "status": "pending",
+      "regionId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "logoUrl": null,
+      "createdAt": "2026-12-31T12:00:00.000Z",
+      "updatedAt": "2026-12-31T12:00:00.000Z"
+    }
+  ],
+  "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+}
+```
+
+### `GET /admin/companies/:companyId` — Implemented (ADMIN-04)
 
 - Permission: `dealer:read`, scope `platform`.
 - Returns `{ data: DealerDetailDto }` for an active non-deleted company with `type = dealer`; otherwise generic 404
-  `RESOURCE_NOT_FOUND`.
-- Detail may add masked phone, masked STIR, and only justified conditional fields (responsible person, legal address).
-  Conditional fields stay excluded until exact disclosure rules are approved. Sensitive rejection/suspension details,
-  internal moderation notes, `primaryUserId`, `verifiedBy`, auth/session data and audit metadata stay excluded.
+  `RESOURCE_NOT_FOUND`. Missing, soft-deleted and non-dealer companies return the same response; the reason is not
+  disclosed.
+- Detail allowlist: the list fields plus `maskedPhone` and `maskedStir`. Conditional fields (responsible person, legal
+  address) remain excluded until exact disclosure rules are approved. Sensitive rejection/suspension details, internal
+  moderation notes, `primaryUserId`, `verifiedBy`, auth/session data and audit metadata stay excluded.
+- Masking implementation detail (`apps/api/src/common/data-masking.ts`): a valid phone is normalized by trimming and
+  removing common separators, then only the last two digits are kept and all earlier digits are replaced with `*`
+  (a leading `+` is kept); valid phones have 8..15 digits. A valid STIR is exactly 9 digits, with only the last two
+  digits kept (`*******01`). Null, empty, short or malformed values return `null`; original values are never echoed and
+  stored data is not changed.
+- Cache headers: `Cache-Control: no-store` and `Pragma: no-cache`.
 
 ### Moderation actions — Implemented
 
@@ -69,7 +99,7 @@ and disposable PostgreSQL tests):
   authorized callers on all five actions. `AdminRepository.lockCompanyById` locks the row `FOR UPDATE` and includes
   `company.type`; no mutation or audit row is written for rejected targets.
 - All five mutation endpoints return the minimal allowlisted DTO `{ "data": { "id": "<uuid>", "status": "<resulting status>" } }`.
-  No raw `Company` fields leave HTTP. The approved read detail DTO below remains not implemented.
+  No raw `Company` fields leave HTTP. The read list/detail DTOs are implemented above (ADMIN-04).
 
 **Outdated planned routes.** Earlier versions of this document listed `GET /admin/dealers`, `GET /admin/dealers/:id`,
 `PATCH /admin/dealers/:id/status`, `PATCH /admin/dealers/:id/plan`. Those routes are **not implemented** and are
@@ -182,7 +212,7 @@ Rules: do not expose passwords or tokens; sensitive actions audited. Not impleme
 
 | Group | Permission | Scope | Status |
 |---|---|---|---|
-| Dealer list/detail | `dealer:read` | platform | Approved target; `dealer:read` implemented in code catalog, GET endpoints and read DTOs not implemented (ADMIN-04) |
+| Dealer list/detail | `dealer:read` | platform | Implemented in code for `GET /admin/companies` and `GET /admin/companies/:companyId` with allowlisted read DTOs (ADMIN-04); catalog mappings not yet provisioned in existing databases |
 | Dealer moderation actions | `dealer:moderate` | platform | Implemented in code for five POST actions; dealer-only 404 and minimal `{data:{id,status}}` DTO implemented (ADMIN-02A) |
 | Audit history | `audit:read` (future, not created) | platform | Deferred and not in shared catalog |
 | Other groups above | as listed per endpoint | platform | Planned/deferred; catalog coverage varies |

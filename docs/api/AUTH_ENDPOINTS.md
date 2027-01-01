@@ -69,17 +69,25 @@ Same as register start; sends OTP for an existing user.
 ### `GET /auth/sessions`
 - Planned; not implemented yet. Lists active sessions; `DELETE /auth/sessions/:id` is implemented above.
 
-### `GET /auth/me` — approved target, not implemented
+### `GET /auth/me` — Implemented (ADMIN-04)
 - Decision: `ODR-ADMIN-10` (2026-12-31); design detail in
   [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md) §8.
-- Auth: valid bearer session; invalid, revoked or expired session returns 401. Authorization state is resolved from
-  persisted state on every request, including role changes, revocations and expired grants. Roles and permissions are not
-  embedded in JWTs (preserves Q-19 and M1).
+- Auth: bearer via global `AuthGuard`; route uses `@AuthenticatedOnly()` and requires no administrative permission.
+  Missing/invalid token, expired access token, revoked/expired session, suspended/blocked/deleted account and tokens
+  carrying unexpected claims return 401 `AUTH_INVALID_TOKEN`. A client-supplied user id in query, body or headers is
+  never used; the response always describes the trusted principal.
+- Response 200: `{ "data": { "id": "<current user uuid>", "permissions": ["dealer:read", "dealer:moderate"] } }`.
+  `permissions` is an explicit allowlist of current Admin Panel MVP platform capabilities in fixed order. Ordinary users
+  receive `[]`; `super_admin` returns only the dealer capabilities its explicit catalog mapping grants, not
+  `role:manage` or `settings:manage`.
+- Permission resolution is read-only over persisted state on every request (active platform roles plus active,
+  unexpired global grants). Company memberships, company roles and company-scoped grants never contribute. Expired and
+  revoked grants are excluded; overlapping legitimate sources are deduplicated. Roles and permissions are never embedded
+  in JWTs (preserves Q-19 and M1). If resolution fails or returns malformed data the endpoint fails closed with 403
+  `AUTH_FORBIDDEN`.
+- Exposes no role names, memberships, grant records, grant sources, session identifiers, tokens, phone or internal
+  metadata. Cache headers: `Cache-Control: no-store` and `Pragma: no-cache`.
 - Purpose: frontend permission discovery for UX only. The backend remains authoritative on every protected request.
-- Response 200: `{ "data": { "user": { "id": "<uuid>", "name": "<display name>", "preferredLanguage": "uz-Latn" }, "platformPermissions": ["dealer:read", "dealer:moderate"] } }` (synthetic shape; exact minimal field set is a technical contract to finalize in ADMIN-04).
-- Exposes only the current user's necessary identity information and effective platform permissions needed by the
-  frontend. Excludes protected internal data, auth/session secrets and unnecessary company permissions. No cross-user or
-  shared caching: `Cache-Control: no-store`.
 - Frontend handles session expiration, permission revocation, HTTP 401 (clear session, redirect to login) and HTTP 403
   (access denied, refresh permission discovery). The existing `GET /users/me` contract remains separate and is not
   overloaded with platform permissions.
@@ -87,7 +95,7 @@ Same as register start; sends OTP for an existing user.
 ## 4. Users
 
 ### `GET /users/me`
-- Auth: bearer. (This existing contract is separate from the approved future `GET /auth/me` permission discovery endpoint.)
+- Auth: bearer. (This existing contract is separate from the implemented `GET /auth/me` permission discovery endpoint.)
 - Response: `{ id, phone, fullName, preferredLanguage, telegramId, memberships: [{ companyId, companyType, roleId }] }`.
 - Errors: `AUTH_INVALID_TOKEN`.
 
@@ -140,7 +148,7 @@ Same as register start; sends OTP for an existing user.
 | `/auth/logout`, `/auth/logout-all`, `/auth/sessions/:id` | authenticated (self-only session revocation) |
 | `/auth/register/*`, `/auth/login/*`, `/auth/refresh` | planned public/credential flows |
 | `/users/me` | authenticated |
-| `/auth/me` | authenticated (self; future, approved target `ODR-ADMIN-10`) |
+| `/auth/me` | authenticated (self; implemented, `ODR-ADMIN-10`) |
 | `/users/me/telegram/link` | authenticated |
 | `/telegram/session` | public (initData) |
 | `/notifications/*` | authenticated, self |

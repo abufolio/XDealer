@@ -81,15 +81,16 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 
 ## 4. Admin endpoints
 
-**Status (2026-12-31):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-12`); most admin endpoints below are
-planned and not implemented. The canonical contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
+**Status (2026-12-31 / ADMIN-04):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-12`); the dealer read
+and moderation endpoints are implemented, and other admin endpoints below are planned and not implemented. The canonical
+contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
 
-Approved Admin Panel MVP dealer endpoints (list/detail not implemented yet; the five POST actions are implemented):
+Approved Admin Panel MVP dealer endpoints (list/detail and the five POST actions are implemented):
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/admin/companies` | Dealer moderation queue/list (planned; platform `dealer:read`, dealer type only) |
-| GET | `/admin/companies/:companyId` | Dealer detail (planned; platform `dealer:read`, dealer type only) |
+| GET | `/admin/companies` | Dealer moderation queue/list (implemented; platform `dealer:read`, dealer type only, allowlisted read DTO) |
+| GET | `/admin/companies/:companyId` | Dealer detail (implemented; platform `dealer:read`, dealer type only, masked phone/STIR) |
 | POST | `/admin/companies/:companyId/approve` | Approve (implemented; platform `dealer:moderate`) |
 | POST | `/admin/companies/:companyId/reject` | Reject with reason (implemented; platform `dealer:moderate`) |
 | POST | `/admin/companies/:companyId/suspend` | Suspend with reason (implemented; platform `dealer:moderate`) |

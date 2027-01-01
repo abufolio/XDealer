@@ -62,7 +62,7 @@ Permissions are atomic strings, granted via roles and scoped by company.
 | `analytics:dealer` | View own dealer analytics. |
 | `subscription:manage` | Manage own subscription/plan. |
 | `complaint:create` | Submit a complaint. |
-| `dealer:read` | Read authorized dealer company lists and details for moderation review; no mutation authority (implemented in runtime catalog, `ODR-ADMIN-01`; read endpoints not implemented). |
+| `dealer:read` | Read authorized dealer company lists and details for moderation review; no mutation authority (implemented in runtime catalog, `ODR-ADMIN-01`; read endpoints implemented in ADMIN-04). |
 | `dealer:moderate` | Approve, reject, suspend, restore and reconsider dealer companies (implemented in runtime catalog; five moderation POST endpoints implemented). |
 | `product:moderate` | Merge/hide products; handle match requests. |
 | `promotion:moderate` | Review promotions. |
@@ -185,5 +185,6 @@ authorized**.
   authorization.
 - Neither permission implies the other. Both are platform-only and unavailable through company-scoped grants.
 - Existing access changes require controlled, audited provisioning; silent or unreviewed grants are prohibited.
-- `GET /api/v1/auth/me` (future, `ODR-ADMIN-10`) exposes effective platform permissions for UX only; the backend remains
-  authoritative on every protected request. Roles and permissions are not embedded in JWTs.
+- `GET /api/v1/auth/me` (`ODR-ADMIN-10`, implemented in ADMIN-04) exposes the current user id and allowlisted effective
+  dealer platform capabilities for UX only; the backend remains authoritative on every protected request. Roles and
+  permissions are not embedded in JWTs.
