@@ -44,7 +44,7 @@ test('authorized administrator sees the shell and both capabilities', async ({ p
   await expect(page.getByRole('heading', { name: 'Dilerlar moderatsiyasi' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Boshqaruv navigatsiyasi' })).toBeVisible();
   await expect(
-    page.getByRole('link', { name: 'Boshqaruv paneli', exact: true }),
+    page.getByRole('link', { name: 'Bosh sahifa', exact: true }),
   ).toHaveAttribute('href', '/admin');
   await expect(page.getByRole('link', { name: 'Dilerlar' })).toHaveCount(0);
 });
@@ -161,7 +161,7 @@ test('mobile navigation drawer opens, locks scroll, and closes from the backdrop
 
   const dialog = page.getByRole('dialog', { name: 'Navigatsiya' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Boshqaruv paneli' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Bosh sahifa' })).toBeVisible();
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
 
   await page.mouse.click(380, 400);

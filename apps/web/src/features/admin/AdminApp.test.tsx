@@ -497,3 +497,59 @@ describe('admin shell interaction and localization', () => {
     expect(trigger).toHaveFocus();
   });
 });
+
+describe('admin profile timeout and session safety', () => {
+  it('surfaces a genuine timeout as a recoverable error and recovers on retry', async () => {
+    establish();
+    let callCount = 0;
+    const { client } = makeClient(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        const error = new Error('The request timed out.');
+        error.name = 'TimeoutError';
+        return Promise.reject(error);
+      }
+      return authMeResponse(['dealer:read']);
+    });
+    const user = userEvent.setup();
+    renderAdmin(client);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(uz.admin.errorTitle);
+    expect(screen.queryByText(uz.admin.capabilityReadTitle)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: uz.admin.retry }));
+    expect(await screen.findByText(uz.admin.capabilityReadTitle)).toBeInTheDocument();
+    expect(callCount).toBe(2);
+  });
+
+  it('ignores a previous session profile after a session change', async () => {
+    establish('access-old');
+    const oldGate = deferred<Response>();
+    const { client } = makeClient((call) => {
+      const auth = call.headers.get('authorization');
+      if (auth === 'Bearer access-old') {
+        return oldGate.promise;
+      }
+      return authMeResponse(['dealer:read', 'dealer:moderate']);
+    });
+    renderAdmin(client);
+
+    await waitFor(() => expect(screen.getByRole('status')).toBeInTheDocument());
+    act(() => {
+      establish('access-new');
+    });
+
+    expect(
+      await screen.findByRole('heading', { name: uz.admin.capabilityModerateTitle }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      oldGate.resolve(authMeResponse(['dealer:read']));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(screen.getByText(uz.admin.capabilityModerateTitle)).toBeInTheDocument();
+    });
+  });
+});
