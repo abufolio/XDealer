@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
+  Get,
   Header,
   HttpCode,
   HttpStatus,
@@ -17,6 +19,7 @@ import {
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { AuthenticatedOnly } from '../common/permissions.decorator.js';
+import { AuthProfileService } from './auth-profile.service.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import { OtpAuthService } from './otp.service.js';
 import { Public } from './public.decorator.js';
@@ -67,7 +70,27 @@ export class AuthController {
     @Optional()
     @Inject(OtpAuthService)
     private readonly otp?: OtpAuthService,
+    @Optional()
+    @Inject(AuthProfileService)
+    private readonly profile?: AuthProfileService,
   ) {}
+
+  /**
+   * Minimal self-profile and effective platform capabilities (ODR-ADMIN-10).
+   * The user id comes only from the trusted authenticated principal.
+   */
+  @AuthenticatedOnly()
+  @Get('me')
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  async me(@CurrentAuth() auth: AuthContext): Promise<{
+    data: { id: string; permissions: string[] };
+  }> {
+    if (this.profile === undefined) {
+      throw new ForbiddenException();
+    }
+    return { data: await this.profile.getCurrentProfile(auth.userId) };
+  }
 
   /** Request an OTP for phone authentication. */
   @Public()

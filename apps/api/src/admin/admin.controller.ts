@@ -11,6 +11,10 @@ import type { AuthContext } from '../common/auth-context.js';
 import { RequirePermission } from '../common/permissions.decorator.js';
 import { AdminService } from './admin.service.js';
 import { CompanyModerationReasonDto } from './dto/company-moderation-reason.dto.js';
+import {
+  toCompanyModerationResponse,
+  type CompanyModerationResponseDto,
+} from './dto/company-moderation-result.dto.js';
 import { RejectCompanyDto } from './dto/reject-company.dto.js';
 import { SuspendCompanyDto } from './dto/suspend-company.dto.js';
 
@@ -24,13 +28,13 @@ export class AdminController {
     @CurrentAuth() auth: AuthContext,
     @Param('companyId', ParseUUIDPipe) companyId: string,
     @Body() body?: CompanyModerationReasonDto,
-  ): Promise<{ data: unknown }> {
+  ): Promise<CompanyModerationResponseDto> {
     const company = await this.admin.approveCompany(
       auth.userId,
       companyId,
       body?.reason,
     );
-    return { data: company };
+    return toCompanyModerationResponse(company);
   }
 
   @Post(':companyId/reject')
@@ -38,13 +42,13 @@ export class AdminController {
     @CurrentAuth() auth: AuthContext,
     @Param('companyId', ParseUUIDPipe) companyId: string,
     @Body() body: RejectCompanyDto,
-  ): Promise<{ data: unknown }> {
+  ): Promise<CompanyModerationResponseDto> {
     const company = await this.admin.rejectCompany(
       auth.userId,
       companyId,
       body.reason,
     );
-    return { data: company };
+    return toCompanyModerationResponse(company);
   }
 
   @Post(':companyId/suspend')
@@ -52,13 +56,13 @@ export class AdminController {
     @CurrentAuth() auth: AuthContext,
     @Param('companyId', ParseUUIDPipe) companyId: string,
     @Body() body: SuspendCompanyDto,
-  ): Promise<{ data: unknown }> {
+  ): Promise<CompanyModerationResponseDto> {
     const company = await this.admin.suspendCompany(
       auth.userId,
       companyId,
       body.reason,
     );
-    return { data: company };
+    return toCompanyModerationResponse(company);
   }
 
   @Post(':companyId/restore')
@@ -66,13 +70,13 @@ export class AdminController {
     @CurrentAuth() auth: AuthContext,
     @Param('companyId', ParseUUIDPipe) companyId: string,
     @Body() body?: CompanyModerationReasonDto,
-  ): Promise<{ data: unknown }> {
+  ): Promise<CompanyModerationResponseDto> {
     const company = await this.admin.restoreCompany(
       auth.userId,
       companyId,
       body?.reason,
     );
-    return { data: company };
+    return toCompanyModerationResponse(company);
   }
 
   @Post(':companyId/reconsider')
@@ -80,12 +84,12 @@ export class AdminController {
     @CurrentAuth() auth: AuthContext,
     @Param('companyId', ParseUUIDPipe) companyId: string,
     @Body() body?: CompanyModerationReasonDto,
-  ): Promise<{ data: unknown }> {
+  ): Promise<CompanyModerationResponseDto> {
     const company = await this.admin.reconsiderCompany(
       auth.userId,
       companyId,
       body?.reason,
     );
-    return { data: company };
+    return toCompanyModerationResponse(company);
   }
 }
