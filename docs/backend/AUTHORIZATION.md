@@ -126,7 +126,11 @@ effective_permissions(user, company) =
 
 ### 4.2 Approved Admin Panel permission model (2026-12-31)
 
-The Project Owner approved `ODR-ADMIN-01`…`ODR-ADMIN-12`; the canonical record is
+ADMIN-05 integrated acceptance verifies the combined read and mutation model with the real persisted provider; see
+[`ADMIN_05_BACKEND_ACCEPTANCE.md`](../architecture-review/ADMIN_05_BACKEND_ACCEPTANCE.md). `ODR-ADMIN-13` (approved
+2027-01-01) governs company logo URL safety and does not change permission resolution or grant rules.
+
+The Project Owner approved `ODR-ADMIN-01`…`ODR-ADMIN-12`, plus `ODR-ADMIN-13` on 2027-01-01; the canonical record is
 [`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md) and the design detail is in
 [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). This subsection records the
 approved policy; implementation and provisioning status are tracked separately in §4.1 and §4.3.

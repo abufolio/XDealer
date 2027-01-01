@@ -1,8 +1,8 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
-- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-31 (`ODR-ADMIN-01`…`ODR-ADMIN-12`).
+- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2027-01-01 (`ODR-ADMIN-13`).
 - **Database Freeze:** **NO-GO**.
 
 ## Delegated MVP working baseline (cross-reference)
@@ -15,12 +15,12 @@ planning. Do not read the baseline as formal owner approval.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **66 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **67 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **48 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq), ODR-ADMIN-01…ODR-ADMIN-12 (approved, 2026-12-31).
+- **49 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq), ODR-ADMIN-01…ODR-ADMIN-12 (approved, 2026-12-31), ODR-ADMIN-13 (approved, 2027-01-01).
 
-Kartalar **69 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **70 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
 allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 19 ta item bor: D-04…D-08, TD-01…TD-14.
@@ -29,8 +29,8 @@ Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart 
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 66 | 18 legacy + 27 ODR + 9 Q-Identity + 12 ODR-ADMIN |
-| Kartalardagi IDlar | 69 | 21 manba ID + 27 ODR ID + 9 Q-Identity ID + 12 ODR-ADMIN ID |
+| Owner kartalari | 67 | 18 legacy + 27 ODR + 9 Q-Identity + 13 ODR-ADMIN |
+| Kartalardagi IDlar | 70 | 21 manba ID + 27 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -44,10 +44,10 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 86 | 66 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` va `ODR-ADMIN-01`…`ODR-ADMIN-12` approved, pending emas |
-| Yangi register owner IDs | 48 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09 va ODR-ADMIN-01…ODR-ADMIN-12; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 69 | 21 manba ID (D/Q) + 27 ODR ID + 9 Q-Identity ID + 12 ODR-ADMIN ID; 3 juftlik bittadan kartada |
+| Jami register item/card | 87 | 67 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` va `ODR-ADMIN-01`…`ODR-ADMIN-13` approved, pending emas |
+| Yangi register owner IDs | 49 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09 va ODR-ADMIN-01…ODR-ADMIN-13; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 70 | 21 manba ID (D/Q) + 27 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 19 | D-04…D-08; TD-01…TD-14 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
@@ -75,7 +75,7 @@ aylantirilmaydi.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
 Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`),
-PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13), Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14) va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` (2026-12-31);
+PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13), Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14) va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` (2026-12-31), `ODR-ADMIN-13` (2027-01-01);
 `Q-Identity-05` faqat Dealer scope’ida, shartli (2026-12-14).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
@@ -1188,7 +1188,7 @@ statusi o‘zgarmaydi.
 - **Not:** bu karta 2FA usulini tanlamaydi va schema/kod o‘zgarishini tasdiqlamaydi.
 - **Owner approval question:** yopilgan.
 
-### Admin Panel qarorlari — ODR-ADMIN-01…ODR-ADMIN-12 (approved 2026-12-31)
+### Admin Panel qarorlari — ODR-ADMIN-01…ODR-ADMIN-13 (ODR-ADMIN-01…12 approved 2026-12-31; ODR-ADMIN-13 approved 2027-01-01)
 
 Project Owner Admin Panel arxitekturasi va avtorizatsiyasi bo‘yicha qarorlarni 2026-12-31 sanasida tasdiqladi. **Decision authority:** Project Owner. **Source:** Project Owner’s explicit approval in the ADMIN-02 task, 2026-12-31. Asosiy texnik hujjat: [`ADMIN_PANEL_ARCHITECTURE_V1.md`](ADMIN_PANEL_ARCHITECTURE_V1.md); kirish auditi: ADMIN-01 read-only audit (2026-12-31).
 
@@ -1254,6 +1254,14 @@ Bu qarorlar xavfsizlik, API contract va arxitektura siyosati natijasi; `Q-Identi
 
 - **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
 - **Owner decision:** MVP: secure authenticated admin access, permission-aware navigation, admin layout/sidebar, dealer moderation queue, dealer company listing, search, status filters, pagination, dealer company details, approve/reject/suspend/restore/reconsider, confirmation dialogs, loading/empty/error states, Uzbek va Russian localization, responsive desktop/mobile, keyboard accessibility, authorization va E2E verification. Deferred: dashboard statistics, user administration, store administration, role/permission management UI, audit history UI, Telegram administration, Excel monitoring, system settings, additional admin product management UI. Frontend UI deferred bo‘lgani uchun mavjud backend capabilitylar olib tashlanmaydi.
+
+#### ODR-ADMIN-13 — Company Logo URL Security and Media Allowlist Policy (approved 2027-01-01)
+
+- **Status:** **Approved** — Project Owner tasdiqladi, 2027-01-01. **Decision authority:** Project Owner.
+- **Title:** Company Logo URL Security and Media Allowlist Policy.
+- **Owner decision:** Company logo URL uchun quyidagilar tasdiqlangan: (1) HTTPS URL faqat approved storage/CDN host allowlist’iga mos bo‘lsa ruxsat etiladi; (2) productionda HTTP URL taqiqlanadi; (3) `javascript:`, `data:`, `file:` va `blob:` sxemalari saqlangan company logo URL uchun taqiqlanadi; (4) noma’lum va tasdiqlanmagan tashqi domenlar taqiqlanadi; (5) storage/CDN domenlari aniq konfiguratsiya qilinadi; (6) mavjud unsafe yoki invalid saqlangan logo URL’lar public va admin API javoblarida `null` sifatida qaytariladi; (7) logo yo‘q yoki `null` bo‘lishi qo‘llab-quvvatlanadi; (8) kelajakdagi frontend consumer’lar valid logo bo‘lmaganda tegishli placeholder ko‘rsatadi; (9) siyosat company creation, company update, company read, admin read API va Store Search logo exposure’ga bir xil qo‘llanadi; (10) bu qaror storage provider tanlamaydi; (11) hech qanday production domeni implicit tasdiqlanmaydi.
+- **Implementation status:** Policy utility, configuration (`COMPANY_LOGO_ALLOWED_HOSTS`) va company/admin/Store Search integraciyasi ADMIN-05 scope’ida; production storage/CDN domeni va provider hali konfiguratsiya qilinmagan va tanlanmagan. Batafsil: [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md) va [`ADMIN_05_BACKEND_ACCEPTANCE.md`](ADMIN_05_BACKEND_ACCEPTANCE.md).
+- **Not:** Bu qaror schema, migration, yangi dependency, real production hostname yoki tashqi media fetch’ni tasdiqlamaydi. Database Freeze **NO-GO** va production readiness verdict’lari o‘zgarmaydi.
 
 ## 6. Technical Lead / Architecture decisions
 
@@ -1559,7 +1567,7 @@ O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u
 olmaydi. `ODR-A02` development infratuzilmasi qarori ham xuddi shu sabab bilan §3 da yozilgan va bu logda qator olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
 biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi. `Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…
 `Q-Identity-09` va `Q-Identity-03`…`Q-Identity-05` ham xuddi shu pretsedent bo‘yicha §5 da yozilgan va bu logda alohida
-qator olmaydi; `ODR-ADMIN-01`…`ODR-ADMIN-12` ham xavfsizlik, API contract va arxitektura siyosati bo‘lgani uchun §5 da
+qator olmaydi; `ODR-ADMIN-01`…`ODR-ADMIN-13` ham xavfsizlik, API contract va arxitektura siyosati bo‘lgani uchun §5 da
 yozilgan va bu logda alohida qator olmaydi; log 27 qatorda qoladi.
 
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
@@ -1646,7 +1654,7 @@ permission.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
 The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) and `ODR-A02` in §3, `ODR-E01`…`ODR-E08`,
-`ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` and `ODR-ADMIN-01`…`ODR-ADMIN-12` in §5 (`Q-Identity-05` is
+`ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` and `ODR-ADMIN-01`…`ODR-ADMIN-13` in §5 (`Q-Identity-05` is
 conditional on Dealer scope only); they are technology,
 operations, security or API-contract policies, so they get no §10 log row. The technical log carries eight recorded dispositions (TD-06, TD-08…TD-14) and no pending
 entry without an ID. Other Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**

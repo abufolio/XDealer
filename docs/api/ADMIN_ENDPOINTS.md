@@ -3,7 +3,7 @@
 Base: `/api/v1`. Admin routes require a valid authenticated session and the listed **platform** permission. They never
 resolve permission from a company membership. The canonical approved admin design is
 [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md); approval records are in
-[`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md) (`ODR-ADMIN-01`…`ODR-ADMIN-12`).
+[`OWNER_DECISION_REGISTER.md`](../architecture-review/OWNER_DECISION_REGISTER.md) (`ODR-ADMIN-01`…`ODR-ADMIN-13`).
 
 **Status labels in this document:**
 
@@ -37,11 +37,12 @@ All private admin responses use `Cache-Control: no-store`. Failures use the glob
 - Sort tie-break: `id ASC` after the chosen sort key.
 - Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with
   `data: []` and `totalPages: 0`.
-- List allowlist: `id`, `name`, `type` (always `dealer`), `status`, `regionId`, `logoUrl` (stored approved logo value,
-  string or null; no HTML is generated), `createdAt`, `updatedAt`. Raw phone, full STIR, Telegram identifiers,
-  moderation details, internal fields and audit metadata are not returned. Logo URL scheme/media allowlisting is an
-  open cross-module owner decision (existing write DTOs accept a trimmed string up to 2048 characters and existing
-  store/company consumers expect the same value).
+- List allowlist: `id`, `name`, `type` (always `dealer`), `status`, `regionId`, `logoUrl` (valid approved logo URL or
+  `null`; no HTML is generated), `createdAt`, `updatedAt`. Raw phone, full STIR, Telegram identifiers,
+  moderation details, internal fields and audit metadata are not returned. `logoUrl` follows `ODR-ADMIN-13`: a
+  missing, invalid or unapproved stored value is returned as `null`; a valid value must use an exact host from
+  `COMPANY_LOGO_ALLOWED_HOSTS` and `https` in production. See
+  [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md).
 - Cache headers: `Cache-Control: no-store` and `Pragma: no-cache`.
 - Example:
 
@@ -69,7 +70,8 @@ All private admin responses use `Cache-Control: no-store`. Failures use the glob
 - Returns `{ data: DealerDetailDto }` for an active non-deleted company with `type = dealer`; otherwise generic 404
   `RESOURCE_NOT_FOUND`. Missing, soft-deleted and non-dealer companies return the same response; the reason is not
   disclosed.
-- Detail allowlist: the list fields plus `maskedPhone` and `maskedStir`. Conditional fields (responsible person, legal
+- Detail allowlist: the list fields plus `maskedPhone` and `maskedStir`. `logoUrl` uses the same safe value as the
+  list response. Conditional fields (responsible person, legal
   address) remain excluded until exact disclosure rules are approved. Sensitive rejection/suspension details, internal
   moderation notes, `primaryUserId`, `verifiedBy`, auth/session data and audit metadata stay excluded.
 - Masking implementation detail (`apps/api/src/common/data-masking.ts`): a valid phone is normalized by trimming and

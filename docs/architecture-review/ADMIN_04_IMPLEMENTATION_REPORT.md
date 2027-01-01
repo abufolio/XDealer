@@ -52,9 +52,11 @@
   filters/sort (for example `type, deleted_at, status, created_at`) and optional name search support require separate
   authorization because Database Freeze is NO-GO. Current `@@index([status, type])` supports parts of status/type
   filtering only.
-- `logoUrl` is returned as the stored string or null with no HTML generation. Existing company write DTOs accept any
-  trimmed string up to 2048 characters and existing store/company consumers expect the same value; no URL-scheme or
-  media policy exists. A scheme/storage allowlist is an open cross-module owner decision, not an ADMIN-04-only change.
+- `logoUrl` was returned as the stored string or null with no HTML generation in ADMIN-04. The former open
+  cross-module decision is recorded as `ODR-ADMIN-13` (approved 2027-01-01) and implemented in ADMIN-05:
+  invalid or unapproved stored values are projected as `null` in company, admin and Store Search responses. See
+  [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md) and
+  [`ADMIN_05_BACKEND_ACCEPTANCE.md`](ADMIN_05_BACKEND_ACCEPTANCE.md).
 
 ## 5. Privacy and logging review
 
