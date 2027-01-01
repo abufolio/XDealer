@@ -219,6 +219,108 @@ describe('AuthorizationCatalogProvisioningService', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
+  it('reconciles existing super_admin and dealer_moderator roles that lack the approved dealer mappings', async () => {
+    const state = makeStatefulCatalog(repository);
+    const superAdminId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const dealerModeratorId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const roleManageId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const settingsManageId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const dealerModerateId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    state.roles.set('super_admin', {
+      id: superAdminId,
+      code: 'super_admin',
+      name: 'Super Admin',
+      scope: 'platform',
+    });
+    state.roles.set('dealer_moderator', {
+      id: dealerModeratorId,
+      code: 'dealer_moderator',
+      name: 'Platform Dealer Moderator',
+      scope: 'platform',
+    });
+    state.permissions.set('role:manage', {
+      id: roleManageId,
+      code: 'role:manage',
+      description: 'Manage roles and permissions',
+    });
+    state.permissions.set('settings:manage', {
+      id: settingsManageId,
+      code: 'settings:manage',
+      description: 'Manage system settings',
+    });
+    state.permissions.set('dealer:moderate', {
+      id: dealerModerateId,
+      code: 'dealer:moderate',
+      description: 'Approve, reject, suspend, restore, and reconsider dealer companies',
+    });
+    state.mappings.add(`${superAdminId}:${roleManageId}`);
+    state.mappings.add(`${superAdminId}:${settingsManageId}`);
+    state.mappings.add(`${dealerModeratorId}:${dealerModerateId}`);
+
+    const report = await service.provisionSystemCatalog(ACTOR_ID);
+
+    const dealerReadPermission = state.permissions.get('dealer:read');
+    expect(dealerReadPermission).toBeDefined();
+    expect(report.permissions.find((item) => item.code === 'dealer:read')?.created).toBe(true);
+    expect(report.mappings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          roleId: superAdminId,
+          permissionId: dealerReadPermission?.id,
+          permissionCode: 'dealer:read',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: superAdminId,
+          permissionId: dealerModerateId,
+          permissionCode: 'dealer:moderate',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: dealerModeratorId,
+          permissionId: dealerReadPermission?.id,
+          permissionCode: 'dealer:read',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: dealerModeratorId,
+          permissionId: dealerModerateId,
+          permissionCode: 'dealer:moderate',
+          created: false,
+        }),
+      ]),
+    );
+    expect(state.mappings.has(`${superAdminId}:${roleManageId}`)).toBe(true);
+    expect(state.mappings.has(`${superAdminId}:${settingsManageId}`)).toBe(true);
+    expect(
+      [...state.permissions.values()]
+        .filter((permission) => state.mappings.has(`${superAdminId}:${permission.id}`))
+        .map((permission) => permission.code)
+        .sort(),
+    ).toEqual(['dealer:moderate', 'dealer:read', 'role:manage', 'settings:manage']);
+    expect(
+      [...state.permissions.values()]
+        .filter((permission) => state.mappings.has(`${dealerModeratorId}:${permission.id}`))
+        .map((permission) => permission.code)
+        .sort(),
+    ).toEqual(['dealer:moderate', 'dealer:read']);
+
+    repository.createRole.mockClear();
+    repository.createPermission.mockClear();
+    repository.createRolePermission.mockClear();
+    audit.record.mockClear();
+
+    const second = await service.provisionSystemCatalog(ACTOR_ID);
+    expect(second.roles.every((role) => !role.created)).toBe(true);
+    expect(second.permissions.every((permission) => !permission.created)).toBe(true);
+    expect(second.mappings.every((mapping) => !mapping.created)).toBe(true);
+    expect(repository.createRole).not.toHaveBeenCalled();
+    expect(repository.createPermission).not.toHaveBeenCalled();
+    expect(repository.createRolePermission).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('rejects unexpected extra permissions on a system role', async () => {
     repository.findRoleByCode.mockResolvedValue({
       id: ROLE_ID,

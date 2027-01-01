@@ -3,12 +3,19 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import type { Product } from '../generated/prisma/client.js';
 import { CLOCK, type Clock } from '../common/clock.js';
 import { canonicalUuid } from '../common/uuid.js';
+import {
+  COMPANY_LOGO_POLICY,
+  EMPTY_COMPANY_LOGO_POLICY,
+  sanitizeCompanyLogoUrl,
+  type CompanyLogoPolicy,
+} from '../common/company-logo-url.js';
 import {
   comparisonBasisForDimension,
   freshnessFor,
@@ -118,6 +125,9 @@ export class StoreSearchService {
     @Inject(StoreContextResolver) private readonly contextResolver: StoreContextResolver,
     @Inject(StoreSearchRepository) private readonly repository: StoreSearchRepository,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Optional()
+    @Inject(COMPANY_LOGO_POLICY)
+    private readonly logoPolicy?: CompanyLogoPolicy,
   ) {}
 
   private now(): Date {
@@ -164,7 +174,10 @@ export class StoreSearchService {
       dealer: {
         companyId: row.dealerCompanyId,
         name: row.dealerName,
-        logoUrl: row.dealerLogoUrl,
+        logoUrl: sanitizeCompanyLogoUrl(
+          row.dealerLogoUrl,
+          this.logoPolicy ?? EMPTY_COMPANY_LOGO_POLICY,
+        ),
       },
       price: {
         amount: formatAmount(row.price, 2),

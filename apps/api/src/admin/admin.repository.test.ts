@@ -326,6 +326,75 @@ describe('AdminRepository', () => {
     expect(queryRaw).not.toHaveBeenCalled();
   });
 
+  it('locks a company FOR UPDATE with the type in the locked projection', async () => {
+    queryRaw.mockResolvedValue([
+      {
+        id: COMPANY_ID,
+        type: 'dealer',
+        status: 'pending',
+        primaryUserId: USER_ID,
+        verifiedAt: null,
+        verifiedBy: null,
+        suspendedAt: null,
+        suspendedReason: null,
+        deletedAt: null,
+      },
+    ]);
+
+    const row = await repository.lockCompanyById(tx as unknown as Prisma.TransactionClient, COMPANY_ID);
+
+    expect(row).toEqual({
+      id: COMPANY_ID,
+      type: 'dealer',
+      status: 'pending',
+      primaryUserId: USER_ID,
+      verifiedAt: null,
+      verifiedBy: null,
+      suspendedAt: null,
+      suspendedReason: null,
+      deletedAt: null,
+    });
+    const call = queryRaw.mock.calls[0] ?? [];
+    const sql = sqlOf(call);
+    expect(sql).toContain('FROM "companies"');
+    expect(sql).toContain('"type"::text AS "type"');
+    expect(sql).toContain('WHERE "id" = ?::uuid');
+    expect(sql).toContain('FOR UPDATE');
+    expect(sql).not.toContain('FOR SHARE');
+    expect(sql).not.toContain('"deleted_at" IS NULL');
+    expect(valuesOf(call)).toEqual([COMPANY_ID]);
+    expect(queryRaw).toHaveBeenCalledOnce();
+  });
+
+  it('maps a locked store company type correctly', async () => {
+    queryRaw.mockResolvedValue([
+      {
+        id: COMPANY_ID,
+        type: 'store',
+        status: 'verified',
+        primaryUserId: USER_ID,
+        verifiedAt: new Date('2026-12-01T00:00:00.000Z'),
+        verifiedBy: USER_ID,
+        suspendedAt: null,
+        suspendedReason: null,
+        deletedAt: null,
+      },
+    ]);
+
+    const row = await repository.lockCompanyById(tx as unknown as Prisma.TransactionClient, COMPANY_ID);
+
+    expect(row?.type).toBe('store');
+    expect(row?.verifiedAt).toEqual(new Date('2026-12-01T00:00:00.000Z'));
+  });
+
+  it('returns null when the locked company does not exist', async () => {
+    queryRaw.mockResolvedValue([]);
+
+    const row = await repository.lockCompanyById(tx as unknown as Prisma.TransactionClient, COMPANY_ID);
+
+    expect(row).toBeNull();
+  });
+
   it('writes user roles and permissions through the supplied transaction', async () => {
     const client = tx as unknown as Prisma.TransactionClient;
     tx.userRole.create.mockResolvedValue({ id: 'assignment-1' });
