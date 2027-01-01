@@ -9,15 +9,15 @@
 .admin-root,
 .ui-dialog.admin-drawer {
   /* Surfaces */
-  --admin-bg: #f4f5f2;
+  --admin-bg: #f6f8f9;
   --admin-surface: #ffffff;
   --admin-surface-muted: #f8f9f6;
   --admin-surface-strong: #eef1ed;
 
   /* Text */
-  --admin-ink: #10201f;
+  --admin-ink: #101828;
   --admin-ink-soft: #33413f;
-  --admin-muted: #596763;
+  --admin-muted: #475467;
   --admin-muted-soft: #6b7874;
 
   /* Brand and semantics */
@@ -39,11 +39,11 @@
   --admin-danger-border: #efc9c6;
 
   /* Lines */
-  --admin-border: #dce2de;
+  --admin-border: #e4e7ec;
   --admin-border-strong: #c3ccc6;
 
   /* Sidebar */
-  --admin-sidebar-bg: #0b2c2a;
+  --admin-sidebar-bg: #0b2d2b;
   --admin-sidebar-surface: #123a37;
   --admin-sidebar-text: #eef5f2;
   --admin-sidebar-muted: #a9c1bb;
@@ -54,8 +54,8 @@
   --admin-focus-dark: #f0c77a;
 
   /* Shape and depth */
-  --admin-radius-sm: 6px;
-  --admin-radius-md: 10px;
+  --admin-radius-sm: 8px;
+  --admin-radius-md: 12px;
   --admin-radius-lg: 14px;
   --admin-shadow-sm: 0 1px 2px rgb(11 44 42 / 0.06);
   --admin-shadow-md: 0 14px 34px rgb(11 44 42 / 0.15);
@@ -77,10 +77,10 @@
   --admin-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* Layout */
-  --admin-sidebar-width: 256px;
+  --admin-sidebar-width: 240px;
   --admin-sidebar-collapsed: 72px;
   --admin-header-height: 64px;
-  --admin-content-max: 1180px;
+  --admin-content-max: 1400px;
 
   min-height: 100dvh;
   background: var(--admin-bg);
@@ -675,7 +675,7 @@
 .admin-page-title {
   color: var(--admin-ink);
   font-family: var(--font-sans);
-  font-size: clamp(1.5rem, 2.4vw, 1.75rem);
+  font-size: clamp(1.625rem, 2.6vw, 1.875rem);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.015em;
@@ -740,7 +740,7 @@
 
 .admin-panel-title {
   color: var(--admin-ink);
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -1299,9 +1299,9 @@
 .admin-loading-sidebar .admin-skel {
   background: linear-gradient(
     90deg,
-    rgb(255 255 255 / 0.08) 0%,
-    rgb(255 255 255 / 0.16) 50%,
-    rgb(255 255 255 / 0.08) 100%
+    rgb(255 255 255 / 0.14) 0%,
+    rgb(255 255 255 / 0.26) 50%,
+    rgb(255 255 255 / 0.14) 100%
   );
   background-size: 200% 100%;
 }
