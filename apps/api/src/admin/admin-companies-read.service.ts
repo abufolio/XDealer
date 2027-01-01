@@ -23,7 +23,7 @@ import {
   DEFAULT_ADMIN_COMPANY_LIMIT,
   DEFAULT_ADMIN_COMPANY_PAGE,
   MAX_ADMIN_COMPANY_LIMIT,
-  MAX_ADMIN_COMPANY_PAGE,
+  MAX_ADMIN_COMPANY_PAGE_DEPTH,
   type AdminCompanySortField,
   type AdminCompanySortOrder,
   type ListDealerCompaniesQueryDto,
@@ -177,15 +177,21 @@ export class AdminCompaniesReadService {
     const page = validatePageNumber(
       query.page,
       DEFAULT_ADMIN_COMPANY_PAGE,
-      MAX_ADMIN_COMPANY_PAGE,
+      Number.MAX_SAFE_INTEGER,
     );
     const limit = validatePageNumber(
       query.limit,
       DEFAULT_ADMIN_COMPANY_LIMIT,
       MAX_ADMIN_COMPANY_LIMIT,
     );
+    if (
+      !Number.isSafeInteger(page * limit) ||
+      page * limit > MAX_ADMIN_COMPANY_PAGE_DEPTH
+    ) {
+      throw new BadRequestException({ code: 'PAGINATION_TOO_DEEP' });
+    }
     const skip = (page - 1) * limit;
-    if (!Number.isSafeInteger(skip) || skip > MAX_ADMIN_COMPANY_PAGE * MAX_ADMIN_COMPANY_LIMIT) {
+    if (!Number.isSafeInteger(skip)) {
       return invalidQuery();
     }
 

@@ -162,9 +162,30 @@ describe('AdminCompaniesReadService', () => {
     expect(result.meta).toEqual({ page: 2, limit: 20, total: 45, totalPages: 3 });
   });
 
+  it('caps offset depth at 10,000 and rejects deeper pages with PAGINATION_TOO_DEEP', async () => {
+    await service.listDealerCompanies(ACTOR, { page: 100, limit: 100 });
+    expect(repository.findDealerCompanies).toHaveBeenLastCalledWith({
+      skip: 9_900,
+      take: 100,
+      sortBy: 'createdAt',
+      sortOrder: 'desc',
+    });
+
+    for (const query of [
+      { page: 101, limit: 100 },
+      { page: 10_001, limit: 1 },
+      { page: 1_000_001, limit: 20 },
+    ]) {
+      await expect(
+        service.listDealerCompanies(ACTOR, query),
+      ).rejects.toMatchObject({ response: { code: 'PAGINATION_TOO_DEEP' } });
+    }
+    expect(repository.findDealerCompanies).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['page zero', { page: 0 }],
-    ['page too large', { page: 1_000_001 }],
+    ['unsafe page', { page: Number.MAX_SAFE_INTEGER + 1 }],
     ['fractional page', { page: 1.5 }],
     ['limit zero', { limit: 0 }],
     ['limit above max', { limit: 101 }],

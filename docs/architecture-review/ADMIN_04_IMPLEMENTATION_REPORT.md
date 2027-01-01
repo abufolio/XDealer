@@ -19,10 +19,12 @@
 
 ## 2. List and detail contracts
 
-- Query: `page` (1..1,000,000, default 1), `limit` (1..100, default 20), `q` (optional, trimmed and whitespace
+- Query: `page` (integer min 1, default 1), `limit` (1..100, default 20), `q` (optional, trimmed and whitespace
   normalized, 1..100 chars, company name contains case-insensitive), `status` (canonical `CompanyStatus`),
   `regionId` (optional UUID), `sortBy` (`createdAt|updatedAt|name`, default `createdAt`), `sortOrder` (`asc|desc`,
-  default `desc`). Unknown parameters are rejected with 400 `VALIDATION_FAILED`.
+  default `desc`). Unknown parameters are rejected with 400 `VALIDATION_FAILED`. Pagination depth follows the existing
+  project convention `page * limit <= 10,000`; deeper pages return 400 `PAGINATION_TOO_DEEP` (maximum offset 9,900
+  with limit 100). This was corrected in ADMIN-04A after independent review.
 - Ordering always appends `id ASC` as a unique tie-breaker.
 - List DTO allowlist: `id`, `name`, `type` (`dealer`), `status`, `regionId`, `logoUrl`, `createdAt`, `updatedAt`.
 - Detail adds `maskedPhone` and `maskedStir`. Responsible person, legal address and description remain excluded.
@@ -50,6 +52,9 @@
   filters/sort (for example `type, deleted_at, status, created_at`) and optional name search support require separate
   authorization because Database Freeze is NO-GO. Current `@@index([status, type])` supports parts of status/type
   filtering only.
+- `logoUrl` is returned as the stored string or null with no HTML generation. Existing company write DTOs accept any
+  trimmed string up to 2048 characters and existing store/company consumers expect the same value; no URL-scheme or
+  media policy exists. A scheme/storage allowlist is an open cross-module owner decision, not an ADMIN-04-only change.
 
 ## 5. Privacy and logging review
 

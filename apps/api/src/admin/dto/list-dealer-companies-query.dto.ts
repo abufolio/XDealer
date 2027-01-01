@@ -16,7 +16,7 @@ import { CompanyStatus } from '../../generated/prisma/enums.js';
 export const DEFAULT_ADMIN_COMPANY_PAGE = 1;
 export const DEFAULT_ADMIN_COMPANY_LIMIT = 20;
 export const MAX_ADMIN_COMPANY_LIMIT = 100;
-export const MAX_ADMIN_COMPANY_PAGE = 1_000_000;
+export const MAX_ADMIN_COMPANY_PAGE_DEPTH = 10_000;
 export const ADMIN_COMPANY_NAME_MAX_LENGTH = 100;
 
 export const ADMIN_COMPANY_SORT_FIELDS = ['createdAt', 'updatedAt', 'name'] as const;
@@ -34,7 +34,6 @@ export class ListDealerCompaniesQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(MAX_ADMIN_COMPANY_PAGE)
   page?: number;
 
   @IsOptional()

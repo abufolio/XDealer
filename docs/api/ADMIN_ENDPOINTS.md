@@ -28,17 +28,20 @@ All private admin responses use `Cache-Control: no-store`. Failures use the glob
   `dealer:moderate`).
 - Type: dealer only. Soft-deleted companies are excluded. Non-dealer companies never appear. Eligibility is part of the
   database query and the matching count query; rows are never fetched and filtered in memory.
-- Query DTO: `page` (integer, min 1, max 1,000,000, default 1), `limit` (integer, min 1, max 100, default 20), `q`
+- Query DTO: `page` (integer, min 1, default 1), `limit` (integer, min 1, max 100, default 20), `q`
   (optional trimmed and whitespace-normalized company name search, 1..100 characters), `status` (any canonical
   `CompanyStatus`: `pending|verified|rejected|suspended|inactive`), `regionId` (optional UUID, compared to the existing
   `companies.region_id` scalar), `sortBy` (`createdAt|updatedAt|name`, default `createdAt`), `sortOrder` (`asc|desc`,
-  default `desc`). Unknown query parameters return 400 `VALIDATION_FAILED`.
+  default `desc`). Unknown query parameters return 400 `VALIDATION_FAILED`. Pagination depth follows the existing project
+  convention `page * limit <= 10,000`; deeper pages return 400 `PAGINATION_TOO_DEEP` (maximum offset 9,900 for limit 100).
 - Sort tie-break: `id ASC` after the chosen sort key.
 - Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with
   `data: []` and `totalPages: 0`.
-- List allowlist: `id`, `name`, `type` (always `dealer`), `status`, `regionId`, `logoUrl` (approved logo URL string),
-  `createdAt`, `updatedAt`. Raw phone, full STIR, Telegram identifiers, moderation details, internal fields and audit
-  metadata are not returned.
+- List allowlist: `id`, `name`, `type` (always `dealer`), `status`, `regionId`, `logoUrl` (stored approved logo value,
+  string or null; no HTML is generated), `createdAt`, `updatedAt`. Raw phone, full STIR, Telegram identifiers,
+  moderation details, internal fields and audit metadata are not returned. Logo URL scheme/media allowlisting is an
+  open cross-module owner decision (existing write DTOs accept a trimmed string up to 2048 characters and existing
+  store/company consumers expect the same value).
 - Cache headers: `Cache-Control: no-store` and `Pragma: no-cache`.
 - Example:
 

@@ -682,11 +682,44 @@ describe('ADMIN-04 admin dealer read HTTP contract', () => {
       expect(capturedLogs).toContain('/api/v1/admin/companies');
     });
 
+    it('allows the maximum page depth of 10,000 products', async () => {
+      assignPlatformRole(platformRole(['dealer:read']));
+
+      const response = await api('/admin/companies?page=100&limit=100', { token: TOKEN });
+
+      expect(response.status).toBe(200);
+      expect(state.lastListQuery).toEqual({
+        skip: 9_900,
+        take: 100,
+        sortBy: 'createdAt',
+        sortOrder: 'desc',
+      });
+    });
+
+    it.each([
+      'page=101&limit=100',
+      'page=10001&limit=1',
+      'page=1000001&limit=20',
+    ])('rejects pagination beyond 10,000 with 400 PAGINATION_TOO_DEEP: %s', async (query) => {
+      assignPlatformRole(platformRole(['dealer:read']));
+
+      const response = await api(`/admin/companies?${query}`, { token: TOKEN });
+
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe('PAGINATION_TOO_DEEP');
+      expect(response.body).toMatchObject({
+        error: {
+          code: 'PAGINATION_TOO_DEEP',
+          requestId: expect.any(String),
+        },
+      });
+      expect(fakeAdminRepository.findDealerCompanies).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['page=0', '400'],
       ['page=-1', '400'],
       ['page=1.5', '400'],
-      ['page=1000001', '400'],
       ['limit=0', '400'],
       ['limit=101', '400'],
       ['status=bogus', '400'],

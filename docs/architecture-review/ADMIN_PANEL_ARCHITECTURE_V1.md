@@ -154,10 +154,12 @@ responses.
 - Controller: separate `AdminCompaniesReadController`.
 - Company type: `dealer` only. Soft-deleted companies are excluded. Non-dealer rows never appear. Eligibility is part of
   the database query and the matching count query.
-- Query DTO: `page` (integer, min 1, max 1,000,000, default 1), `limit` (integer, min 1, max 100, default 20), `status`
+- Query DTO: `page` (integer, min 1, default 1), `limit` (integer, min 1, max 100, default 20), `status`
   (canonical `CompanyStatus`: `pending|verified|rejected|suspended|inactive`), `q` (trimmed whitespace-normalized company
   name search, 1..100 characters), `regionId` (UUID, optional), `sortBy` (`createdAt|updatedAt|name`, default `createdAt`),
   `sortOrder` (`asc|desc`, default `desc`). Unknown query parameters fail validation with 400 `VALIDATION_FAILED`.
+  Pagination depth follows the existing project convention `page * limit <= 10,000`; deeper pages return 400
+  `PAGINATION_TOO_DEEP` (maximum offset 9,900 with limit 100).
 - Deterministic tie-break: `id ASC` after the chosen sort key.
 - Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with `data: []`
   and `totalPages: 0`.
@@ -238,7 +240,7 @@ See §8. It is an authenticated contract for the current user only.
   active session.
 - 404 `RESOURCE_NOT_FOUND` for missing, soft-deleted or non-dealer company on dealer admin routes; do not disclose that a
   non-dealer company exists.
-- 400 `VALIDATION_FAILED` for malformed query/path/body input.
+- 400 `VALIDATION_FAILED` for malformed query/path/body input; 400 `PAGINATION_TOO_DEEP` when `page * limit > 10,000`.
 - 409 for invalid moderation state transition.
 - 429 `RATE_LIMITED` with `Retry-After` when the admin limiter triggers.
 - Error bodies use the existing global envelope from `ODR-E01`…`ODR-E08`; server exception text is never forwarded.
