@@ -80,11 +80,11 @@ apps/web/
 
 `[PROPOSED]` structure; module boundaries are the important part, not the exact folders.
 
-> **Admin Panel status (2026-12-31):** The approved MVP route/component target is documented in
-> [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). Admin routes, layout,
-> `features/admin`, permission discovery (`GET /api/v1/auth/me`) and admin localized strings are not implemented. Reuse
-> existing UI primitives and the memory-only session store; do not add a new framework or state library without
-> justification.
+> **Admin Panel status (2026-12-31 / ADMIN-04):** The approved MVP route/component target is documented in
+> [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). The backend read endpoints and
+> `GET /api/v1/auth/me` are implemented (ADMIN-04). Admin routes, layout, `features/admin`, frontend permission discovery
+> integration and admin localized strings are still not implemented. Reuse existing UI primitives and the memory-only
+> session store; do not add a new framework or state library without justification.
 
 ## 2. Feature module shape
 

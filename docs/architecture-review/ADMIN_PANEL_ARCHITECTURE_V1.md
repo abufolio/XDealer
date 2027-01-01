@@ -5,11 +5,12 @@
   [`OWNER_DECISION_REGISTER.md`](OWNER_DECISION_REGISTER.md).
 - **Inputs:** Phase ADMIN-01 read-only architecture and authorization audit (2026-12-31); repository evidence on `main`; existing
   authorization, API, database and frontend documentation.
-- **Implementation status note (ADMIN-03A integration baseline, 2026-12-31):** this revision reconciles the implementation
-  inventory with Draft PRs #9, #10 and #11 integrated on one verification branch. Approved decisions are unchanged. Code
-  implementation is not database provisioning or production activation.
-- **Labels used in this document:** **Implemented in code** = present in the integrated ADMIN-03A baseline and covered by
-  repository tests. **Tested locally** = offline unit/typecheck/build checks without a database. **Tested in disposable hosted
+- **Implementation status note (ADMIN-03A integration baseline, 2026-12-31; ADMIN-04 implementation added):** this revision
+  reconciles the implementation inventory with Draft PRs #9, #10 and #11 integrated on one verification branch, plus the
+  ADMIN-04 dealer read API and `/auth/me` implementation on its stacked feature branch. Approved decisions are unchanged.
+  Code implementation is not database provisioning or production activation.
+- **Labels used in this document:** **Implemented in code** = present in the ADMIN-03A baseline or ADMIN-04 branch and
+  covered by repository tests. **Tested locally** = offline unit/typecheck/build checks without a database. **Tested in disposable hosted
   CI** = unit/HTTP/PostgreSQL checks run only in the hosted GitHub Actions workflow. **Not yet provisioned / not activated in
   production** = runtime catalog code exists but no database role/grant was changed and production activation is not authorized.
   **Approved target** = fixed by an `ODR-ADMIN-*` or existing owner decision. **Technical recommendation** = design choice that
@@ -39,31 +40,37 @@ conflict policy), `Q-Identity-09` (production Super Admin 2FA), `ODR-E01`…`ODR
 
 ## 2. Current implementation inventory
 
-**Current implementation inventory (integrated ADMIN-03A baseline: PR #9 + PR #10 + PR #11, 2026-12-31):**
+**Current implementation inventory (integrated ADMIN-03A baseline: PR #9 + PR #10 + PR #11, 2026-12-31; ADMIN-04 additions noted):**
 
 | Area | Evidence | Current behavior |
 |---|---|---|
-| Admin controller | `apps/api/src/admin/admin.controller.ts` | `@Controller('admin/companies')` with class-level `@RequirePermission('dealer:moderate', { scope: 'platform' })`. Only five `POST :companyId/{approve,reject,suspend,restore,reconsider}` actions. No GET/list/detail endpoint. Responses return the minimal allowlisted `CompanyModerationResponseDto` `{ data: { id, status } }`. |
+| Admin controller | `apps/api/src/admin/admin.controller.ts` | `@Controller('admin/companies')` with class-level `@RequirePermission('dealer:moderate', { scope: 'platform' })`. Only five `POST :companyId/{approve,reject,suspend,restore,reconsider}` actions. Responses return the minimal allowlisted `CompanyModerationResponseDto` `{ data: { id, status } }`. |
+| Admin read controller (ADMIN-04) | `apps/api/src/admin/admin-companies-read.controller.ts`, `admin-companies-read.service.ts` | Separate `AdminCompaniesReadController` with class-level platform `dealer:read`. `GET /admin/companies` and `GET /admin/companies/:companyId` use allowlisted DTOs, `Cache-Control: no-store`, dealer-only non-deleted queries, deterministic pagination/sorting and masked phone/STIR. |
 | Admin service | `apps/api/src/admin/admin.service.ts` | `transitionCompany` re-checks platform `dealer:moderate`, locks the company with `type`, rejects non-dealer, missing and soft-deleted companies with generic 404 before ownership/membership/status checks, rejects self-moderation by primary user or active member, checks allowed source status, updates the company, and writes an audit row in the same transaction. |
-| Admin repository | `apps/api/src/admin/admin.repository.ts` | `lockCompanyById` uses `FOR UPDATE` and selects `company.type`; no admin read/list query exists. |
+| Admin repository | `apps/api/src/admin/admin.repository.ts` | `lockCompanyById` uses `FOR UPDATE` and selects `company.type`. ADMIN-04 adds `findDealerCompanies` (shared eligibility/filter `where` for list + count, narrow select, allowlisted sort with `id ASC` tie-break, bounded skip/take) and `findDealerCompanyById` (dealer + non-deleted in query, single query with optional dealer phone). |
 | Authorization catalog | `packages/shared/src/contracts/authorization-catalog.ts` | `dealer:read` and `dealer:moderate` exist exactly once and are independent platform-only permissions. `dealer_moderator` has `dealer:read` + `dealer:moderate`; `super_admin` has `role:manage`, `settings:manage`, `dealer:read`, `dealer:moderate`; other roles have no dealer administration permissions. `PLATFORM_ONLY_PERMISSION_CODES` is exported from the shared catalog. Existing database roles are not yet provisioned. |
 | Guards and provider | `apps/api/src/auth/auth.module.ts`, `auth.guard.ts`, `permissions.guard.ts`, `apps/api/src/common/authorization.ts`, `apps/api/src/companies/authorization-resolution.service.ts` | Global `AuthGuard` then `PermissionsGuard`; fail-closed permission checks; platform scope uses active platform roles and global grants; revoked/expired grants and invalid sessions deny; company-scope resolution filters platform-only codes while preserving legitimate company permissions such as `dealer:staff_manage`. |
 | Provisioning | `apps/api/src/admin/authorization-catalog.provisioning.ts` | Idempotent catalog provisioning from the shared catalog; reconciles missing approved mappings on existing `super_admin` and `dealer_moderator` roles; rejects unexpected extra permissions on an existing managed role; requires `role:manage`; writes audit rows. Provisioning has not been run against any real database. |
 | Companies API | `apps/api/src/companies/companies.controller.ts` | `@AuthenticatedOnly()` owner/member-scoped company API; this is not an admin read API and has no admin scope. |
 | Audit | `apps/api/src/audit/audit.service.ts` | Write-only audit with payload redaction. No read/list endpoint. |
-| Auth API | `apps/api/src/auth/auth.controller.ts` | Auth, logout, session revocation. `GET /api/v1/auth/me` does not exist. |
+| Auth API | `apps/api/src/auth/auth.controller.ts`, `auth-profile.service.ts` | Auth, logout, session revocation, and implemented `GET /api/v1/auth/me` (ADMIN-04): authenticated self-profile with current user id and allowlisted effective platform dealer capabilities resolved from persisted state; `no-store`; no JWT permission claims. |
 | Frontend | `apps/web/app`, `apps/web/src` | No `/admin` route, admin layout, admin feature or admin localized strings. Session is memory-only and the backend is authoritative. |
 | Rate limiting | `apps/api/src/auth/otp-rate-limiter.ts` | OTP limiter exists. No `/admin/*` limiter exists. |
 | Schema | `apps/api/prisma/schema.prisma` | `Company`, `Dealer`, `Role`, `Permission`, `UserRole`, `RolePermission`, `UserPermission`, `AuditLog` exist. `Company` has `@@index([status, type])`. `Dealer` is 1:1 with `Company` via unique `companyId`. No schema or migration change was made by ADMIN-02A/ADMIN-03. |
 
-**Implemented in code (ADMIN-02A/ADMIN-03):** `dealer:read` catalog item, approved role mappings, platform-only enforcement for
-both dealer permissions, dealer-only type enforcement for all five moderation actions, and minimal mutation response DTOs.
-These are covered by source-PR CI and the combined ADMIN-03A unit/HTTP suite; combined PostgreSQL checks run only in the
-disposable hosted CI workflow.
+**Implemented in code (ADMIN-02A/ADMIN-03/ADMIN-03A):** `dealer:read` catalog item, approved role mappings, platform-only
+enforcement for both dealer permissions, dealer-only type enforcement for all five moderation actions, and minimal mutation
+response DTOs. These are covered by source-PR CI and the combined ADMIN-03A unit/HTTP suite; combined PostgreSQL checks run
+only in the disposable hosted CI workflow.
 
-**Remaining implementation gaps:** `AdminCompaniesReadController` and `GET /admin/companies` + detail endpoints with read DTOs
-(ADMIN-04), `GET /auth/me`, admin rate limiter, admin frontend, controlled catalog provisioning and production activation, and
-the Q-Identity-07/08/09 enforcement gaps already recorded in [`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
+**Implemented in code (ADMIN-04):** `AdminCompaniesReadController`, `AdminCompaniesReadService`, dealer list/detail
+repository queries and read DTOs, conservative phone/STIR masking, and authenticated `GET /auth/me` with allowlisted
+effective platform capabilities. Unit/HTTP tests cover the authorization matrix, dealer-only filtering, pagination, masking,
+sensitive-field exclusion, cache headers and privacy; the new PostgreSQL suite runs only in the disposable hosted CI workflow.
+
+**Remaining implementation gaps:** admin rate limiter, admin frontend, controlled catalog provisioning and production
+activation, and the Q-Identity-07/08/09 enforcement gaps already recorded in
+[`AUTHORIZATION.md`](../backend/AUTHORIZATION.md) §4.1.
 
 ## 3. Target architecture
 
@@ -139,30 +146,37 @@ prerequisite for mutations.
 All routes use base `/api/v1`, global error envelope, bearer authentication and `Cache-Control: no-store` for private admin
 responses.
 
-### 5.1 Dealer list — approved target, not implemented
+### 5.1 Dealer list — Implemented (ADMIN-04)
 
 `GET /api/v1/admin/companies`
 
 - Permission: `dealer:read`, scope `platform`.
 - Controller: separate `AdminCompaniesReadController`.
-- Company type: `dealer` only. Soft-deleted companies are excluded. Non-dealer rows never appear.
-- Query DTO: `page` (integer, min 1, default 1), `limit` (integer, min 1, max 100, default 20), `status` (enum
-  `pending|verified|rejected|suspended`; `inactive` policy is a technical decision if needed), `q` (trimmed string, max 100,
-  company name search), `regionId` (UUID, optional), `sort`
-  (`created_at_desc|created_at_asc|name_asc`, default `created_at_desc`), optional justified date range. Unknown query
-  parameters fail validation with 400 `VALIDATION_FAILED`.
+- Company type: `dealer` only. Soft-deleted companies are excluded. Non-dealer rows never appear. Eligibility is part of
+  the database query and the matching count query.
+- Query DTO: `page` (integer, min 1, default 1), `limit` (integer, min 1, max 100, default 20), `status`
+  (canonical `CompanyStatus`: `pending|verified|rejected|suspended|inactive`), `q` (trimmed whitespace-normalized company
+  name search, 1..100 characters), `regionId` (UUID, optional), `sortBy` (`createdAt|updatedAt|name`, default `createdAt`),
+  `sortOrder` (`asc|desc`, default `desc`). Unknown query parameters fail validation with 400 `VALIDATION_FAILED`.
+  Pagination depth follows the existing project convention `page * limit <= 10,000`; deeper pages return 400
+  `PAGINATION_TOO_DEEP` (maximum offset 9,900 with limit 100).
 - Deterministic tie-break: `id ASC` after the chosen sort key.
-- Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with `data: []`.
-- Invalid UUID, enum or pagination values return 400. Deleted/missing/non-dealer detail IDs return 404
+- Response: `{ data: DealerSummaryDto[], meta: { page, limit, total, totalPages } }`. Empty result is 200 with `data: []`
+  and `totalPages: 0`.
+- Invalid UUID, enum, sort or pagination values return 400. Deleted/missing/non-dealer detail IDs return 404
   `RESOURCE_NOT_FOUND`.
 
-### 5.2 Dealer detail — approved target, not implemented
+### 5.2 Dealer detail — Implemented (ADMIN-04)
 
 `GET /api/v1/admin/companies/:companyId`
 
 - Permission: `dealer:read`, scope `platform`.
 - Resolves an active, non-deleted company with `type = dealer`; otherwise generic 404.
-- Returns `{ data: DealerDetailDto }` using the same allowlist as list plus approved conditional fields.
+- Returns `{ data: DealerDetailDto }` with the list allowlist plus `maskedPhone` and `maskedStir`. Conditional fields
+  (responsible person, legal address, description) remain excluded until approved.
+- Masking implementation detail: only the last two digits of a valid phone are revealed (leading `+` preserved, earlier
+  digits replaced with `*`, 8..15 digits accepted); a valid 9-digit STIR reveals only its last two digits; null, empty,
+  short or malformed values return `null`.
 
 ### 5.3 Existing moderation actions — implemented, contracts corrected by target
 
@@ -215,7 +229,7 @@ shape changes; any consumer that reads removed fields must be updated in the sam
 }
 ```
 
-### 5.5 Auth permission discovery — approved target, not implemented
+### 5.5 Auth permission discovery — Implemented (ADMIN-04)
 
 See §8. It is an authenticated contract for the current user only.
 
@@ -226,7 +240,7 @@ See §8. It is an authenticated contract for the current user only.
   active session.
 - 404 `RESOURCE_NOT_FOUND` for missing, soft-deleted or non-dealer company on dealer admin routes; do not disclose that a
   non-dealer company exists.
-- 400 `VALIDATION_FAILED` for malformed query/path/body input.
+- 400 `VALIDATION_FAILED` for malformed query/path/body input; 400 `PAGINATION_TOO_DEEP` when `page * limit > 10,000`.
 - 409 for invalid moderation state transition.
 - 429 `RATE_LIMITED` with `Retry-After` when the admin limiter triggers.
 - Error bodies use the existing global envelope from `ODR-E01`…`ODR-E08`; server exception text is never forwarded.
@@ -273,19 +287,21 @@ verified --> inactive (company closed; outside admin action set)
 
 ## 8. Auth/me permission discovery
 
-Approved future endpoint: `GET /api/v1/auth/me`.
+Implemented endpoint (ADMIN-04): `GET /api/v1/auth/me`.
 
-- Authentication: valid bearer session; invalid/revoked/expired session returns 401.
-- Authorization state: resolved on every request from the persisted provider, including role changes, revocations and
-  expired grants. It must not trust stale JWT claims.
-- Response identity: only current user identity needed by the frontend (for example `id`, display name, preferred language)
-  and memberships where required for navigation. Do not expose password/OTP data, session internals, tokens, Telegram
-  secrets or internal database metadata.
-- Permissions: effective **platform** permissions only, as needed by the frontend (for example `dealer:read`,
-  `dealer:moderate`). Do not expose unnecessary company permissions. Do not add roles or permissions to JWT access tokens
-  (preserves Q-19 and M1 design). If a memberships summary is needed, keep it minimal and compatible with existing session
-  behavior.
-- Caching: `Cache-Control: no-store`; no shared cache; `Vary: Authorization` if a proxy cache is ever introduced.
+- Authentication: valid bearer session via `AuthGuard` + `@AuthenticatedOnly()`; missing/invalid token, expired access
+  token, revoked/expired session and suspended/deleted account return 401.
+- Authorization state: resolved on every request from the persisted read-only resolver, including role changes,
+  revocations and expired grants. It does not trust stale JWT claims.
+- Response: `{ "data": { "id": "<current user uuid>", "permissions": ["dealer:read", "dealer:moderate"] } }`.
+  Only the trusted principal id and the explicit current-MVP platform capability allowlist are returned. No role names,
+  memberships, grant records/sources, password/OTP data, session internals, tokens, Telegram secrets or internal
+  database metadata are exposed. Ordinary users receive `[]`.
+- Permissions: effective **platform** permissions only, deduplicated in fixed allowlist order. Company memberships,
+  company roles and company-scoped grants never contribute. Do not add roles or permissions to JWT access tokens
+  (preserves Q-19 and M1 design). Resolution failure/malformed data fails closed with 403 `AUTH_FORBIDDEN`.
+- Caching: `Cache-Control: no-store` and `Pragma: no-cache`; no shared cache; `Vary: Authorization` if a proxy cache is
+  ever introduced.
 - Frontend behavior: fetch after session establishment and on relevant navigation/focus; refresh after a 401/403 mutation
   or permission-related error; clear session and redirect to login on 401; on 403 show access-denied and refresh permissions.
   Permission changes take effect on the next API request because the backend is authoritative.
@@ -480,12 +496,13 @@ No future milestone is marked complete. Runtime implementation does not start as
 
 1. **Production shared admin rate-limit storage:** mechanism and operational evidence are not selected; no Redis or new table
    is approved.
-2. **Conditional DTO fields:** responsible person, legal address, description and masked-phone/STIR exact masking format need
-   business justification and final disclosure rules before inclusion.
+2. **Conditional DTO fields:** responsible person, legal address and description need business justification and final
+   disclosure rules before inclusion. Masked phone/STIR are implemented with the conservative technical default in §5.2.
 3. **Mutation response compatibility:** the minimal `{ data: { id, status } }` DTO is implemented in code (ADMIN-02A);
    existing API consumers were reviewed in that scope, and future admin frontend work must consume only this DTO.
-4. **Permission discovery payload:** exact shape of `GET /auth/me` (identity fields, minimal memberships if needed, platform
-   permissions array) is a technical contract to finalize in ADMIN-04, consistent with Q-19/M1.
+4. **Permission discovery payload:** ADMIN-04 finalized the minimal contract as `{ data: { id, permissions } }` with the
+   dealer capability allowlist, consistent with Q-19/M1. Any future need for more identity fields or memberships requires a
+   separate contract change.
 5. **Moderate-only UX:** confirm the presentation rule when a caller can mutate but cannot read company details; backend
    contract does not require `dealer:read` for mutations.
 6. **Q-Identity-07/08/09 enforcement:** approved policies whose implementation gaps remain; do not mark them closed.

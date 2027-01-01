@@ -147,14 +147,14 @@ approved policy; implementation and provisioning status are tracked separately i
 - Dealer admin routes operate only on `type = dealer` companies. Authorized requests for non-dealer, missing or
   soft-deleted companies return generic 404 `RESOURCE_NOT_FOUND`; authentication and authorization failures keep their
   existing 401/403 semantics. This applies to list, detail and all five moderation actions; the type check and
-  `lockCompanyById` projection correction are implemented in code (ADMIN-02A). Read endpoints remain approved target.
-- Admin read routes use a separate `AdminCompaniesReadController` with platform `dealer:read`. Read responses and the five
-  mutation responses use explicit allowlisted DTOs; raw `Company` entities and default-excluded sensitive fields are not
-  returned. `dealer:read` and `dealer:moderate` do not grant audit history; `audit:read` is not created by these
-  decisions.
-- `GET /api/v1/auth/me` is an approved future authenticated endpoint for current-user identity and effective platform
-  permissions needed by the frontend. Roles and permissions are never embedded in JWTs (preserves Q-19 and M1); frontend
-  checks are UX only and the backend remains authoritative on every request.
+  `lockCompanyById` projection correction are implemented in code (ADMIN-02A). Read endpoints are implemented (ADMIN-04).
+- Admin read routes use a separate `AdminCompaniesReadController` with platform `dealer:read` (ADMIN-04). Read responses
+  and the five mutation responses use explicit allowlisted DTOs; raw `Company` entities and default-excluded sensitive
+  fields are not returned. `dealer:read` and `dealer:moderate` do not grant audit history; `audit:read` is not created by
+  these decisions.
+- `GET /api/v1/auth/me` is implemented (ADMIN-04) as the authenticated current-user profile and effective platform
+  permission discovery endpoint for the frontend. Roles and permissions are never embedded in JWTs (preserves Q-19 and
+  M1); frontend checks are UX only and the backend remains authoritative on every request.
 - Q-Identity-07, Q-Identity-08 and Q-Identity-09 remain approved and unchanged (`ODR-ADMIN-09`). Their implementation gaps
   listed in §4.1 stay open until separately closed. In particular, Q-Identity-08 enforcement must cover role assignment
   and dealer membership changes with concurrency-safe checks, not only the moderation action.
@@ -179,8 +179,15 @@ approved policy; implementation and provisioning status are tracked separately i
   every existing holder of `super_admin` and `dealer_moderator`; before activation, operators must list current role
   holders, review Q-Identity-08 conflicts, confirm Q-Identity-09 Super Admin 2FA, inspect legacy company-scoped dealer
   grants, and run catalog provisioning as an explicit audited deployment step (application startup never auto-provisions).
-- `dealer:read` catalog presence does not implement `AdminCompaniesReadController` or `GET /admin/companies` endpoints; that
-  remains ADMIN-04 work. Roles and permissions stay out of JWTs (`ODR-ADMIN-10`).
+- **IMPLEMENTED IN CODE (ADMIN-04):** `AdminCompaniesReadController` serves `GET /admin/companies` and
+  `GET /admin/companies/:companyId` with platform `dealer:read`; dealer type and non-deleted eligibility are part of the
+  repository query and the matching count query. Responses use explicit allowlisted DTOs; detail exposes only masked
+  phone and masked STIR. `GET /api/v1/auth/me` resolves effective platform capabilities from persisted state with the
+  same read-only resolver and exposes only the current user id plus an allowlist of dealer capabilities. Roles and
+  permissions stay out of JWTs (`ODR-ADMIN-10`).
+- **NOT YET PROVISIONED / NOT YET ACTIVATED IN PRODUCTION:** ADMIN-04 did not change roles, grants, schema or migrations.
+  Production activation still requires the controlled audited provisioning step and closing the remaining prerequisites
+  (including the admin rate limiter).
 
 ## 5. Escape hatches
 
