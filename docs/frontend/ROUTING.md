@@ -54,11 +54,13 @@ App Router routes grouped by experience. All routes are listed in
 
 ## 5. Admin routes
 
-**Status (2026-12-31):** no `/admin` route exists in `apps/web` yet. The approved Admin Panel MVP target and canonical
-mapping are in [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md) and
-`ODR-ADMIN-03`/`ODR-ADMIN-12`.
+**Status (2027-01-01 / ADMIN-06):** `/admin` is implemented as the permission-aware admin shell/landing (foundation only,
+no statistics and no dealer workflows). `/admin/companies` and `/admin/companies/[companyId]` remain not implemented and are
+ADMIN-07/08 scope. The approved Admin Panel MVP target and canonical mapping are in
+[`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md) and `ODR-ADMIN-03`/`ODR-ADMIN-12`;
+implementation evidence is in [`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
 
-Approved Admin Panel MVP target routes (not implemented):
+Approved Admin Panel MVP target routes (`/admin` implemented in ADMIN-06; dealer routes not implemented):
 
 | Route | Page | Auth |
 |---|---|---|

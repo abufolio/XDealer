@@ -6,7 +6,7 @@
   [`OWNER_DECISION_REGISTER.md`](OWNER_DECISION_REGISTER.md).
 - **Inputs:** Phase ADMIN-01 read-only architecture and authorization audit (2026-12-31); repository evidence on `main`; existing
   authorization, API, database and frontend documentation.
-- **Implementation status note (ADMIN-03A integration baseline, 2026-12-31; ADMIN-04 implementation added):** this revision
+- **Implementation status note (ADMIN-03A integration baseline, 2026-12-31; ADMIN-04, ADMIN-05 and ADMIN-06 implementation added):** this revision
   reconciles the implementation inventory with Draft PRs #9, #10 and #11 integrated on one verification branch, plus the
   ADMIN-04 dealer read API and `/auth/me` implementation on its stacked feature branch. Approved decisions are unchanged.
   Code implementation is not database provisioning or production activation.
@@ -42,7 +42,7 @@ conflict policy), `Q-Identity-09` (production Super Admin 2FA), `ODR-E01`…`ODR
 
 ## 2. Current implementation inventory
 
-**Current implementation inventory (integrated ADMIN-03A baseline: PR #9 + PR #10 + PR #11, 2026-12-31; ADMIN-04 additions noted):**
+**Current implementation inventory (integrated ADMIN-03A baseline: PR #9 + PR #10 + PR #11, 2026-12-31; ADMIN-04/05/06 additions noted):**
 
 | Area | Evidence | Current behavior |
 |---|---|---|
@@ -56,7 +56,7 @@ conflict policy), `Q-Identity-09` (production Super Admin 2FA), `ODR-E01`…`ODR
 | Companies API | `apps/api/src/companies/companies.controller.ts` | `@AuthenticatedOnly()` owner/member-scoped company API; this is not an admin read API and has no admin scope. |
 | Audit | `apps/api/src/audit/audit.service.ts` | Write-only audit with payload redaction. No read/list endpoint. |
 | Auth API | `apps/api/src/auth/auth.controller.ts`, `auth-profile.service.ts` | Auth, logout, session revocation, and implemented `GET /api/v1/auth/me` (ADMIN-04): authenticated self-profile with current user id and allowlisted effective platform dealer capabilities resolved from persisted state; `no-store`; no JWT permission claims. |
-| Frontend | `apps/web/app`, `apps/web/src` | No `/admin` route, admin layout, admin feature or admin localized strings. Session is memory-only and the backend is authoritative. |
+| Frontend | `apps/web/app/admin`, `apps/web/src/features/admin`, `apps/web/src/components/ui/SafeCompanyLogo.tsx` | ADMIN-06 implements the permission-aware `/admin` shell/landing, sidebar/header/mobile drawer, loading/denied/error states and Uzbek/Russian admin copy. `GET /auth/me` is consumed through the existing client; session remains memory-only and backend authorization stays authoritative. Dealer list/detail pages and moderation workflows remain ADMIN-07/08 scope. See [`ADMIN_06_FRONTEND_FOUNDATION.md`](ADMIN_06_FRONTEND_FOUNDATION.md). |
 | Rate limiting | `apps/api/src/auth/otp-rate-limiter.ts` | OTP limiter exists. No `/admin/*` limiter exists. |
 | Schema | `apps/api/prisma/schema.prisma` | `Company`, `Dealer`, `Role`, `Permission`, `UserRole`, `RolePermission`, `UserPermission`, `AuditLog` exist. `Company` has `@@index([status, type])`. `Dealer` is 1:1 with `Company` via unique `companyId`. No schema or migration change was made by ADMIN-02A/ADMIN-03. |
 

@@ -64,10 +64,12 @@ Items are hidden (cosmetic) when the role lacks permission; the API remains auth
 
 ## 5. Admin navigation
 
-**Status (2026-12-31):** Not implemented. Approved Admin Panel MVP navigation is `/admin` shell and
-`/admin/companies` dealer moderation queue. `/admin/dealers` is superseded by `/admin/companies` (`ODR-ADMIN-03`).
+**Status (2027-01-01 / ADMIN-06):** The `/admin` shell/landing and permission-aware shell navigation are implemented.
+Only the real `/admin` entry is rendered; `/admin/companies` remains disabled in navigation config until ADMIN-07 creates the
+route. `/admin/dealers` is superseded by `/admin/companies` (`ODR-ADMIN-03`). See
+[`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
 
-MVP target (approved, not implemented):
+MVP target (`/admin` shell implemented; dealer routes not implemented):
 
 ```mermaid
 flowchart TD

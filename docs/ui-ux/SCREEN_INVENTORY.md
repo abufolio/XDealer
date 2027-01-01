@@ -167,11 +167,13 @@ Legend: L=loading, E=empty, R=error, M=mobile behavior.
 
 ## E. Admin dashboard
 
-**Status (2026-12-31):** No admin screen is implemented yet. Approved Admin Panel MVP scope (`ODR-ADMIN-12`): S-29 dealer
-queue and S-30 dealer review under `/admin/companies`; other admin screens are deferred. Canonical design:
-[`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md).
+**Status (2027-01-01 / ADMIN-06):** S-28 `/admin` shell/landing is implemented as the permission-aware frontend foundation
+(no dashboard metrics, no dealer workflows). S-29 dealer queue and S-30 dealer review remain not implemented (ADMIN-07/08).
+Other admin screens are deferred. Approved Admin Panel MVP scope (`ODR-ADMIN-12`): S-29 and S-30 under `/admin/companies`;
+canonical design: [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md); implementation:
+[`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
 
-### S-28 Admin shell — `/admin` (MVP target)
+### S-28 Admin shell — `/admin` (implemented foundation, ADMIN-06)
 - Admin shell/landing; no platform metrics dashboard in MVP (may redirect to `/admin/companies`).
 - Deferred platform metrics `[FROM_TZ §6.1]` belong to the future `GET /admin/dashboard`.
 - States: loading/error/access denied.

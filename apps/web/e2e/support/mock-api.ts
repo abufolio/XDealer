@@ -7,6 +7,7 @@ export const MOCK_PRODUCT_ID = '20000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_A_ID = '30000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_B_ID = '30000000-0000-4000-8000-000000000002';
 export const MOCK_REGION_ID = '99999999-9999-4999-8999-999999999999';
+export const MOCK_ADMIN_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const MOCK_NOW = '2026-12-23T10:00:00.000Z';
 
 export interface MockReply {
@@ -93,6 +94,10 @@ export function pageEnvelope<T>(
       totalPages: meta.totalPages ?? (total === 0 ? 0 : Math.ceil(total / limit)),
     },
   };
+}
+
+export function adminProfile(permissions: readonly string[]) {
+  return { id: MOCK_ADMIN_USER_ID, permissions };
 }
 
 export function company(overrides: Record<string, unknown> = {}) {
@@ -314,6 +319,7 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
         },
       }),
     'POST /auth/logout': () => ({ status: 204 }),
+    'GET /auth/me': () => json({ data: adminProfile([]) }),
     'POST /auth/refresh': () =>
       errorReply(401, 'AUTH_INVALID_TOKEN', 'Authentication is required.'),
     'GET /companies': () => json(pageEnvelope(getState().companies)),

@@ -4,6 +4,7 @@ import {
   type ApiMethodOptions,
 } from './client';
 import type { DataEnvelope } from './contracts';
+import type { AuthMeResult } from '../../features/admin/types';
 
 export interface RequestOtpInput {
   readonly phone: string;
@@ -66,6 +67,21 @@ export async function verifyOtp(
     body: { phone: input.phone, code: input.code },
     auth: false,
     retryOnAuth: false,
+    signal: options?.signal,
+  });
+  return response.data;
+}
+
+/**
+ * `GET /auth/me` — authenticated self-profile with allowlisted effective
+ * platform dealer capabilities. The response is validated by the caller.
+ */
+export async function getAuthMe(options?: ApiMethodOptions): Promise<AuthMeResult> {
+  const client = resolveClient(options);
+  const response = await client.request<DataEnvelope<AuthMeResult>>('/auth/me', {
+    method: 'GET',
+    auth: true,
+    retryOnAuth: true,
     signal: options?.signal,
   });
   return response.data;
