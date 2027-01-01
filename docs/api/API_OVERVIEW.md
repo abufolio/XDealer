@@ -81,13 +81,29 @@ OpenAPI/Swagger is generated from the code and must stay current `[FROM_TZ §8.1
 
 ## 4. Admin endpoints
 
+**Status (ADMIN-05):** Admin Panel MVP design is approved (`ODR-ADMIN-01`…`ODR-ADMIN-13`); the dealer read and
+moderation endpoints are implemented and accepted at backend level, and other admin endpoints below are planned and
+not implemented. Company logo URL responses follow [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md).
+The canonical contract is [ADMIN_ENDPOINTS](ADMIN_ENDPOINTS.md).
+
+Approved Admin Panel MVP dealer endpoints (list/detail and the five POST actions are implemented):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/admin/companies` | Dealer moderation queue/list (implemented; platform `dealer:read`, dealer type only, allowlisted read DTO) |
+| GET | `/admin/companies/:companyId` | Dealer detail (implemented; platform `dealer:read`, dealer type only, masked phone/STIR) |
+| POST | `/admin/companies/:companyId/approve` | Approve (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/reject` | Reject with reason (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/suspend` | Suspend with reason (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/restore` | Restore (implemented; platform `dealer:moderate`) |
+| POST | `/admin/companies/:companyId/reconsider` | Reconsider (implemented; platform `dealer:moderate`) |
+
+Deferred/planned admin endpoints (not implemented, outside Admin Panel MVP):
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/admin/dashboard` | Platform metrics |
-| GET | `/admin/dealers` | Dealer queue |
-| GET | `/admin/dealers/:id` | Dealer details |
-| PATCH | `/admin/dealers/:id/status` | Approve/reject/suspend |
-| PATCH | `/admin/dealers/:id/plan` | Change plan |
+| PATCH | `/admin/dealers/:id/plan` | Change plan (deferred; not an MVP route) |
 | GET | `/admin/products` | Catalog admin |
 | POST | `/admin/products` | Create canonical product |
 | PATCH | `/admin/products/:id` | Update |

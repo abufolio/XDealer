@@ -4,6 +4,7 @@ import {
   AUTHORIZATION_CATALOG,
   AUTHORIZATION_PERMISSIONS,
   AUTHORIZATION_ROLES,
+  PLATFORM_ONLY_PERMISSION_CODES,
 } from './authorization-catalog.js';
 
 describe('canonical authorization catalog', () => {
@@ -59,10 +60,80 @@ describe('canonical authorization catalog', () => {
         'contact:create',
         'analytics:dealer',
         'dealer:moderate',
+        'dealer:read',
         'dealer:staff_manage',
         'role:manage',
         'settings:manage',
       ]),
     );
+  });
+
+  it('defines dealer:read and dealer:moderate exactly once each', () => {
+    const codes = AUTHORIZATION_PERMISSIONS.map((permission) => permission.code);
+    expect(codes.filter((code) => code === 'dealer:read')).toHaveLength(1);
+    expect(codes.filter((code) => code === 'dealer:moderate')).toHaveLength(1);
+    expect(AUTHORIZATION_PERMISSIONS.find((permission) => permission.code === 'dealer:read'))
+      .toEqual({
+        code: 'dealer:read',
+        description: 'Read authorized dealer company lists and details for moderation review',
+      });
+  });
+
+  it('implements the approved super_admin and dealer_moderator mappings exactly', () => {
+    const permissionsOf = (code: string): readonly string[] | undefined =>
+      AUTHORIZATION_ROLES.find((role) => role.code === code)?.permissions;
+
+    expect(permissionsOf('super_admin')).toEqual([
+      'role:manage',
+      'settings:manage',
+      'dealer:read',
+      'dealer:moderate',
+    ]);
+    expect(permissionsOf('dealer_moderator')).toEqual(['dealer:read', 'dealer:moderate']);
+  });
+
+  it('preserves unrelated role mappings and keeps dealer permissions out of company roles', () => {
+    const roleByCode = (code: string) => AUTHORIZATION_ROLES.find((role) => role.code === code);
+
+    expect(roleByCode('catalog_moderator')?.permissions).toEqual([
+      'catalog:read',
+      'catalog:create',
+      'catalog:update',
+      'catalog:archive',
+    ]);
+    expect(roleByCode('dealer_owner')?.permissions).toEqual([
+      'catalog:read',
+      'offer:read',
+      'offer:create',
+      'offer:update',
+      'offer:archive',
+      'dealer:staff_manage',
+      'analytics:dealer',
+    ]);
+    expect(roleByCode('store')?.permissions).toEqual(['catalog:read', 'search:read', 'contact:create']);
+
+    for (const role of AUTHORIZATION_ROLES.filter((item) => item.scope === 'company')) {
+      expect(role.permissions).not.toContain('dealer:read');
+      expect(role.permissions).not.toContain('dealer:moderate');
+      for (const restricted of PLATFORM_ONLY_PERMISSION_CODES) {
+        expect(role.permissions).not.toContain(restricted);
+      }
+    }
+  });
+
+  it('exports the platform-only list with both dealer administration permissions', () => {
+    expect(PLATFORM_ONLY_PERMISSION_CODES).toEqual(
+      expect.arrayContaining([
+        'settings:manage',
+        'role:manage',
+        'user:manage',
+        'plan:manage',
+        'analytics:platform',
+        'audit:read',
+        'dealer:read',
+        'dealer:moderate',
+      ]),
+    );
+    expect(PLATFORM_ONLY_PERMISSION_CODES).not.toContain('dealer:staff_manage');
   });
 });

@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { PLATFORM_ONLY_PERMISSION_CODES } from '@xdealer/shared';
 
 import { canonicalUuid } from '../common/uuid.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+const PLATFORM_ONLY_PERMISSIONS = new Set<string>(PLATFORM_ONLY_PERMISSION_CODES);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -198,7 +201,9 @@ export class AuthorizationResolutionService {
     if (!addActiveGrantCodes(codes, grants, companyId, now)) {
       return null;
     }
-    return [...codes];
+    // Platform-only permissions must never be granted by company scope, even
+    // if a legacy or malformed company role or grant still carries them.
+    return [...codes].filter((code) => !PLATFORM_ONLY_PERMISSIONS.has(code));
   }
 
   private async resolvePlatformPermissions(

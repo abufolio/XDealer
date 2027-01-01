@@ -152,6 +152,16 @@ comparison unit. Minimum-order quantity is a positive integer in `sellingUnit` a
 
 ## 9. Staff
 
+### Company profile logo field
+
+`POST /api/v1/companies` and `PATCH /api/v1/companies/:id` accept an optional `logoUrl` (`string | null`, max 2048
+characters). `null` or an omitted field on create stores `null`; omitted field on update preserves the stored value;
+explicit `null` clears it. A new value must pass the `ODR-ADMIN-13` logo URL policy: absolute `https` URL (plain
+`http` only outside production) on an exact host from `COMPANY_LOGO_ALLOWED_HOSTS`, with no credentials, non-default
+port or backslash. Invalid or unapproved new values return `400 VALIDATION_FAILED` before any write. Company read
+responses return a valid approved URL normalized, and any missing, invalid or unapproved stored value as `null`. See
+[`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md).
+
 ### `GET /dealer/staff` — `dealer:staff_manage`.
 ### `POST /dealer/staff`
 - Request: `{ "phone", "role": "dealer_manager" | "dealer_operator" }`.

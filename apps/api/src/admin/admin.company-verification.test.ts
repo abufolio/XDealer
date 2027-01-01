@@ -248,4 +248,176 @@ describe('AdminService company verification', () => {
 
     expect(authorization.authorize).toHaveBeenCalledWith(expect.objectContaining({ companyId: null }));
   });
+
+  describe('dealer-only moderation enforcement (ODR-ADMIN-06)', () => {
+    type ModerationCase = {
+      readonly name: string;
+      readonly source: CompanyStatus;
+      readonly resulting: CompanyStatus;
+      readonly invalidSource: CompanyStatus;
+      readonly auditAction: string;
+      readonly run: (target: AdminService) => Promise<unknown>;
+    };
+
+    const CASES: readonly ModerationCase[] = [
+      {
+        name: 'approve',
+        source: CompanyStatus.pending,
+        resulting: CompanyStatus.verified,
+        invalidSource: CompanyStatus.verified,
+        auditAction: 'admin.company.verified',
+        run: (target) => target.approveCompany(ACTOR_ID, COMPANY_ID),
+      },
+      {
+        name: 'reject',
+        source: CompanyStatus.pending,
+        resulting: CompanyStatus.rejected,
+        invalidSource: CompanyStatus.rejected,
+        auditAction: 'admin.company.rejected',
+        run: (target) => target.rejectCompany(ACTOR_ID, COMPANY_ID, 'Incomplete documents'),
+      },
+      {
+        name: 'suspend',
+        source: CompanyStatus.verified,
+        resulting: CompanyStatus.suspended,
+        invalidSource: CompanyStatus.pending,
+        auditAction: 'admin.company.suspended',
+        run: (target) => target.suspendCompany(ACTOR_ID, COMPANY_ID, 'Compliance review'),
+      },
+      {
+        name: 'restore',
+        source: CompanyStatus.suspended,
+        resulting: CompanyStatus.verified,
+        invalidSource: CompanyStatus.rejected,
+        auditAction: 'admin.company.restored',
+        run: (target) => target.restoreCompany(ACTOR_ID, COMPANY_ID),
+      },
+      {
+        name: 'reconsider',
+        source: CompanyStatus.rejected,
+        resulting: CompanyStatus.pending,
+        invalidSource: CompanyStatus.verified,
+        auditAction: 'admin.company.reconsidered',
+        run: (target) => target.reconsiderCompany(ACTOR_ID, COMPANY_ID),
+      },
+    ];
+
+    it.each(CASES)('$name rejects a non-dealer company with a valid source status as 404', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({
+          type: 'store',
+          status: testCase.source,
+          // Even a would-be self-moderator and active member must get the
+          // generic 404: the type check runs before ownership/membership reads.
+          primaryUserId: ACTOR_ID,
+        }),
+      );
+      repository.findActiveCompanyMembership.mockResolvedValue({ id: 'member-1', status: 'active' });
+      repository.updateCompany.mockResolvedValue(makeCompany());
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(repository.findActiveCompanyMembership).not.toHaveBeenCalled();
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name rejects a missing company as 404 without mutation or audit', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(null);
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name rejects a soft-deleted dealer as 404 without mutation or audit', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({ status: testCase.source, deletedAt: new Date() }),
+      );
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name rejects an invalid source status with 409 and no mutation', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({ status: testCase.invalidSource }),
+      );
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(ConflictException);
+
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name denies self-moderation with 403 and no mutation', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({ status: testCase.source, primaryUserId: ACTOR_ID }),
+      );
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name denies an active company member with 403 and no mutation', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({ status: testCase.source, primaryUserId: OWNER_ID }),
+      );
+      repository.findActiveCompanyMembership.mockResolvedValue({ id: 'member-1', status: 'active' });
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    });
+
+    it.each(CASES)('$name denies a caller without dealer:moderate before any transaction', async (testCase) => {
+      authorization.authorize.mockReturnValue({ allowed: false });
+
+      await expect(testCase.run(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(repository.transaction).not.toHaveBeenCalled();
+      expect(repository.updateCompany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(authorization.authorize).toHaveBeenCalledWith({
+        actorUserId: ACTOR_ID,
+        permission: 'dealer:moderate',
+        companyId: null,
+      });
+    });
+
+    it.each(CASES)('$name mutates a valid dealer and records the expected audit action', async (testCase) => {
+      repository.lockCompanyById.mockResolvedValue(
+        makeCompany({ status: testCase.source, primaryUserId: OWNER_ID }),
+      );
+      repository.updateCompany.mockResolvedValue(
+        makeCompany({ status: testCase.resulting, primaryUserId: OWNER_ID }),
+      );
+
+      await testCase.run(service);
+
+      expect(repository.updateCompany).toHaveBeenCalledWith(
+        tx,
+        COMPANY_ID,
+        expect.objectContaining({ status: testCase.resulting }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          actorUserId: ACTOR_ID,
+          action: testCase.auditAction,
+          entityType: 'Company',
+          entityId: COMPANY_ID,
+          companyId: COMPANY_ID,
+          before: expect.objectContaining({ status: testCase.source }),
+          after: expect.objectContaining({ status: testCase.resulting }),
+        }),
+      );
+    });
+  });
 });

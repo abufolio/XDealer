@@ -19,6 +19,7 @@ import { isIP } from 'node:net';
 
 import ipaddr from 'ipaddr.js';
 
+import { parseCompanyLogoAllowedHosts } from '../common/company-logo-url.js';
 import { isValidTelegramWebhookSecretFormat } from '../telegram/telegram-webhook-secret.js';
 
 export type NodeEnv = 'development' | 'test' | 'production';
@@ -112,6 +113,8 @@ export interface AppConfig {
   readonly apiBaseUrl: string;
   readonly webBaseUrl: string;
   readonly corsOrigins: readonly string[];
+  /** Exact company logo host allowlist (ODR-ADMIN-13). Empty means fail closed. */
+  readonly companyLogoAllowedHosts: readonly string[];
   readonly database: DatabaseConfig;
   readonly accessToken: AccessTokenConfig;
   readonly trustedProxies: TrustedProxyConfig;
@@ -518,6 +521,17 @@ export function validateConfig(source: EnvSource): AppConfig {
       corsOrigins = parsed.value;
     } else {
       add({ key: 'CORS_ORIGINS', reason: parsed.reason });
+    }
+  }
+
+  let companyLogoAllowedHosts: readonly string[] = [];
+  const rawCompanyLogoAllowedHosts = source['COMPANY_LOGO_ALLOWED_HOSTS'];
+  if (rawCompanyLogoAllowedHosts !== undefined) {
+    const parsed = parseCompanyLogoAllowedHosts(rawCompanyLogoAllowedHosts);
+    if (parsed.ok) {
+      companyLogoAllowedHosts = parsed.value;
+    } else {
+      add({ key: 'COMPANY_LOGO_ALLOWED_HOSTS', reason: parsed.reason });
     }
   }
 
@@ -1003,6 +1017,7 @@ export function validateConfig(source: EnvSource): AppConfig {
     apiBaseUrl,
     webBaseUrl,
     corsOrigins,
+    companyLogoAllowedHosts,
     database: { url: databaseUrl, shadowUrl, poolSize },
     accessToken: {
       issuer: accessTokenIssuer,
