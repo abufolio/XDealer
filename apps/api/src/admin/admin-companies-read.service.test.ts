@@ -72,6 +72,7 @@ describe('AdminCompaniesReadService', () => {
     service = new AdminCompaniesReadService(
       repository as unknown as AdminRepository,
       authorization as unknown as AuthorizationProvider,
+      { allowedHosts: ['cdn.example.test'], isProduction: false },
     );
   });
 
@@ -312,6 +313,35 @@ describe('AdminCompaniesReadService', () => {
     await expect(service.getDealerCompany(ACTOR, COMPANY)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('returns approved logos normally and unsafe stored logos as null in list and detail', async () => {
+    repository.findDealerCompanies.mockResolvedValue({
+      items: [
+        summaryRow({ logoUrl: 'https://cdn.example.test/logo.png' }),
+        summaryRow({ logoUrl: 'javascript:alert(1)' }),
+        summaryRow({ logoUrl: 'https://unknown.example.test/logo.png' }),
+        summaryRow({ logoUrl: null }),
+      ],
+      total: 4,
+    });
+    repository.findDealerCompanyById.mockResolvedValue(
+      detailRow({ logoUrl: 'https://unknown.example.test/logo.png' }),
+    );
+
+    const list = await service.listDealerCompanies(ACTOR, {});
+    expect(list.data.map((item) => item.logoUrl)).toEqual([
+      'https://cdn.example.test/logo.png',
+      null,
+      null,
+      null,
+    ]);
+    expect(JSON.stringify(list)).not.toContain('javascript:');
+    expect(JSON.stringify(list)).not.toContain('unknown.example.test');
+
+    const detail = await service.getDealerCompany(ACTOR, COMPANY);
+    expect(detail.data.logoUrl).toBeNull();
+    expect(JSON.stringify(detail)).not.toContain('unknown.example.test');
   });
 
   it('rejects a malformed actor through the same fail-closed provider', async () => {

@@ -66,6 +66,7 @@ describe('admin dealer read PostgreSQL integration', () => {
     service = new AdminCompaniesReadService(
       new AdminRepository(prisma as never),
       provider,
+      { allowedHosts: ['cdn.example.test'], isProduction: false },
     );
   });
 

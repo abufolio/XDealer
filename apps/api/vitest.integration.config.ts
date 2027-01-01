@@ -9,6 +9,7 @@ export default defineConfig({
       'src/admin/platform-operator.bootstrap.pg.test.ts',
       'src/admin/company-verification.pg.test.ts',
       'src/admin/admin-companies-read.pg.test.ts',
+      'src/admin/admin-backend-acceptance.pg.test.ts',
       'src/auth/otp.pg.test.ts',
       'src/auth/otp-rate-limit.pg.test.ts',
       'src/dealer-offers/dealer-offers.pg.test.ts',
