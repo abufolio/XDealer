@@ -35,6 +35,7 @@ import { fillTemplate } from '../../messages';
 import { useLocale } from '../../providers/LocaleProvider';
 import { useSession } from '../../providers/SessionProvider';
 import { OtpInput } from './OtpInput';
+import { TelegramLoginFlow } from './TelegramLoginFlow';
 
 type Step = 'phone' | 'otp' | 'fullName' | 'retry-complete';
 type PendingAction = 'request' | 'verify' | 'complete' | null;
@@ -100,6 +101,7 @@ export function LoginFlow({
   );
 
   const [step, setStep] = useState<Step>('phone');
+  const [authMethod, setAuthMethod] = useState<'sms' | 'telegram'>('sms');
   const [phoneInput, setPhoneInput] = useState('');
   const [otpPhone, setOtpPhone] = useState<string | null>(null);
   const [code, setCode] = useState('');
@@ -376,6 +378,16 @@ export function LoginFlow({
 
   const busy = pending !== null;
 
+  if (authMethod === 'telegram') {
+    return (
+      <TelegramLoginFlow
+        client={client}
+        initialReturnTo={initialReturnTo}
+        onBack={() => setAuthMethod('sms')}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       <AppHeader client={client} />
@@ -435,6 +447,9 @@ export function LoginFlow({
                     </p>
                   )}
                 </div>
+                <Button variant="secondary" fullWidth onClick={() => setAuthMethod('telegram')} disabled={busy}>
+                  {dict.telegramAuth.title}
+                </Button>
               </form>
             )}
 

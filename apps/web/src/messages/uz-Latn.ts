@@ -310,6 +310,20 @@ export const uz = {
     logoutFailed:
       'Serverdagi sessiyani bekor qilib bo‘lmadi. Bu qurilmadagi sessiya tozalandi. Xavfsizlik uchun hisobdan boshqa qurilmalarda ham chiqing.',
   },
+  telegramAuth: {
+    title: 'Telegram orqali kirish',
+    description: 'Telefon raqamingizni tasdiqlang va Telegram orqali XDealer hisobingizga kiring.',
+    openTelegram: 'Telegramni ochish',
+    waiting: 'Tasdiqlash kutilmoqda…',
+    waitingHint: 'Telegram botda telefon raqamingizni tasdiqlang.',
+    expired: 'Tasdiqlash muddati tugadi. Qayta urinib ko‘ring.',
+    conflict: 'Telegram hisobi mos kelmadi. Qayta urinib ko‘ring.',
+    phoneMismatch: 'Telefon raqami mos kelmadi.',
+    rateLimited: 'Juda ko‘p urinish. Keyinroq qayta urinib ko‘ring.',
+    cancel: 'Bekor qilish',
+    retry: 'Qayta urinish',
+    completeFailed: 'Kirishni yakunlab bo‘lmadi. Qayta urinib ko‘ring.',
+  },
   companies: {
     selectTitle: 'Kompaniyani tanlang',
     selectDescription: 'Ishlash uchun do‘kon yoki diler kompaniyasini tanlang.',

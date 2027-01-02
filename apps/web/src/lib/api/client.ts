@@ -33,6 +33,7 @@ export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promis
 
 export interface ApiCallOptions {
   readonly signal?: AbortSignal | undefined;
+  readonly credentials?: RequestCredentials | undefined;
 }
 
 export interface ApiRequestOptions extends ApiCallOptions {
@@ -41,6 +42,7 @@ export interface ApiRequestOptions extends ApiCallOptions {
   readonly body?: unknown;
   readonly auth?: boolean | undefined;
   readonly retryOnAuth?: boolean | undefined;
+  readonly credentials?: RequestCredentials | undefined;
 }
 
 export interface ApiClientOptions {
@@ -61,6 +63,7 @@ interface InternalRequest {
   readonly body?: unknown;
   readonly auth: boolean;
   readonly signal?: AbortSignal | undefined;
+  readonly credentials?: RequestCredentials | undefined;
 }
 
 interface InFlightRefresh {
@@ -191,6 +194,7 @@ export class ApiClient {
       body: options.body,
       auth,
       signal: options.signal,
+      credentials: options.credentials,
     };
 
     try {
@@ -255,7 +259,7 @@ export class ApiClient {
       method: request.method,
       headers,
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: request.credentials ?? 'omit',
     };
     if (request.body !== undefined) {
       init.body = JSON.stringify(request.body);
