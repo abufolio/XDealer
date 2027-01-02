@@ -655,6 +655,9 @@ override them:
 
 ## 28. New decisions requiring approval
 
+Owner approval was received on 2027-01-02 for ODR-TGAUTH-02…ODR-TGAUTH-06; see
+`OWNER_DECISION_REGISTER.md` section 13. The original approval request is retained below for traceability.
+
 The following are grouped into one approval request in section 30:
 
 1. `ODR-TGAUTH-02` — Use Telegram `request_contact` as the consent and contact-sharing mechanism.
