@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { normalizePhone } from '../auth/phone-normalization.js';
+
 import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
 import type {
   TelegramErrorCode,
@@ -137,6 +139,30 @@ function normalizePrivateMessage(
     return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
   }
 
+  const contact = message.contact;
+  if (isRecord(contact)) {
+    const contactUserId =
+      typeof contact.user_id === 'number' ? readSafePositiveInteger(contact.user_id) : undefined;
+    if (contactUserId === undefined || contactUserId !== userId) {
+      return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
+    }
+    const phoneNumber = readText(contact.phone_number);
+    const normalizedPhone = normalizePhone(phoneNumber);
+    if (normalizedPhone === null) {
+      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+    }
+    const phoneHash = createHash('sha256').update(normalizedPhone).digest('hex');
+    return accepted({
+      updateId,
+      updateType: 'message',
+      schemaVersion: TELEGRAM_SCHEMA_VERSION,
+      eventType: 'auth.contact',
+      telegramUserId: userId,
+      chatId: chat.id,
+      payload: { kind: 'auth_contact', phoneHash },
+    });
+  }
+
   const text = readText(message.text);
   if (text === undefined) {
     return ignored('unsupported_message', updateId);
@@ -176,6 +202,22 @@ function normalizePrivateMessage(
       if (rest.includes(' ')) {
         return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
       }
+      if (rest.startsWith('auth_')) {
+        const challengeId = rest.slice('auth_'.length);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)) {
+          return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+        }
+        return accepted({
+          updateId,
+          updateType: 'message',
+          schemaVersion: TELEGRAM_SCHEMA_VERSION,
+          eventType: 'command.start.auth',
+          telegramUserId: userId,
+          chatId: chat.id,
+          payload: { kind: 'auth_start', challengeId },
+        });
+      }
+
       if (!rest.startsWith('link_')) {
         return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
       }

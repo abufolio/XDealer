@@ -60,6 +60,7 @@ describe('valid configuration', () => {
     expect(config.apiBaseUrl).toBe('http://localhost:4000');
     expect(config.webBaseUrl).toBe('http://localhost:3000');
     expect(config.corsOrigins).toEqual(['http://localhost:3000']);
+    expect(config.companyLogoAllowedHosts).toEqual([]);
     expect(config.database.url).toBe(
       'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
     );
@@ -75,6 +76,34 @@ describe('valid configuration', () => {
 
     expect(config.corsOrigins).toEqual(['http://localhost:3000', 'http://localhost:4000']);
   });
+
+  it('parses and normalizes COMPANY_LOGO_ALLOWED_HOSTS', () => {
+    const config = validateConfig(
+      withEnv({ COMPANY_LOGO_ALLOWED_HOSTS: 'CDN.Example.Test, media.example.test' }),
+    );
+
+    expect(config.companyLogoAllowedHosts).toEqual([
+      'cdn.example.test',
+      'media.example.test',
+    ]);
+  });
+
+  it('treats missing or empty COMPANY_LOGO_ALLOWED_HOSTS as an empty allowlist', () => {
+    expect(validateConfig(withEnv({})).companyLogoAllowedHosts).toEqual([]);
+    expect(validateConfig(withEnv({ COMPANY_LOGO_ALLOWED_HOSTS: '' })).companyLogoAllowedHosts).toEqual([]);
+    expect(
+      validateConfig(withEnv({ COMPANY_LOGO_ALLOWED_HOSTS: '   ' })).companyLogoAllowedHosts,
+    ).toEqual([]);
+  });
+
+  it.each(['*', '*.example.test', 'https://cdn.example.test', 'cdn.example.test/path', 'cdn.example.test,']) (
+    'rejects invalid COMPANY_LOGO_ALLOWED_HOSTS value %s',
+    (raw) => {
+      const error = expectIssues(withEnv({ COMPANY_LOGO_ALLOWED_HOSTS: raw }));
+
+      expect(issueKeys(error)).toEqual(['COMPANY_LOGO_ALLOWED_HOSTS']);
+    },
+  );
 
   it('accepts a distinct shadow database URL', () => {
     const config = validateConfig(
@@ -638,8 +667,11 @@ describe('Telegram configuration', () => {
     const config = validateConfig(validEnv());
     expect(config.telegram).toEqual({
       enabled: false,
+      pollerEnabled: false,
       botToken: undefined,
       webhookSecret: undefined,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 
@@ -654,8 +686,11 @@ describe('Telegram configuration', () => {
     );
     expect(config.telegram).toEqual({
       enabled: true,
+      pollerEnabled: false,
       botToken: BOT_TOKEN,
       webhookSecret: WEBHOOK_SECRET,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 

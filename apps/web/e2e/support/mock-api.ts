@@ -7,6 +7,7 @@ export const MOCK_PRODUCT_ID = '20000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_A_ID = '30000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_B_ID = '30000000-0000-4000-8000-000000000002';
 export const MOCK_REGION_ID = '99999999-9999-4999-8999-999999999999';
+export const MOCK_ADMIN_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const MOCK_NOW = '2026-12-23T10:00:00.000Z';
 
 export interface MockReply {
@@ -93,6 +94,10 @@ export function pageEnvelope<T>(
       totalPages: meta.totalPages ?? (total === 0 ? 0 : Math.ceil(total / limit)),
     },
   };
+}
+
+export function adminProfile(permissions: readonly string[]) {
+  return { id: MOCK_ADMIN_USER_ID, permissions };
 }
 
 export function company(overrides: Record<string, unknown> = {}) {
@@ -300,7 +305,7 @@ function compileKey(key: string): { method: string; pattern: RegExp } {
   return { method: method.toUpperCase(), pattern: new RegExp(`^${escaped}$`) };
 }
 
-function defaultHandlers(getState: () => { companies: readonly unknown[]; offers: readonly unknown[] }): Record<string, MockHandler> {
+function defaultHandlers(getState: () => { companies: unknown[]; offers: unknown[] }): Record<string, MockHandler> {
   return {
     'POST /auth/otp/request': () => json({ data: { expiresIn: 300 } }),
     'POST /auth/otp/verify': () => json({ data: { grant: 'mock-grant', expiresIn: 120 } }),
@@ -313,10 +318,51 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
           expiresIn: 3600,
         },
       }),
+    'POST /auth/telegram/challenges': () =>
+      json({ data: { challengeId: 'tg-ch-1', expiresIn: 300, botDeepLink: 'https://t.me/xdealer_bot?start=auth_tg-ch-1' } }),
+    'GET /auth/telegram/challenges/:id/status': () =>
+      json({ data: { status: 'verified', expiresIn: 290 } }),
+    'POST /auth/telegram/complete': () =>
+      json({
+        data: {
+          accessToken: 'mock-access-token',
+          refreshToken: 'mock-refresh-token',
+          tokenType: 'Bearer',
+          expiresIn: 3600,
+        },
+      }),
     'POST /auth/logout': () => ({ status: 204 }),
+    'GET /auth/me': () => json({ data: adminProfile([]) }),
     'POST /auth/refresh': () =>
       errorReply(401, 'AUTH_INVALID_TOKEN', 'Authentication is required.'),
     'GET /companies': () => json(pageEnvelope(getState().companies)),
+    'GET /admin/companies': ({ url }) => {
+      const q = url.searchParams.get('q')?.toLowerCase();
+      const status = url.searchParams.get('status') ?? undefined;
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      const sortBy = url.searchParams.get('sortBy') ?? 'createdAt';
+      const sortOrder = url.searchParams.get('sortOrder') ?? 'desc';
+      let items = getState().companies.filter(
+        (item) => typeof item === 'object' && item !== null && (item as Record<string, unknown>)['type'] === 'dealer',
+      ) as Record<string, unknown>[];
+      if (q) {
+        items = items.filter((item) => String(item['name'] ?? '').toLowerCase().includes(q));
+      }
+      if (status) {
+        items = items.filter((item) => item['status'] === status);
+      }
+      items = [...items].sort((a, b) => {
+        const av = a[sortBy];
+        const bv = b[sortBy];
+        const cmp = String(av ?? '').localeCompare(String(bv ?? ''));
+        return sortOrder === 'asc' ? cmp : -cmp;
+      });
+      const total = items.length;
+      const start = (page - 1) * limit;
+      const paged = items.slice(start, start + limit);
+      return json(pageEnvelope(paged, { page, limit, total }));
+    },
     'GET /companies/:id': ({ path }) => {
       const id = path.split('/')[2];
       const found = getState().companies.find(
@@ -328,13 +374,128 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
     'GET /companies/:id/products/:productId/offers': () =>
       errorReply(404, 'RESOURCE_NOT_FOUND'),
     'GET /products': () => json(pageEnvelope([productView()])),
-    'GET /companies/:id/offers': () => json(pageEnvelope(getState().offers)),
-    'POST /companies/:id/offers': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'GET /companies/:id/offers/:offerId': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'PATCH /companies/:id/offers/:offerId': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/confirm': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/archive': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/contact': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
+    'GET /companies/:id/offers': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const items = getState().offers.filter(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      return json(pageEnvelope(items));
+    },
+    'GET /companies/:id/offers/:offerId': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const found = getState().offers.find(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      return found === undefined ? errorReply(404, 'RESOURCE_NOT_FOUND') : json({ data: found });
+    },
+    'POST /companies/:id/offers': ({ path, request }) => {
+      const companyId = path.split('/')[2];
+      const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const product = productView();
+      const created = dealerOfferView({
+        id: crypto.randomUUID(),
+        companyId,
+        productId: body['productId'],
+        productName: product.name,
+        price: body['price'],
+        sellingUnit: body['sellingUnit'],
+        packQuantity: body['packQuantity'] ?? null,
+        minOrderQty: body['minOrderQty'],
+        availabilityStatus: body['availabilityStatus'],
+        priceValidUntil: body['priceValidUntil'] ?? null,
+        status: 'active',
+        freshness: 'fresh',
+        lastConfirmedAt: MOCK_NOW,
+      });
+      (getState().offers as unknown[]).push(created);
+      return json({ data: created }, 201);
+    },
+    'PATCH /companies/:id/offers/:offerId': ({ path, request }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const updated = { ...(offers[index] as Record<string, unknown>), ...body, updatedAt: MOCK_NOW };
+      offers[index] = updated;
+      return json({ data: updated });
+    },
+    'POST /companies/:id/offers/:offerId/confirm': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const updated = {
+        ...(offers[index] as Record<string, unknown>),
+        lastConfirmedAt: MOCK_NOW,
+        freshness: 'fresh',
+        updatedAt: MOCK_NOW,
+      };
+      offers[index] = updated;
+      return json({ data: updated }, 201);
+    },
+    'POST /companies/:id/offers/:offerId/archive': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const updated = {
+        ...(offers[index] as Record<string, unknown>),
+        status: 'archived',
+        updatedAt: MOCK_NOW,
+      };
+      offers[index] = updated;
+      return json({ data: updated }, 201);
+    },
+    'POST /companies/:id/offers/:offerId/contact': ({ path, request }) => {
+      const offerId = path.split('/')[4];
+      const body = JSON.parse(request.postData() ?? '{}') as { channel?: string };
+      return json(
+        {
+          data: contactInitiation({
+            offerId,
+            channel: body.channel ?? 'phone',
+            destination: body.channel === 'telegram' ? 'dealer_contact' : '+998900000002',
+          }),
+        },
+        201,
+      );
+    },
   };
 }
 
@@ -346,8 +507,8 @@ export async function installMockApi(
   page: Page,
   config: MockApiConfig = {},
 ): Promise<MockApi> {
-  const state: { companies: readonly unknown[]; offers: readonly unknown[] } = {
-    companies: config.companies ?? [storeCompany(), dealerCompany()],
+  const state: { companies: unknown[]; offers: unknown[] } = {
+    companies: [...(config.companies ?? [storeCompany(), dealerCompany()])] as unknown[],
     offers: [dealerOfferView()],
   };
   const requests: RecordedRequest[] = [];
@@ -439,10 +600,10 @@ export async function installMockApi(
       addHandler(key, handler);
     },
     setCompanies(companies: readonly unknown[]): void {
-      state.companies = companies;
+      state.companies = [...companies] as unknown[];
     },
     setOffers(offers: readonly unknown[]): void {
-      state.offers = offers;
+      state.offers = [...offers] as unknown[];
     },
   };
 }

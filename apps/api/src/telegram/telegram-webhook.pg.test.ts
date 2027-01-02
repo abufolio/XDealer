@@ -1,5 +1,11 @@
 import 'reflect-metadata';
 
+import { createHash } from 'node:crypto';
+import { TelegramInboxRepository } from './telegram-inbox.repository.js';
+import { TelegramChatRepository } from './telegram-chat.repository.js';
+import { TelegramWorkerService } from './telegram-worker.service.js';
+import { MockTelegramBotApiTransport } from './telegram-bot-api.transport.js';
+import { createTelegramCommandHandler } from './telegram-command-handler.js';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
@@ -325,5 +331,163 @@ describe('telegram webhook PostgreSQL integration', () => {
     );
     expect(serialized).not.toContain(SECRET);
     expect(serialized).not.toContain('/start');
+  });
+
+  describe('Phase 1B.6 HTTP to mock transport', () => {
+    const from = { id: 42, first_name: 'private-name' };
+    const chat = { id: 42, type: 'private' };
+    const command = (text: string) => ({ message: { from, chat, text } });
+    const callback = (id: number, locale: string) => ({
+      callback_query: { id: 'cb-' + id, from, message: { chat }, data: 'lang:' + locale },
+    });
+
+    async function submit(id: number, update: object, status = 200) {
+      const response = await fetch(base + '/api/v1/telegram/webhook', {
+        method: 'POST', redirect: 'error',
+        headers: { 'X-Telegram-Bot-Api-Secret-Token': SECRET, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ update_id: id, ...update }),
+      });
+      await response.arrayBuffer();
+      expect(response.status).toBe(status);
+    }
+
+    function fixture() {
+      const inbox = app.get(TelegramInboxRepository);
+      const chats = app.get(TelegramChatRepository);
+      const transport = new MockTelegramBotApiTransport();
+      const worker = new TelegramWorkerService(inbox, chats, {
+        transport, handler: createTelegramCommandHandler(chats),
+      });
+      return { inbox, chats, worker, transport };
+    }
+
+    it('commits one start under duplicate load and never replays its reply', async () => {
+      const { worker, transport, chats } = fixture();
+      const burst = () => Promise.all(Array.from({ length: 12 }, () => submit(710, command('/start'))));
+      await burst();
+      expect(await countRows()).toBe(1);
+      expect((await worker.runOnce()).kind).toBe('processed');
+      const terminal = await getRow(710);
+      expect(terminal).toMatchObject({
+        status: 'processed', attempt_count: 1, payload: { kind: 'command', command: 'start' },
+        last_error_code: null, next_attempt_at: null, lease_owner: null,
+      });
+      const started = (await chats.findByTelegramChatId(42))?.botStartedAt;
+      expect(started).toBeInstanceOf(Date);
+      await burst();
+      expect(await getRow(710)).toEqual(terminal);
+      expect((await worker.runOnce()).kind).toBe('idle');
+      await submit(711, command('/start'));
+      expect((await worker.runOnce()).kind).toBe('processed');
+      expect((await chats.findByTelegramChatId(42))?.botStartedAt).toEqual(started);
+      expect(transport.calls).toMatchObject([
+        { method: 'sendMessage', request: { chatId: 42, text: expect.stringContaining('выберите язык') } },
+        { method: 'sendMessage', request: { chatId: 42, text: expect.stringContaining('Tilni tanlang.') } },
+      ]);
+    });
+
+    it('orders replies, rejects stale history and respects the current locale', async () => {
+      const { worker, transport, chats } = fixture();
+      await submit(712, command('/help'));
+      expect((await worker.runOnce()).kind).toBe('processed');
+      await submit(713, callback(713, 'uz-Latn'));
+      await prisma.$executeRaw`UPDATE telegram_webhook_updates SET
+        next_attempt_at = clock_timestamp() + interval '1 hour' WHERE update_id = 713`;
+      await submit(714, callback(714, 'ru'));
+      expect((await worker.runOnce()).kind).toBe('processed');
+      await prisma.$executeRaw`UPDATE telegram_webhook_updates SET next_attempt_at = NULL WHERE update_id = 713`;
+      expect((await worker.runOnce()).kind).toBe('processed');
+      await submit(715, command('/settings'));
+      expect((await worker.runOnce()).kind).toBe('processed');
+      expect((await chats.findByTelegramChatId(42))?.language).toBe('ru');
+      expect(await getRow(714)).toMatchObject({
+        callback_query_id: 'cb-714', payload: { kind: 'language_callback', language: 'ru' },
+      });
+      expect(transport.calls).toMatchObject([
+        { method: 'sendMessage', request: { text: expect.stringContaining('Yordam') } },
+        { method: 'answerCallbackQuery', request: { callbackQueryId: 'cb-714' } },
+        { method: 'sendMessage', request: { text: '✅ Выбран русский язык.' } },
+        { method: 'answerCallbackQuery', request: { callbackQueryId: 'cb-713', text: 'Запрос устарел.' } },
+        { method: 'sendMessage', request: { text: expect.stringContaining('Текущий язык: Русский') } },
+      ]);
+    });
+
+    it('does not dispatch rejected or ignored inputs or store private fields', async () => {
+      const { worker, transport } = fixture();
+      await submit(0, command('/start'), 400);
+      await submit(716, command('/unknown private-message'));
+      await submit(717, { message: { from, chat, contact: { phone_number: '+998000000000' } } }, 400);
+      await submit(718, callback(718, 'de'));
+      expect(await countRows()).toBe(2);
+      for (const id of [716, 718]) {
+        const row = await getRow(id);
+        expect(row).toMatchObject({
+          status: 'ignored', attempt_count: 0, callback_query_id: null, telegram_user_id: null,
+          telegram_chat_id: null, last_error_code: null, next_attempt_at: null,
+        });
+        expect(row.payload).toEqual({});
+      }
+      expect((await worker.runOnce()).kind).toBe('idle');
+      expect(transport.calls).toEqual([]);
+    });
+
+    it('keeps linking disabled and never retries an ambiguous reply', async () => {
+      const { worker, transport, chats } = fixture();
+      const synthetic = 'A'.repeat(43);
+      await submit(719, command('/start link_' + synthetic));
+      transport.enqueueResult({ outcome: 'ambiguous', reasonCode: 'timeout' });
+      expect(await worker.runOnce()).toMatchObject({ kind: 'ignored', reason: 'linking_disabled' });
+      const row = await getRow(719);
+      expect(row).toMatchObject({ status: 'ignored', reason_code: 'linking_disabled', next_attempt_at: null });
+      expect(row.payload).toEqual({
+        kind: 'start_link', challenge_token_hash: createHash('sha256').update(synthetic).digest('hex'),
+      });
+      expect(await chats.findByTelegramChatId(42)).toBeNull();
+      expect((await worker.runOnce()).kind).toBe('idle');
+      expect(transport.calls).toEqual([{
+        method: 'sendMessage', request: { chatId: 42, text: 'Hozircha hisobni bog‘lab bo‘lmaydi.' },
+      }]);
+    });
+
+    it('honors an explicit silent plan over a legacy reply after a fenced commit', async () => {
+      await submit(721, command('/help'));
+      const { inbox, transport, chats } = fixture();
+      let legacyCalls = 0;
+      const worker = new TelegramWorkerService(inbox, chats, {
+        transport,
+        handler: async () => ({ replyPlan: { kind: 'none' } }),
+        postCommitReply: async () => { legacyCalls++; },
+      });
+      expect((await worker.runOnce()).kind).toBe('processed');
+      expect(await getRow(721)).toMatchObject({ status: 'processed', attempt_count: 1 });
+      expect(legacyCalls).toBe(0);
+      expect(transport.calls).toEqual([]);
+    });
+
+    it('persists only safe retry metadata after an injected serialization failure', async () => {
+      await submit(722, command('/help'));
+      const { inbox, transport, chats } = fixture();
+      const worker = new TelegramWorkerService(inbox, chats, {
+        transport, jitter: () => 0,
+        handler: async () => { throw Object.assign(new Error('private-detail'), { code: '40001' }); },
+      });
+      expect(await worker.runOnce()).toEqual({ kind: 'retry_scheduled', delaySeconds: 2 });
+      expect(await getRow(722)).toMatchObject({
+        status: 'received', attempt_count: 1, last_error_code: 'telegram_processing_failed',
+        next_attempt_at: expect.any(Date), lease_owner: null, terminal_at: null,
+      });
+      expect(transport.calls).toEqual([]);
+    });
+
+    it('keeps a committed preference when the acknowledgement times out', async () => {
+      const { worker, transport, chats } = fixture();
+      transport.enqueueResult({ outcome: 'ambiguous', reasonCode: 'timeout' });
+      await submit(720, callback(720, 'uz-Latn'));
+      expect((await worker.runOnce()).kind).toBe('processed');
+      expect(await getRow(720)).toMatchObject({ status: 'processed', attempt_count: 1, next_attempt_at: null });
+      expect((await chats.findByTelegramChatId(42))?.language).toBe('uz-Latn');
+      expect((await worker.runOnce()).kind).toBe('idle');
+      expect(transport.calls).toEqual([{ method: 'answerCallbackQuery', request: { callbackQueryId: 'cb-720' } }]);
+    });
   });
 });

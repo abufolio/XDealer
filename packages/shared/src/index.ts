@@ -2,6 +2,7 @@ export {
   AUTHORIZATION_CATALOG,
   AUTHORIZATION_PERMISSIONS,
   AUTHORIZATION_ROLES,
+  PLATFORM_ONLY_PERMISSION_CODES,
 } from './contracts/authorization-catalog.js';
 export type {
   AuthorizationPermissionCode,

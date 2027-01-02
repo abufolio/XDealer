@@ -1,8 +1,8 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07` va Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
-- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2026-12-18 (`ODR-A02`).
+- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09`, Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan. 2027-01-02: D-03, D-09/Q-01, D-10/Q-02, D-11/Q-03/Q-16, Q-12, Q-14 va ODR-B03 owner tomonidan tasdiqlandi. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2027-01-02 (`ODR-TGAUTH-02`…`ODR-TGAUTH-06`).
 - **Database Freeze:** **NO-GO**.
 
 ## Delegated MVP working baseline (cross-reference)
@@ -15,12 +15,12 @@ planning. Do not read the baseline as formal owner approval.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **54 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **73 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **36 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq).
+- **55 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq), ODR-ADMIN-01…ODR-ADMIN-12 (approved, 2026-12-31), ODR-ADMIN-13 (approved, 2027-01-01), ODR-TGAUTH-01…ODR-TGAUTH-06 (approved, 2027-01-02).
 
-Kartalar **57 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **76 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
 allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 19 ta item bor: D-04…D-08, TD-01…TD-14.
@@ -29,8 +29,8 @@ Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart 
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 54 | 18 legacy + 27 ODR + 9 Q-Identity |
-| Kartalardagi IDlar | 57 | 21 manba ID + 27 ODR ID + 9 Q-Identity ID |
+| Owner kartalari | 73 | 18 legacy + 33 ODR + 9 Q-Identity + 13 ODR-ADMIN + 6 ODR-TGAUTH |
+| Kartalardagi IDlar | 76 | 21 manba ID + 33 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID + 6 ODR-TGAUTH ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -44,10 +44,10 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 74 | 54 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` approved, pending emas |
-| Yangi register owner IDs | 36 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07 va Q-Identity-01…Q-Identity-09; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 57 | 21 manba ID (D/Q) + 27 ODR ID + 9 Q-Identity ID; 3 juftlik bittadan kartada |
+| Jami register item/card | 93 | 73 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 22 | D-01, D-02; Q-04…Q-11, Q-15, Q-16; ODR-P01…P07; ODR-B01, ODR-B02; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09`, `ODR-ADMIN-01`…`ODR-ADMIN-13` va `ODR-TGAUTH-01`…`ODR-TGAUTH-06` approved, pending emas |
+| Yangi register owner IDs | 55 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09, ODR-ADMIN-01…ODR-ADMIN-13 va ODR-TGAUTH-01…ODR-TGAUTH-06; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 76 | 21 manba ID (D/Q) + 33 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID + 6 ODR-TGAUTH ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 19 | D-04…D-08; TD-01…TD-14 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
@@ -75,8 +75,7 @@ aylantirilmaydi.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
 Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`),
-PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13) va
-Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14);
+PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13), Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14) va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` (2026-12-31), `ODR-ADMIN-13` (2027-01-01) va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` (2027-01-02);
 `Q-Identity-05` faqat Dealer scope’ida, shartli (2026-12-14).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
@@ -162,7 +161,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-03 — Narxlarni mos o‘lchovda solishtirish
 
 - **Category:** Business / Product data.
-- **Status:** Proposed; Accepted emas.
+- **Status:** **Approved** — Owner selected base-quantity comparison (dona/kg/L with box content). Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-03; `docs/database/DATABASE_RULES.md` §§1–2;
   `docs/backend/BUSINESS_LOGIC.md` §2; `docs/api/DEALER_ENDPOINTS.md` §3; TZ §§4.5, 5.3–5.4, 14.1.
 - **Business question:** store turli qadoqdagi offer’larni qanday umumiy birlikda taqqoslaydi?
@@ -178,7 +177,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-09 / Q-01 — Branch-specific pricing scope
 
 - **Category:** Business / Data model.
-- **Status:** Proposed; Q-01 Open; owner tasdig‘i yo‘q.
+- **Status:** **Approved** — Owner selected hybrid (company-wide always allowed; branch-specific optional override). Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-09; `docs/architecture-review/OPEN_QUESTIONS.md` §Q-01;
   `docs/database/DATABASE_RULES.md` §13.1; TZ §§5.4, 14.4.
 - **Business question:** diler company-wide price, branch price, yoki ikkalasini ham ishlata oladimi?
@@ -194,7 +193,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-10 / Q-02 — MVP currency policy
 
 - **Category:** Business / Pricing policy.
-- **Status:** Proposed; Q-02 Open; D-10 manbasining o‘zida omitted-currency contradiction mavjud.
+- **Status:** **Approved** — Owner selected UZS-only MVP. Recorded 2027-01-02. (API omitted/null/empty behavior remains technical contract.)
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-10; `docs/architecture-review/OPEN_QUESTIONS.md` §Q-02;
   `docs/database/DATABASE_RULES.md` §1; TZ §7.2.
 - **Business question:** MVP offer narxi qaysi valyutada qabul qilinadi?
@@ -220,7 +219,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-11 / Q-03 — Offer resolution va fallback policy
 
 - **Category:** Business / Search / API.
-- **Status:** Proposed; Q-03 Open; Q-16 bilan birga hal qilinishi kerak.
+- **Status:** **Approved** — Owner selected eligible branch first, then eligible region-matching company-wide fallback; out-of-stock branch shown with label and does not suppress fallback; expired branch not public with fallback allowed; region mismatch falls back to company; no branch falls back to company. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-11; `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-03, Q-16;
   `docs/backend/BUSINESS_LOGIC.md` §3; `docs/database/DATABASE_RULES.md` §§3.1, 10; TZ §§4.5–4.6, 5.4, 14.3.
 - **Business question:** store region’ida branch offer’lar mos kelmasa, company-wide fallback qachon ko‘rsatiladi?
@@ -380,7 +379,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### Q-12 — Public price history visibility
 
 - **Category:** Business / Privacy / API.
-- **Status:** Open.
+- **Status:** **Approved** — Owner selected public aggregate price history; dealer-identifying history restricted to dealer/admin. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/OPEN_QUESTIONS.md` §Q-12; `docs/api/PRODUCT_ENDPOINTS.md` `GET /products/:id/price-history`;
   TZ §§4.5, 13.1, 14.2, 17.3.
 - **Business question:** store narx dinamikasini kimning identifikatori bilan ko‘ra oladi?
@@ -396,7 +395,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### Q-14 — Freshness notification cadence
 
 - **Category:** Product / Operations.
-- **Status:** Open; notification dedup proposal mavjud.
+- **Status:** **Approved** — Owner selected threshold-crossing single notification; digest only if later required. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/OPEN_QUESTIONS.md` §Q-14; `docs/backend/BACKGROUND_JOBS.md` §3;
   TZ §§5.4, 10.
 - **Business question:** dealerga narx yangilash ogohlantirishi qanchalik tez-tez yuboriladi?
@@ -444,7 +443,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### ODR-B03 — Stale offer visibility
 
 - **Category:** Product behavior / Trust.
-- **Status:** Unresolved; D-07 implementation decision remains Proposed.
+- **Status:** **Approved** — Owner selected warning shown in public search; stale kept distinct from out-of-stock. Recorded 2027-01-02.
 - **Source references:** TZ §5.4 (4-band), TZ §21-03, TZ §14.3;
   `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-07; `docs/database/DATABASE_RULES.md` §§3, 3.1;
   `docs/backend/BUSINESS_LOGIC.md` §4; `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-14, Q-16.
@@ -1189,6 +1188,81 @@ statusi o‘zgarmaydi.
 - **Not:** bu karta 2FA usulini tanlamaydi va schema/kod o‘zgarishini tasdiqlamaydi.
 - **Owner approval question:** yopilgan.
 
+### Admin Panel qarorlari — ODR-ADMIN-01…ODR-ADMIN-13 (ODR-ADMIN-01…12 approved 2026-12-31; ODR-ADMIN-13 approved 2027-01-01)
+
+Project Owner Admin Panel arxitekturasi va avtorizatsiyasi bo‘yicha qarorlarni 2026-12-31 sanasida tasdiqladi. **Decision authority:** Project Owner. **Source:** Project Owner’s explicit approval in the ADMIN-02 task, 2026-12-31. Asosiy texnik hujjat: [`ADMIN_PANEL_ARCHITECTURE_V1.md`](ADMIN_PANEL_ARCHITECTURE_V1.md); kirish auditi: ADMIN-01 read-only audit (2026-12-31).
+
+Bu qarorlar xavfsizlik, API contract va arxitektura siyosati natijasi; `Q-Identity-*` va `ODR-E*`/`ODR-R*` pretsedenti bo‘yicha §10 owner approval logida alohida qator olmaydi; log 27 qatorda qoladi. Bu bob runtime implementatsiyani, katalog o‘zgarishini, provisioningni, schema/migration yoki DB accessni tasdiqlamaydi. **Database Freeze NO-GO** va boshqa readiness verdictlari o‘zgarmaydi.
+
+#### ODR-ADMIN-01 — Dealer permission separation va role mapping (D1)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** `dealer:read` va `dealer:moderate` mustaqil, platform-scoped permissionlar. `dealer:read` faqat tasdiqlangan dealer kompaniya list/detail o‘qishiga; `dealer:moderate` mavjud approve/reject/suspend/restore/reconsider amallariga ruxsat beradi. Hech biri ikkinchisini implicit bermaydi. Ikkalasi company-scoped grantlar orqali berilmaydi. Tasdiqlangan mapping: `dealer_moderator` — `dealer:read` va `dealer:moderate`; `catalog_moderator`, `dealer_owner`, `store` va oddiy authenticated foydalanuvchilar qo‘shimcha dealer admin permission olmaydi. Mavjud moderator access o‘zgarishlari controlled va audited provisioning orqali bo‘ladi; jimgina grant taqiqlanadi.
+- **Not:** katalog kodi, provisioning yoki DB o‘zgarishi bu qaror bilan bajarilmaydi.
+
+#### ODR-ADMIN-02 — Super Admin dealer permissions (D2)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** `super_admin` rolida `role:manage` va `settings:manage` saqlanadi va unga `dealer:read` hamda `dealer:moderate` aniq qo‘shiladi. Super Admin uchun cheksiz avtorizatsiya bypass yo‘q: permission enforcement, self-moderation, manfaatlar to‘qnashuvi, audit, production 2FA, account va session validity talablari saqlanadi. Wildcard permission ishlatilmaydi.
+
+#### ODR-ADMIN-03 — Admin API route architecture (D3)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** `GET /api/v1/admin/companies` va `GET /api/v1/admin/companies/:companyId` — platform `dealer:read`, faqat dealer company type. Mavjud `POST /api/v1/admin/companies/:companyId/{approve,reject,suspend,restore,reconsider}` — platform `dealer:moderate`. Read endpointlar uchun alohida `AdminCompaniesReadController` kerak; mavjud controller class-level `dealer:moderate` meros qilib olinmasin. Modul egaligi va boundarylar saqlanadi. `/admin/dealers` va `PATCH status` kabi eski rejalashtirilgan hujjatlar kod bilan moslashtiriladi; implemented va planned endpointlar ajratiladi.
+
+#### ODR-ADMIN-04 — Data minimization va field visibility (D4)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** Admin list allowlist: company ID, name, type, status, region information, created/updated timestamp, approved logo information. Detail qo‘shimcha: masked phone, masked STIR, faqat asoslangan bo‘lsa responsible person, faqat asoslangan bo‘lsa legal address. Conditional maydonlar business necessity va exact disclosure rules belgilanmaguncha excluded. Default excluded: raw phone, full STIR, Telegram username/identifier, internal moderation notes, sensitive rejection/suspension details, `primaryUserId`, `verifiedBy`, auth/session information, audit metadata, keraksiz DB maydonlari. Kelajakdagi full-sensitive access alohida authorization va audit qarorini talab qiladi. Explicit allowlisted DTO ishlatiladi; raw Prisma `Company` entity admin HTTP javoblarida ko‘rinmaydi. Bu talab read va moderation mutation javoblariga ham tegishli.
+
+#### ODR-ADMIN-05 — Audit history access (D5)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** `dealer:read` audit tarixiga ruxsat bermaydi; `dealer:moderate` ham audit tarixini avtomatik bermaydi. Audit history alohida kelajakdagi capability. `audit:read` alohida katalog va implementation milestone talab qiladi; audit history UI hozirgi MVPdan tashqarida. `audit:read` ADMIN-02 da yaratilmaydi.
+
+#### ODR-ADMIN-06 — Non-dealer company handling (D6)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** Dealer admin endpointlari faqat `type = dealer` kompaniyalar bilan ishlaydi. Authenticated va authorized so‘rovlar uchun non-dealer, mavjud bo‘lmagan va soft-deleted kompaniyalar tegishli joyda generic HTTP 404 `RESOURCE_NOT_FOUND` qaytaradi; non-dealer kompaniya mavjudligi oshkor qilinmaydi. Qoida list filter, detail va barcha besh moderation actionga tegishli. Auth/authz xatolari semantikasi saqlanadi. `transitionCompany` va `lockCompanyById` projection tuzatishi alohida implementation milestone (ADMIN-02A) ishi.
+
+#### ODR-ADMIN-07 — Administrative read va mutation audit policy (D7)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** Oddiy dealer list/filter/search/standard detail read — sanitized operational request logging, har read uchun majburiy DB audit row yo‘q, raw sensitive search qiymatlari loglanmaydi. Privileged sensitive-data disclosure — majburiy audit event va alohida authorization talablari. Administrative mutationlar — majburiy audit event, transaction atomicity va redaction saqlanadi. Permission grant/revoke — majburiy audit event. Operational va audit loglarda keraksiz PII bo‘lmasin; mavjud retention siyosati saqlanadi.
+
+#### ODR-ADMIN-08 — Administrative rate limiting (D8)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** `ODR-R04` admin limiti saqlanadi: authenticated admin user uchun 300 requests/minute. Developmentda in-memory limiter, unit testlarda deterministic in-memory limiter ruxsat etiladi. Productionda barcha API instance’lar bo‘ylab shared enforcement majburiy; bir nechta replica effective per-user limitni ko‘paytirmaydi. Approved hybrid edge/application rate-limiting arxitekturasi, HTTP 429 va `Retry-After` contractlari saqlanadi. Redis qabul qilinmaydi; yangi DB jadvali, migration yoki storage texnologiyasi tasdiqlanmaydi. Storage tanlovi alohida engineering prerequisite sifatida hujjatlashtiriladi.
+
+#### ODR-ADMIN-09 — Oldindan tasdiqlangan security qarorlarini saqlash (D9)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31; yangi mustaqil siyosat emas, mavjud qarorlarni saqlash bayoni.
+- **Owner decision:** `Q-Identity-07`, `Q-Identity-08` va `Q-Identity-09` qayta ochilmaydi va takrorlanmaydi. Ularning tasdiqlangan siyosati to‘liq saqlanadi: individual grantlarni faqat Super Admin beradi, reason/expiry mandatory, expired grant access bermaydi, grant/revoke auditlanadi, self-grant taqiqlanadi; moderator va dealer manfaatlar to‘qnashuvi siyosati role assignment va dealer membership o‘zgarishlarida concurrency-safe enforcement bilan qo‘llanadi, self-moderation denial saqlanadi; production Super Admin 2FA majburiy va readiness gate saqlanadi. Tasdiqlangan siyosat bilan tugallanmagan implementatsiya ajratiladi; implementation gap yopilgan deb belgilanmaydi.
+
+#### ODR-ADMIN-10 — Frontend permission discovery (D10)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** Kelajakdagi authenticated `GET /api/v1/auth/me` faqat joriy foydalanuvchining zarur identity ma’lumoti va frontendga kerakli effective platform permissionlarini qaytaradi. Valid authenticated session talab qiladi; joriy authorization holati, revoked/expired grantlar hisobga olinadi; cross-user/shared cache yo‘q; protected internal data va keraksiz company permissionlar chiqmaydi. `Q-19` va `M1` authentication dizayni saqlanadi; rol yoki permissionlar JWT ichiga joylanmaydi. Frontend permissionlari UX uchun; backend har protected so‘rovda authoritative. Frontend refresh, session expiry, revocation, 401 va 403 handling hujjatlashtiriladi.
+
+#### ODR-ADMIN-11 — Moderation mutation response minimization (D11)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** Barcha besh mavjud moderation mutation endpointi explicit minimal allowlisted DTO qaytaradi. `dealer:moderate` bor, lekin `dealer:read` yo‘q caller mutation javobi orqali aloqasiz dealer kompaniya tafsilotlarini olmaydi. Minimal response shape hujjatlashtiriladi; operation confirmation, error contractlar va transaction behavior saqlanadi. Response contractni o‘zgartirishdan oldin mavjud consumerlar tekshiriladi va compatibility talablari hujjatlashtiriladi. ADMIN-02 da runtime o‘zgarishi yo‘q.
+
+#### ODR-ADMIN-12 — Admin Panel MVP scope (D12)
+
+- **Status:** **Approved** — owner tasdiqladi, 2026-12-31.
+- **Owner decision:** MVP: secure authenticated admin access, permission-aware navigation, admin layout/sidebar, dealer moderation queue, dealer company listing, search, status filters, pagination, dealer company details, approve/reject/suspend/restore/reconsider, confirmation dialogs, loading/empty/error states, Uzbek va Russian localization, responsive desktop/mobile, keyboard accessibility, authorization va E2E verification. Deferred: dashboard statistics, user administration, store administration, role/permission management UI, audit history UI, Telegram administration, Excel monitoring, system settings, additional admin product management UI. Frontend UI deferred bo‘lgani uchun mavjud backend capabilitylar olib tashlanmaydi.
+
+#### ODR-ADMIN-13 — Company Logo URL Security and Media Allowlist Policy (approved 2027-01-01)
+
+- **Status:** **Approved** — Project Owner tasdiqladi, 2027-01-01. **Decision authority:** Project Owner.
+- **Title:** Company Logo URL Security and Media Allowlist Policy.
+- **Owner decision:** Company logo URL uchun quyidagilar tasdiqlangan: (1) HTTPS URL faqat approved storage/CDN host allowlist’iga mos bo‘lsa ruxsat etiladi; (2) productionda HTTP URL taqiqlanadi; (3) `javascript:`, `data:`, `file:` va `blob:` sxemalari saqlangan company logo URL uchun taqiqlanadi; (4) noma’lum va tasdiqlanmagan tashqi domenlar taqiqlanadi; (5) storage/CDN domenlari aniq konfiguratsiya qilinadi; (6) mavjud unsafe yoki invalid saqlangan logo URL’lar public va admin API javoblarida `null` sifatida qaytariladi; (7) logo yo‘q yoki `null` bo‘lishi qo‘llab-quvvatlanadi; (8) kelajakdagi frontend consumer’lar valid logo bo‘lmaganda tegishli placeholder ko‘rsatadi; (9) siyosat company creation, company update, company read, admin read API va Store Search logo exposure’ga bir xil qo‘llanadi; (10) bu qaror storage provider tanlamaydi; (11) hech qanday production domeni implicit tasdiqlanmaydi.
+- **Implementation status:** Policy utility, configuration (`COMPANY_LOGO_ALLOWED_HOSTS`) va company/admin/Store Search integraciyasi ADMIN-05 scope’ida; production storage/CDN domeni va provider hali konfiguratsiya qilinmagan va tanlanmagan. Batafsil: [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md) va [`ADMIN_05_BACKEND_ACCEPTANCE.md`](ADMIN_05_BACKEND_ACCEPTANCE.md).
+- **Not:** Bu qaror schema, migration, yangi dependency, real production hostname yoki tashqi media fetch’ni tasdiqlamaydi. Database Freeze **NO-GO** va production readiness verdict’lari o‘zgarmaydi.
+
 ## 6. Technical Lead / Architecture decisions
 
 These are not owner approvals. Responsible roles make and record technical dispositions, escalating only if the result changes a business requirement. D-series status remains as recorded in the source ADR.
@@ -1485,7 +1559,7 @@ Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO
 
 ## 10. Owner approval log
 
-Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. All fields remain blank.
+Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. Rows filled 2027-01-02 for D-03, D-09/Q-01, D-10/Q-02, D-11/Q-03/Q-16, Q-12, Q-14, ODR-B03; other rows remain blank.
 
 Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
@@ -1493,16 +1567,17 @@ O-1 (`ODR-A01`) ham texnologiya/operatsion siyosat qarori, biznes natija emas: u
 olmaydi. `ODR-A02` development infratuzilmasi qarori ham xuddi shu sabab bilan §3 da yozilgan va bu logda qator olmaydi. Shu sababli log 27 qator bo‘lib qoladi. `ODR-E01`…`ODR-E08` ham API contract, xavfsizlik va konvensiya siyosati —
 biznes natija emas; ular §5 da yozilgan va bu logda qator olmaydi. `Q-Identity-01`, `Q-Identity-02`, `Q-Identity-06`…
 `Q-Identity-09` va `Q-Identity-03`…`Q-Identity-05` ham xuddi shu pretsedent bo‘yicha §5 da yozilgan va bu logda alohida
-qator olmaydi; log 27 qatorda qoladi.
+qator olmaydi; `ODR-ADMIN-01`…`ODR-ADMIN-13` ham xavfsizlik, API contract va arxitektura siyosati bo‘lgani uchun §5 da
+yozilgan va bu logda alohida qator olmaydi; log 27 qatorda qoladi.
 
 | Decision ID | Decision | Owner answer | Status | Approval date | Notes |
 |---|---|---|---|---|---|
 | D-01 | Offer uniqueness cardinality |  |  |  |  |
 | D-02 | Paid subscription activation policy |  |  |  |  |
-| D-03 | Price-comparison business contract |  |  |  |  |
-| D-09 / Q-01 | Branch-specific pricing scope |  |  |  |  |
-| D-10 / Q-02 | MVP currency policy |  |  |  |  |
-| D-11 / Q-03 / Q-16 | Offer resolution and out-of-stock matrix |  |  |  |  |
+| D-03 | Price-comparison business contract | Base-quantity comparison (dona/kg/L with box content) | Approved | 2027-01-02 | Owner selected recommended |
+| D-09 / Q-01 | Branch-specific pricing scope | Hybrid: company-wide always; branch-specific optional override | Approved | 2027-01-02 | Owner selected recommended |
+| D-10 / Q-02 | MVP currency policy | UZS-only MVP | Approved | 2027-01-02 | Owner selected recommended |
+| D-11 / Q-03 / Q-16 | Offer resolution and out-of-stock matrix | Eligible branch first, then company fallback; out-of-stock shown with label; expired not public | Approved | 2027-01-02 | Owner selected recommended |
 | Q-04 | SMS versus Telegram contact channel |  |  |  |  |
 | Q-05 | Moderator/dealer conflict policy |  |  |  |  |
 | Q-06 | Personal-data retention/legal matrix |  |  |  |  |
@@ -1511,8 +1586,8 @@ qator olmaydi; log 27 qatorda qoladi.
 | Q-09 | RPO/RTO targets |  |  |  |  |
 | Q-10 | Offer price-history retention |  |  |  |  |
 | Q-11 | Staff branch permission scope |  |  |  |  |
-| Q-12 | Public price-history visibility |  |  |  |  |
-| Q-14 | Freshness notification cadence |  |  |  |  |
+| Q-12 | Public price-history visibility | Public aggregate; dealer-identifying restricted | Approved | 2027-01-02 | Owner selected recommended |
+| Q-14 | Freshness notification cadence | Threshold crossing single notification | Approved | 2027-01-02 | Owner selected recommended |
 | Q-15 | Branch offer business ranking policy |  |  |  |  |
 | ODR-P01 | Promotion target |  |  |  |  |
 | ODR-P02 | `new_product` semantics |  |  |  |  |
@@ -1523,7 +1598,7 @@ qator olmaydi; log 27 qatorda qoladi.
 | ODR-P05 | Offer change promotion transitions |  |  |  |  |
 | ODR-B01 | Minimum-order quantity basis |  |  |  |  |
 | ODR-B02 | Multiple generic import errors |  |  |  |  |
-| ODR-B03 | Stale offer visibility |  |  |  |  |
+| ODR-B03 | Stale offer visibility | Warning shown in public search | Approved | 2027-01-02 | Owner selected recommended |
 
 ## 11. Technical disposition log
 
@@ -1579,7 +1654,45 @@ permission.
 - **Prisma/production:** partial-index mapping, Prisma 7 behavior, migrations, shadow database, runtime and issue #31144 have not been verified.
 
 The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) and `ODR-A02` in §3, `ODR-E01`…`ODR-E08`,
-`ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04` and `Q-Identity-06`…`Q-Identity-09` in §5 (`Q-Identity-05` is
+`ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` and `ODR-ADMIN-01`…`ODR-ADMIN-13` in §5 (`Q-Identity-05` is
 conditional on Dealer scope only); they are technology,
 operations, security or API-contract policies, so they get no §10 log row. The technical log carries eight recorded dispositions (TD-06, TD-08…TD-14) and no pending
 entry without an ID. Other Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
+
+---
+
+## 13. Telegram authentication Owner decisions (TG-AUTH-01, 2027-01-02)
+
+### ODR-TGAUTH-01 — Primary MVP registration and login approach
+
+- **Category:** Product / Security / Integration.
+- **Status:** **Approved** — Project Owner selected Telegram-based verification as the primary MVP registration
+  and login approach because initial SMS costs are high. Recorded 2027-01-02.
+- **Decision authority:** Project Owner.
+- **Source references:** XDealer MVP Master Execution and Autonomy Directive, §3; `docs/planning/TELEGRAM_OWNER_DECISIONS_V1.md`
+  (ODT-08 remains the historical SMS-only record); `docs/architecture-review/OPEN_QUESTIONS.md` §Q-04.
+- **Owner decision:** Telegram verification is the primary MVP registration and login method. SMS provider
+  integration is deferred. The existing OTP system is preserved for future use and as a fallback/alternative path.
+  Existing authentication safeguards are not removed.
+- **Consequences:** Q-04 is partially resolved for the primary approach; SMS provider selection remains open for
+  fallback. Telegram authentication still requires the dedicated architecture and security review in TG-AUTH-01
+  before implementation. No live Telegram activation, credential provisioning, schema change or migration is
+  authorized by this decision.
+- **Not:** this decision does not approve implementation details, deep-link payloads, bot commands, database
+  changes, rate-limit values, or production activation.
+
+### ODR-TGAUTH-02 … ODR-TGAUTH-06 — Approved (2027-01-02)
+
+The Project Owner explicitly accepted these IDs on 2027-01-02. They are no longer `Proposed`:
+
+- **ODR-TGAUTH-02** — **Approved** (2027-01-02): Use the Telegram bot `request_contact` keyboard (client-enforced
+  own-contact sharing) as the consent and contact-sharing mechanism, instead of arbitrary or forwarded contacts.
+- **ODR-TGAUTH-03** — **Approved** (2027-01-02): When Telegram is unavailable or the user declines, allow the
+  existing OTP flow as a fallback where it is configured; otherwise show retry and support guidance.
+- **ODR-TGAUTH-04** — **Approved** (2027-01-02): If a phone number already belongs to another user or Telegram
+  identity, refuse automatic linking or transfer and require an explicit support/recovery path.
+- **ODR-TGAUTH-05** — **Approved** (2027-01-02): Add a `telegram_auth_challenges` table and its migration for
+  short-lived, single-use verification challenges. Protected schema and migration authorization granted by the
+  Project Owner on 2027-01-02 for this table only; Database Freeze remains NO-GO for all other schema work.
+- **ODR-TGAUTH-06** — **Approved** (2027-01-02): Browser result delivery uses short polling for the MVP; no
+  WebSocket or server-sent events.

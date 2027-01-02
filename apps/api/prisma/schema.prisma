@@ -342,7 +342,7 @@ model VerificationGrant {
 /// Stores keyed HMAC identifiers only; never raw phone or IP. AuthModule owns it.
 model OtpRateLimitAttempt {
   id             BigInt   @id @default(autoincrement()) @db.BigInt
-  scope          String   @db.VarChar(8)
+  scope          String   @db.VarChar(32)
   identifierHash String   @map("identifier_hash") @db.Char(64)
   keyVersion     Int      @map("key_version") @db.SmallInt
   attemptedAt    DateTime @map("attempted_at") @db.Timestamptz
@@ -788,6 +788,31 @@ model TelegramWebhookUpdate {
   @@index([leaseExpiresAt, receivedAt, id], map: "telegram_webhook_updates_processing_lease_idx", where: raw("(status)::text = 'processing'::text"))
   @@index([terminalAt, id], map: "telegram_webhook_updates_terminal_cleanup_idx", where: raw("(status)::text = ANY ((ARRAY['processed'::character varying, 'ignored'::character varying, 'failed'::character varying])::text[])"))
   @@map("telegram_webhook_updates")
+}
+
+// ============================================================================
+// TELEGRAM AUTH (TG-AUTH-02): short-lived, single-use, browser-bound challenges
+// ============================================================================
+
+/// telegram_auth_challenges — primary MVP Telegram authentication challenges.
+/// AuthModule owns this table. No existing table is modified.
+model TelegramAuthChallenge {
+  id                 String    @id @db.Uuid
+  phone              String    @db.VarChar(20)
+  browserBindingHash String    @map("browser_binding_hash") @db.VarChar(64)
+  telegramChatId     BigInt?   @map("telegram_chat_id") @db.BigInt
+  telegramUserId     BigInt?   @map("telegram_user_id") @db.BigInt
+  status             String    @db.VarChar(20)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz
+  consumedAt         DateTime? @map("consumed_at") @db.Timestamptz
+  ipHash             String?   @map("ip_hash") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(255)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([expiresAt], map: "telegram_auth_challenges_expires_at_idx")
+  @@index([phone, status], map: "telegram_auth_challenges_phone_status_idx")
+  @@map("telegram_auth_challenges")
 }
 
 // ============================================================================

@@ -1,0 +1,24 @@
+# Autonomous Execution Checkpoint — XDealer
+
+- **Current branch:** `feat/tg-auth-02-challenge-flow`
+- **Latest V3.2-R2 implementation head:** `7751d34805b2e8d81d521f2a72d190128e0c1dfe` (see `docs/planning/V3_2_R2_ACCEPTANCE.md`; earlier baseline this file references: `3f9b6d0f807b3c945562fbb49d278c242883b6c4`)
+- **V3.2-R2 status:** Dealer-to-Store mocked integration, Dealer/Store regression gaps, session isolation, ODR-ADMIN-08 dev/test rate limiting and responsive QA implemented and verified. Full mocked Playwright 145/145, web unit 290/290, API 1921 passed/1 skipped, lint/boundaries/builds pass, CI run `53359427269` green on `7751d34`. Next executable task requires owner approval: production shared Admin rate-limit storage (not approved; production admin limiter fails closed). Database Freeze NO-GO; production readiness NO-GO; PR #6/#26 Draft.
+- **Completed milestones:** TG-AUTH-02-R3A.1, TG-AUTH-02-R3A.2 (quality recovery), Milestone B (rate limiting + privacy), Milestone C (DB runbook), Milestone D (backend offline acceptance review)
+- **Implementation summary:**
+  - R3A.1: completion transaction reordered; conditional identity update; attach reorder; localized bot contact messages; 15 new service tests.
+  - R3A.2: fixed failing Telegram logging redaction test (contact fixture + mock alignment); resolved all 33 lint errors (auth.controller typing, unused imports, any→unknown/never).
+  - Milestone B: added in-memory Telegram challenge creation rate limiter (5/min per phone, SHA-256 keyed, fail-closed via RateLimitedException with Retry-After); preserves OTP limiter isolation; added regression test.
+- **Test results:** auth 267/267 PASS; telegram 404/405 (1 skipped) PASS; lint 0 errors; typecheck PASS; build PASS; boundaries PASS; git diff --check PASS.
+- **Remaining failures:** 1 pre-existing skipped telegram test (intentional); PostgreSQL-backed transaction/concurrency UNVERIFIED (Database Freeze NO-GO).
+- **Pending owner decisions:** Q-Identity-05 distributor scope; D-series/Q-series open items; rate limit trusted-proxy ODR-R06 (NO-GO); webhook rate-limit policy open.
+- **Database authorization status:** NO-GO (frozen). No DB access performed.
+- **Production readiness:** NO-GO.
+- **Exact next task:** V3.2 admin visual regression remediated and quality gates green. Remaining genuine blockers: Database Freeze NO-GO, production readiness NO-GO, promotions ODR-P01–P07, admin listing read permission decision (ODR-ADMIN-10 contract exists; listing endpoint uses dealer:read).
+- Hosted CI PR #26: ALL PASS (Verify, Web E2E, API PostgreSQL) after migration + test fixes.
+- Owner authorized migration 20270102150000_add_telegram_challenge_rate_limit_scope. PR #26 stays Draft.
+- **Relevant file paths:**
+  - `apps/api/src/auth/telegram-auth.service.ts`
+  - `apps/api/src/auth/telegram-auth.service.test.ts`
+  - `apps/api/src/auth/auth.controller.ts`
+  - `apps/api/src/telegram/telegram-logging-redaction.test.ts`
+  - `docs/database/TELEGRAM_TRANSACTION_AND_CONCURRENCY_DESIGN_V1.md`

@@ -79,6 +79,30 @@ export type TelegramNormalizedEvent =
       readonly updateId: number;
       readonly updateType: 'message';
       readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.start.auth';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'auth_start';
+        readonly challengeId: string;
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'auth.contact';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'auth_contact';
+        readonly phoneHash: string;
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
       readonly eventType: 'command.start.link';
       readonly telegramUserId: number;
       readonly chatId: number;
@@ -168,9 +192,19 @@ export type TelegramTransportResult =
       readonly reasonCode: TelegramTransportAmbiguityCode;
     };
 
+export interface TelegramInlineKeyboardButton {
+  readonly text: string;
+  readonly callbackData: 'lang:uz-Latn' | 'lang:ru';
+}
+
 export interface TelegramSendMessageRequest {
   readonly chatId: number;
   readonly text: string;
+  readonly inlineKeyboard?: readonly (readonly TelegramInlineKeyboardButton[])[];
+  readonly replyKeyboard?: {
+    readonly requestContact: true;
+    readonly text?: string;
+  };
 }
 
 export interface TelegramAnswerCallbackQueryRequest {

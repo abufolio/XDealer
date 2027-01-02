@@ -19,6 +19,7 @@ import { isIP } from 'node:net';
 
 import ipaddr from 'ipaddr.js';
 
+import { parseCompanyLogoAllowedHosts } from '../common/company-logo-url.js';
 import { isValidTelegramWebhookSecretFormat } from '../telegram/telegram-webhook-secret.js';
 
 export type NodeEnv = 'development' | 'test' | 'production';
@@ -100,8 +101,11 @@ export interface OtpDeliveryConfig {
 
 export interface TelegramConfig {
   readonly enabled: boolean;
+  readonly pollerEnabled: boolean;
   readonly botToken: string | undefined;
   readonly webhookSecret: string | undefined;
+  readonly liveTransportEnabled: boolean;
+  readonly ownerUserId: number | undefined;
 }
 
 export interface AppConfig {
@@ -112,6 +116,8 @@ export interface AppConfig {
   readonly apiBaseUrl: string;
   readonly webBaseUrl: string;
   readonly corsOrigins: readonly string[];
+  /** Exact company logo host allowlist (ODR-ADMIN-13). Empty means fail closed. */
+  readonly companyLogoAllowedHosts: readonly string[];
   readonly database: DatabaseConfig;
   readonly accessToken: AccessTokenConfig;
   readonly trustedProxies: TrustedProxyConfig;
@@ -521,6 +527,17 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let companyLogoAllowedHosts: readonly string[] = [];
+  const rawCompanyLogoAllowedHosts = source['COMPANY_LOGO_ALLOWED_HOSTS'];
+  if (rawCompanyLogoAllowedHosts !== undefined) {
+    const parsed = parseCompanyLogoAllowedHosts(rawCompanyLogoAllowedHosts);
+    if (parsed.ok) {
+      companyLogoAllowedHosts = parsed.value;
+    } else {
+      add({ key: 'COMPANY_LOGO_ALLOWED_HOSTS', reason: parsed.reason });
+    }
+  }
+
   let databaseUrl = '';
   const rawDatabaseUrl = readRequired(source, 'DATABASE_URL', add);
   if (rawDatabaseUrl !== undefined) {
@@ -920,6 +937,18 @@ export function validateConfig(source: EnvSource): AppConfig {
     }
   }
 
+  let telegramPollerEnabled = false;
+  const rawTelegramPollerEnabled = readOptional(source, 'TELEGRAM_POLLER_ENABLED', add);
+  if (rawTelegramPollerEnabled !== undefined) {
+    if (rawTelegramPollerEnabled === 'true') {
+      telegramPollerEnabled = true;
+    } else if (rawTelegramPollerEnabled === 'false') {
+      telegramPollerEnabled = false;
+    } else {
+      add({ key: 'TELEGRAM_POLLER_ENABLED', reason: 'must be true or false' });
+    }
+  }
+
   let telegramBotToken: string | undefined;
   const rawTelegramBotToken = readOptional(source, 'TELEGRAM_BOT_TOKEN', add);
   if (rawTelegramBotToken !== undefined) {
@@ -943,6 +972,37 @@ export function validateConfig(source: EnvSource): AppConfig {
       });
     } else {
       telegramWebhookSecret = rawTelegramWebhookSecret;
+    }
+  }
+
+  let telegramLiveTransportEnabled = false;
+  const rawTelegramLiveTransportEnabled = readOptional(source, 'TELEGRAM_LIVE_TRANSPORT_ENABLED', add);
+  if (rawTelegramLiveTransportEnabled !== undefined) {
+    if (rawTelegramLiveTransportEnabled === 'true') {
+      telegramLiveTransportEnabled = true;
+    } else if (rawTelegramLiveTransportEnabled === 'false') {
+      telegramLiveTransportEnabled = false;
+    } else {
+      add({ key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED', reason: 'must be true or false' });
+    }
+  }
+
+  let telegramOwnerUserId: number | undefined;
+  const rawTelegramOwnerUserId = readOptional(source, 'TELEGRAM_OWNER_USER_ID', add);
+  if (rawTelegramOwnerUserId !== undefined) {
+    if (!/^[1-9][0-9]*$/.test(rawTelegramOwnerUserId)) {
+      add({ key: 'TELEGRAM_OWNER_USER_ID', reason: 'must be a positive integer within the Telegram 52-bit range' });
+    } else {
+      const parsedOwnerUserId = Number(rawTelegramOwnerUserId);
+      if (
+        !Number.isSafeInteger(parsedOwnerUserId) ||
+        parsedOwnerUserId <= 0 ||
+        parsedOwnerUserId > 2 ** 52 - 1
+      ) {
+        add({ key: 'TELEGRAM_OWNER_USER_ID', reason: 'must be a positive integer within the Telegram 52-bit range' });
+      } else {
+        telegramOwnerUserId = parsedOwnerUserId;
+      }
     }
   }
 
@@ -983,6 +1043,52 @@ export function validateConfig(source: EnvSource): AppConfig {
       });
     }
   }
+  if (telegramPollerEnabled && !telegramEnabled) {
+    add({
+      key: 'TELEGRAM_POLLER_ENABLED',
+      reason: 'requires TELEGRAM_ENABLED=true',
+    });
+  }
+
+  if (telegramLiveTransportEnabled) {
+    if (nodeEnv !== 'production') {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'cannot be enabled outside production',
+      });
+    }
+    if (!telegramEnabled) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_ENABLED=true',
+      });
+    }
+    if (!telegramPollerEnabled) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_POLLER_ENABLED=true',
+      });
+    }
+    if (telegramBotToken === undefined) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_BOT_TOKEN',
+      });
+    }
+    if (telegramWebhookSecret === undefined) {
+      add({
+        key: 'TELEGRAM_LIVE_TRANSPORT_ENABLED',
+        reason: 'requires TELEGRAM_WEBHOOK_SECRET',
+      });
+    }
+    if (telegramOwnerUserId === undefined) {
+      add({
+        key: 'TELEGRAM_OWNER_USER_ID',
+        reason: 'is required when TELEGRAM_LIVE_TRANSPORT_ENABLED is true',
+      });
+    }
+  }
+
   if (
     rawTelegramBotToken !== undefined &&
     rawTelegramWebhookSecret !== undefined &&
@@ -1003,6 +1109,7 @@ export function validateConfig(source: EnvSource): AppConfig {
     apiBaseUrl,
     webBaseUrl,
     corsOrigins,
+    companyLogoAllowedHosts,
     database: { url: databaseUrl, shadowUrl, poolSize },
     accessToken: {
       issuer: accessTokenIssuer,
@@ -1028,8 +1135,11 @@ export function validateConfig(source: EnvSource): AppConfig {
     },
     telegram: {
       enabled: telegramEnabled,
+      pollerEnabled: telegramPollerEnabled,
       botToken: telegramBotToken,
       webhookSecret: telegramWebhookSecret,
+      liveTransportEnabled: telegramLiveTransportEnabled,
+      ownerUserId: telegramOwnerUserId,
     },
     logLevel,
   };

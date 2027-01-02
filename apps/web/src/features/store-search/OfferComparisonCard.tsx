@@ -261,6 +261,12 @@ export function OfferComparisonCard({
         </div>
       </div>
 
+      {offer.freshness === 'stale' && (
+        <div className="app-notice-list" style={{ marginTop: 8 }}>
+          <Alert tone="warning">{dict.offers.staleOfferWarning}</Alert>
+        </div>
+      )}
+
       <div className="offer-price-grid">
         <div className="offer-price-box">
           <p className="offer-price-label">{dict.offers.priceLabel}</p>

@@ -400,6 +400,67 @@ describe('normalizeTelegramUpdate', () => {
     expect(JSON.stringify(result)).not.toContain(VALID_TOKEN);
   });
 });
+describe('Telegram auth challenge normalization', () => {
+  const CHALLENGE_ID = '11111111-1111-4111-8111-111111111111';
+
+  it('normalizes /start auth_<uuid>', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 200,
+      message: {
+        from: { id: 42 },
+        chat: { id: 42, type: 'private' },
+        text: `/start auth_${CHALLENGE_ID}`,
+      },
+    });
+    expect(result.status).toBe('accepted');
+    if (result.status === 'accepted') {
+      expect(result.event.eventType).toBe('command.start.auth');
+      expect(result.event.payload).toMatchObject({ kind: 'auth_start', challengeId: CHALLENGE_ID });
+    }
+  });
+
+  it('rejects malformed auth challenge ids', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 201,
+      message: {
+        from: { id: 42 },
+        chat: { id: 42, type: 'private' },
+        text: '/start auth_not-a-uuid',
+      },
+    });
+    expect(result).toMatchObject({ status: 'rejected', code: 'TELEGRAM_MALFORMED_MESSAGE' });
+  });
+
+  it('normalizes a contact message with a phone hash', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 202,
+      message: {
+        from: { id: 42 },
+        chat: { id: 42, type: 'private' },
+        contact: { user_id: 42, phone_number: '+998901234567' },
+      },
+    });
+    expect(result.status).toBe('accepted');
+    if (result.status === 'accepted') {
+      expect(result.event.eventType).toBe('auth.contact');
+      expect(result.event.payload).toMatchObject({ kind: 'auth_contact' });
+      expect((result.event.payload as { phoneHash: string }).phoneHash).toHaveLength(64);
+    }
+  });
+
+  it('rejects contact messages from another user', () => {
+    const result = normalizeTelegramUpdate({
+      update_id: 203,
+      message: {
+        from: { id: 42 },
+        chat: { id: 42, type: 'private' },
+        contact: { user_id: 7, phone_number: '+998901234567' },
+      },
+    });
+    expect(result).toMatchObject({ status: 'rejected', code: 'TELEGRAM_IDENTITY_INVALID' });
+  });
+});
+
 describe('callback identifier NUL handling', () => {
   it('rejects escaped NUL callback identifiers', () => {
     const result = normalizeTelegramUpdate({

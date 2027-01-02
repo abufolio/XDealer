@@ -131,6 +131,10 @@ jobs:
       - name: Build shared package
         run: pnpm --filter @xdealer/shared build
 
+      # The SIGTERM subprocess test imports compiled API artifacts.
+      - name: Build API package
+        run: pnpm --filter @xdealer/api build
+
       # Apply the committed migration history to the disposable CI PostgreSQL
       # service only. No production database access.
       - name: Apply committed migrations to disposable PostgreSQL
@@ -141,6 +145,21 @@ jobs:
 
       - name: PostgreSQL integration tests
         run: pnpm --filter @xdealer/api test:pg
+
+      # Required mode rejects skipping and requires compiled API artifacts.
+      - name: Telegram SIGTERM subprocess test (required)
+        env:
+          TELEGRAM_SIGTERM_REQUIRED: "1"
+        run: |
+          set -eu
+          result_file="$RUNNER_TEMP/telegram-sigterm-result.json"
+          rm -f "$result_file"
+          pnpm --filter @xdealer/api exec vitest run \
+            --config vitest.config.ts \
+            --reporter=json \
+            --outputFile="$result_file" \
+            src/telegram/telegram-sigterm.subprocess.test.ts
+          node -e 'const fs = require("node:fs"); const result = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (result.numTotalTests !== 1 || result.numPassedTests !== 1 || result.numFailedTests !== 0 || result.numPendingTests !== 0 || result.success !== true) { console.error("Telegram SIGTERM required test assertion failed."); process.exit(1); } console.log("Telegram SIGTERM required test: 1 passed, 0 skipped.");' "$result_file"
 
   web-e2e:
     name: Web E2E (mocked)

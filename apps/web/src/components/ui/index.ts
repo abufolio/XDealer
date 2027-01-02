@@ -14,3 +14,8 @@ export {
 export { Pagination, type PaginationLabels, type PaginationProps } from './Pagination';
 export { Select, type SelectProps } from './Select';
 export { Skeleton, type SkeletonProps } from './Skeleton';
+export {
+  SafeCompanyLogo,
+  type SafeCompanyLogoProps,
+  type SafeCompanyLogoSize,
+} from './SafeCompanyLogo';

@@ -64,20 +64,37 @@ Items are hidden (cosmetic) when the role lacks permission; the API remains auth
 
 ## 5. Admin navigation
 
+**Status (2027-01-01 / ADMIN-06):** The `/admin` shell/landing and permission-aware shell navigation are implemented.
+Only the real `/admin` entry is rendered; `/admin/companies` remains disabled in navigation config until ADMIN-07 creates the
+route. `/admin/dealers` is superseded by `/admin/companies` (`ODR-ADMIN-03`). See
+[`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
+
+MVP target (`/admin` shell implemented; dealer routes not implemented):
+
 ```mermaid
 flowchart TD
-    AD["Dashboard /admin"] --> DL["Dealers /admin/dealers"]
-    AD --> CA["Catalog /admin/products"]
-    AD --> MR["Match requests /admin/products/match-requests"]
-    AD --> CT["Categories /admin/categories"]
-    AD --> BR["Brands /admin/brands"]
-    AD --> ADS["Advertisements /admin/ads"]
-    AD --> PLN["Plans /admin/plans"]
-    AD --> CMP["Complaints /admin/complaints"]
-    AD --> SUB["Subscriptions /admin/subscriptions"]
-    AD --> SET["Settings /admin/settings"]
-    AD --> AUD["Audit /admin/audit-logs"]
+    AD["Admin shell /admin"] --> DL["Dealer moderation /admin/companies"]
+    DL --> DD["Dealer review /admin/companies/[companyId]"]
 ```
+
+Deferred admin navigation (not in MVP):
+
+```mermaid
+flowchart TD
+    ADX["Deferred admin"] --> CA["Catalog /admin/products"]
+    ADX --> MR["Match requests /admin/products/match-requests"]
+    ADX --> CT["Categories /admin/categories"]
+    ADX --> BR["Brands /admin/brands"]
+    ADX --> ADS["Advertisements /admin/ads"]
+    ADX --> PLN["Plans /admin/plans"]
+    ADX --> CMP["Complaints /admin/complaints"]
+    ADX --> SUB["Subscriptions /admin/subscriptions"]
+    ADX --> SET["Settings /admin/settings"]
+    ADX --> AUD["Audit /admin/audit-logs"]
+```
+
+Permission-aware navigation is UX only; the backend remains authoritative. See
+[`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md).
 
 ## 6. Auth navigation
 
