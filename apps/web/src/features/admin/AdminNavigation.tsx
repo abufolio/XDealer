@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useLocale } from '../../providers/LocaleProvider';
 import { AdminIcon } from './icons';
 import { getVisibleAdminNavItems, isAdminNavItemActive } from './navigation';
@@ -29,17 +31,18 @@ export function AdminNavigation({
           const active = isAdminNavItemActive(item, pathname);
           return (
             <li key={item.id}>
-              <a
+              {/* Client-side navigation preserves the in-memory session. */}
+              <Link
                 href={item.href}
                 className={active ? 'admin-nav-link is-active' : 'admin-nav-link'}
                 aria-current={active ? 'page' : undefined}
                 aria-label={item.label}
                 title={collapsed ? item.label : undefined}
-                onClick={onNavigate}
+                {...(onNavigate !== undefined ? { onClick: onNavigate } : {})}
               >
                 <AdminIcon name={item.icon} size={19} />
                 <span className="admin-nav-link-label">{item.label}</span>
-              </a>
+              </Link>
             </li>
           );
         })}

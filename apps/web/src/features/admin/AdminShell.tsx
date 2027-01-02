@@ -15,10 +15,17 @@ export interface AdminShellProps {
   readonly profile: AdminProfile;
   readonly client?: ApiClient | undefined;
   readonly refreshProfile?: (() => void) | undefined;
+  readonly refreshProfileOnForbidden?: (() => void) | undefined;
   readonly children: ReactNode;
 }
 
-export function AdminShell({ profile, client, refreshProfile, children }: AdminShellProps) {
+export function AdminShell({
+  profile,
+  client,
+  refreshProfile,
+  refreshProfileOnForbidden,
+  children,
+}: AdminShellProps) {
   const { dict } = useLocale();
   const pathname = usePathname() ?? '/admin';
   const [collapsed, setCollapsed] = useState(false);
@@ -29,7 +36,11 @@ export function AdminShell({ profile, client, refreshProfile, children }: AdminS
   }, [pathname]);
 
   return (
-    <AdminProfileProvider profile={profile} refreshProfile={refreshProfile}>
+    <AdminProfileProvider
+      profile={profile}
+      refreshProfile={refreshProfile}
+      refreshProfileOnForbidden={refreshProfileOnForbidden}
+    >
       <div className="admin-root">
         <a className="admin-skip-link" href="#admin-main">
           {dict.admin.skipToContent}

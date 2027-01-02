@@ -18,13 +18,14 @@ export interface AdminAppProps {
  */
 export function AdminApp({ children, client }: AdminAppProps) {
   const hasSession = useRequireSession('/admin');
-  const { state, refreshProfile } = useAdminProfile({ client });
+  const { state, refreshProfile, refreshProfileOnForbidden } = useAdminProfile({ client });
 
   return (
     <AdminAccessBoundary
       hasSession={hasSession}
       state={state}
       refreshProfile={refreshProfile}
+      refreshProfileOnForbidden={refreshProfileOnForbidden}
       client={client}
     >
       {children}
