@@ -151,14 +151,13 @@ export class TelegramAuthService {
     challengeId: string;
     telegramUserId: bigint;
     telegramChatId: bigint;
-    phone: unknown;
+    phoneHash: string;
   }): Promise<void> {
     const id = canonicalUuid(input.challengeId);
     if (id === null || id !== input.challengeId) {
       throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
     }
-    const contactPhone = normalizePhone(input.phone);
-    if (contactPhone === null) {
+    if (typeof input.phoneHash !== 'string' || !/^[0-9a-f]{64}$/.test(input.phoneHash)) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     }
 
@@ -172,7 +171,8 @@ export class TelegramAuthService {
         await this.repository.expireStale(tx, now);
         throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
       }
-      if (row.phone !== contactPhone) {
+      const expectedHash = createHash('sha256').update(row.phone).digest('hex');
+      if (expectedHash !== input.phoneHash) {
         await this.repository.markFailed(tx, id, now);
         throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_FAILED' });
       }

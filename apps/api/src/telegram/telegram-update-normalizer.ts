@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { normalizePhone } from '../auth/phone-normalization.js';
+
 import { TELEGRAM_SCHEMA_VERSION } from './telegram.types.js';
 import type {
   TelegramErrorCode,
@@ -144,9 +146,11 @@ function normalizePrivateMessage(
       return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
     }
     const phoneNumber = readText(contact.phone_number);
-    if (phoneNumber === undefined || phoneNumber.trim() === '') {
+    const normalizedPhone = normalizePhone(phoneNumber);
+    if (normalizedPhone === null) {
       return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
     }
+    const phoneHash = createHash('sha256').update(normalizedPhone).digest('hex');
     return accepted({
       updateId,
       updateType: 'message',
@@ -154,7 +158,7 @@ function normalizePrivateMessage(
       eventType: 'auth.contact',
       telegramUserId: userId,
       chatId: chat.id,
-      payload: { kind: 'auth_contact', phoneNumber: phoneNumber.trim() },
+      payload: { kind: 'auth_contact', phoneHash },
     });
   }
 

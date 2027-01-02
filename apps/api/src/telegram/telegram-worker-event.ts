@@ -26,7 +26,7 @@ export type TelegramWorkerStoredEvent =
       readonly updateId: bigint;
       readonly telegramUserId: bigint;
       readonly telegramChatId: bigint;
-      readonly phoneNumber: string;
+      readonly phoneHash: string;
       readonly fencingToken: bigint;
       readonly leaseOwner: string;
       readonly attemptCount: number;
@@ -98,7 +98,7 @@ export function bigintToSafeNumber(value: bigint, field: string): number {
 
 const ALLOWED_COMMAND_FIELDS = new Set(['kind', 'command']);
 const ALLOWED_AUTH_START_FIELDS = new Set(['kind', 'challenge_id']);
-const ALLOWED_AUTH_CONTACT_FIELDS = new Set(['kind', 'phone_number']);
+const ALLOWED_AUTH_CONTACT_FIELDS = new Set(['kind', 'phone_hash']);
 const ALLOWED_START_LINK_FIELDS = new Set(['kind', 'challenge_token_hash']);
 const ALLOWED_LANGUAGE_FIELDS = new Set(['kind', 'language']);
 
@@ -208,11 +208,11 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
     if (eventType !== 'auth.contact') {
       throw new Error('Telegram inbox event type does not match payload.');
     }
-    const phoneNumber = payload.phone_number;
-    if (typeof phoneNumber !== 'string' || phoneNumber.trim() === '') {
-      throw new Error('Telegram inbox auth contact phone is invalid.');
+    const phoneHash = payload.phone_hash;
+    if (typeof phoneHash !== 'string' || !/^[0-9a-f]{64}$/.test(phoneHash)) {
+      throw new Error('Telegram inbox auth contact phone hash is invalid.');
     }
-    return { ...common, kind: 'auth.contact', phoneNumber: phoneNumber.trim() };
+    return { ...common, kind: 'auth.contact', phoneHash };
   }
 
   if (row.updateType === 'message' && payload.kind === 'start_link') {

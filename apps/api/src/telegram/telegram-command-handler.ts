@@ -135,7 +135,7 @@ export function createTelegramCommandHandler(
             challengeId,
             telegramUserId: BigInt(userId),
             telegramChatId: BigInt(chatId),
-            phone: event.phoneNumber,
+            phoneHash: event.phoneHash,
           });
         } catch {
           // Keep the failure generic to avoid account enumeration.

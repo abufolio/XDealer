@@ -96,7 +96,7 @@ export type TelegramNormalizedEvent =
       readonly chatId: number;
       readonly payload: {
         readonly kind: 'auth_contact';
-        readonly phoneNumber: string;
+        readonly phoneHash: string;
       };
     }
   | {
