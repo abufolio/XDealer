@@ -34,6 +34,7 @@ export function AdminBreadcrumbs({ pathname, leafLabel }: AdminBreadcrumbsProps)
                 <span
                   className="admin-breadcrumb-current"
                   aria-current={current ? 'page' : undefined}
+                  title={crumb.label}
                 >
                   {crumb.label}
                 </span>
