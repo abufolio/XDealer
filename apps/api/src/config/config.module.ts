@@ -1,5 +1,9 @@
 import { Global, Module } from '@nestjs/common';
 
+import {
+  COMPANY_LOGO_POLICY,
+  type CompanyLogoPolicy,
+} from '../common/company-logo-url.js';
 import { getConfig } from './env.js';
 import type { AppConfig } from './env.js';
 
@@ -12,7 +16,17 @@ export const APP_CONFIG = 'APP_CONFIG';
  */
 @Global()
 @Module({
-  providers: [{ provide: APP_CONFIG, useFactory: (): AppConfig => getConfig() }],
-  exports: [APP_CONFIG],
+  providers: [
+    { provide: APP_CONFIG, useFactory: (): AppConfig => getConfig() },
+    {
+      provide: COMPANY_LOGO_POLICY,
+      useFactory: (config: AppConfig): CompanyLogoPolicy => ({
+        allowedHosts: config.companyLogoAllowedHosts,
+        isProduction: config.isProduction,
+      }),
+      inject: [APP_CONFIG],
+    },
+  ],
+  exports: [APP_CONFIG, COMPANY_LOGO_POLICY],
 })
 export class AppConfigModule {}

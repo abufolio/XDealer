@@ -11,7 +11,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 
-import { AuditActorType, CompanyStatus } from '../generated/prisma/enums.js';
+import { PLATFORM_ONLY_PERMISSION_CODES } from '@xdealer/shared';
+
+import { AuditActorType, CompanyStatus, CompanyType } from '../generated/prisma/enums.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company, UserPermission, UserRole } from '../generated/prisma/client.js';
 import {
@@ -46,16 +48,10 @@ const REASON_MAX_LENGTH = 255;
 const GRANT_MANAGEMENT_PERMISSION = 'role:manage';
 /**
  * Company-scoped grants can never hold these platform-reserved permissions
- * (AUTHORIZATION.md §4, DATABASE_RULES.md §7).
+ * (AUTHORIZATION.md §4, DATABASE_RULES.md §7). The canonical list also keeps
+ * `dealer:read` and `dealer:moderate` platform-only (ODR-ADMIN-01).
  */
-const PLATFORM_RESERVED_PERMISSIONS = new Set([
-  'settings:manage',
-  'role:manage',
-  'user:manage',
-  'plan:manage',
-  'analytics:platform',
-  'audit:read',
-]);
+const PLATFORM_RESERVED_PERMISSIONS = new Set<string>(PLATFORM_ONLY_PERMISSION_CODES);
 
 function toSnapshotRole(role: UserRole): UserRoleAuditSnapshot {
   return {
@@ -609,7 +605,11 @@ export class AdminService {
 
     return this.repository.transaction(async (tx) => {
       const locked = await this.repository.lockCompanyById(tx, companyId);
-      if (locked === null || locked.deletedAt !== null) {
+      if (
+        locked === null ||
+        locked.deletedAt !== null ||
+        locked.type !== CompanyType.dealer
+      ) {
         throw new NotFoundException();
       }
       if (canonicalUuid(locked.primaryUserId) === actor) {

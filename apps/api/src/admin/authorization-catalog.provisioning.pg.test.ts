@@ -10,8 +10,14 @@ import { AUTHORIZATION_CATALOG } from '@xdealer/shared';
 
 import { createAuditService } from '../audit/audit.module.js';
 import type { AuditService } from '../audit/audit.service.js';
+import { PersistedAuthorizationProvider } from '../auth/persisted-authorization.provider.js';
+import { AuthorizationResolutionService } from '../companies/authorization-resolution.service.js';
 import { AdminRepository } from './admin.repository.js';
 import { AuthorizationCatalogProvisioningService } from './authorization-catalog.provisioning.js';
+
+const NOW = new Date('2026-12-31T12:00:00.000Z');
+const FUTURE = new Date(NOW.getTime() + 60_000);
+const PAST = new Date(NOW.getTime() - 1);
 
 const DATABASE_URL = process.env.DATABASE_URL ?? '';
 if (DATABASE_URL.length === 0) {
@@ -60,7 +66,7 @@ describe('authorization catalog provisioning PostgreSQL integration', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "audit_logs", "role_permissions", "user_roles", "user_permissions", "permissions", "roles" CASCADE',
+      'TRUNCATE TABLE "audit_logs", "role_permissions", "user_roles", "user_permissions", "permissions", "roles", "company_members", "companies", "users" CASCADE',
     );
     ACTOR_ID = createActorId();
     await prisma.user.create({
@@ -193,6 +199,303 @@ describe('authorization catalog provisioning PostgreSQL integration', () => {
     expect(results.filter((result) => result.roles.every((role) => role.created))).toHaveLength(1);
     expect(results.filter((result) => result.roles.every((role) => !role.created))).toHaveLength(1);
     expect(await prisma.userRole.count()).toBe(0);
+  });
+
+  it('reconciles existing super_admin and dealer_moderator roles missing dealer mappings', async () => {
+    const superAdminId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const dealerModeratorId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const roleManageId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const settingsManageId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const dealerModerateId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+    await prisma.role.createMany({
+      data: [
+        { id: superAdminId, code: 'super_admin', name: 'Super Admin', scope: 'platform' },
+        {
+          id: dealerModeratorId,
+          code: 'dealer_moderator',
+          name: 'Platform Dealer Moderator',
+          scope: 'platform',
+        },
+      ],
+    });
+    await prisma.permission.createMany({
+      data: [
+        { id: roleManageId, code: 'role:manage', description: 'Manage roles and permissions' },
+        { id: settingsManageId, code: 'settings:manage', description: 'Manage system settings' },
+        {
+          id: dealerModerateId,
+          code: 'dealer:moderate',
+          description: 'Approve, reject, suspend, restore, and reconsider dealer companies',
+        },
+      ],
+    });
+    await prisma.rolePermission.createMany({
+      data: [
+        { roleId: superAdminId, permissionId: roleManageId },
+        { roleId: superAdminId, permissionId: settingsManageId },
+        { roleId: dealerModeratorId, permissionId: dealerModerateId },
+      ],
+    });
+
+    const report = await service.provisionSystemCatalog(ACTOR_ID);
+
+    const dealerRead = await prisma.permission.findUnique({ where: { code: 'dealer:read' } });
+    expect(dealerRead).not.toBeNull();
+    expect(report.permissions.find((item) => item.code === 'dealer:read')?.created).toBe(true);
+    expect(report.mappings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          roleId: superAdminId,
+          permissionCode: 'dealer:read',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: superAdminId,
+          permissionCode: 'dealer:moderate',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: dealerModeratorId,
+          permissionCode: 'dealer:read',
+          created: true,
+        }),
+        expect.objectContaining({
+          roleId: dealerModeratorId,
+          permissionCode: 'dealer:moderate',
+          created: false,
+        }),
+      ]),
+    );
+
+    const mappingsOf = async (roleId: string): Promise<string[]> =>
+      (
+        await prisma.rolePermission.findMany({
+          where: { roleId },
+          include: { permission: { select: { code: true } } },
+        })
+      )
+        .map((entry) => entry.permission.code)
+        .sort();
+    expect(await mappingsOf(superAdminId)).toEqual([
+      'dealer:moderate',
+      'dealer:read',
+      'role:manage',
+      'settings:manage',
+    ]);
+    expect(await mappingsOf(dealerModeratorId)).toEqual(['dealer:moderate', 'dealer:read']);
+    expect(await prisma.userRole.count()).toBe(0);
+    expect(await prisma.userPermission.count()).toBe(0);
+
+    const auditBefore = await prisma.auditLog.count();
+    const second = await service.provisionSystemCatalog(ACTOR_ID);
+    expect(second.roles.every((role) => !role.created)).toBe(true);
+    expect(second.permissions.every((permission) => !permission.created)).toBe(true);
+    expect(second.mappings.every((mapping) => !mapping.created)).toBe(true);
+    expect(await prisma.auditLog.count()).toBe(auditBefore);
+    expect(await mappingsOf(superAdminId)).toEqual([
+      'dealer:moderate',
+      'dealer:read',
+      'role:manage',
+      'settings:manage',
+    ]);
+    expect(await mappingsOf(dealerModeratorId)).toEqual(['dealer:moderate', 'dealer:read']);
+  });
+
+  it('resolves platform dealer permissions and rejects legacy company-scoped ones', async () => {
+    await service.provisionSystemCatalog(ACTOR_ID);
+    const provider = new PersistedAuthorizationProvider(
+      new AuthorizationResolutionService(prisma as never),
+      () => NOW,
+    );
+    const permissionByCode = async (code: string) =>
+      prisma.permission.findUniqueOrThrow({ where: { code } });
+    const createUser = async () => {
+      const id = randomUUID();
+      await prisma.user.create({
+        data: {
+          id,
+          phone: createActorPhone(),
+          fullName: 'Resolution User',
+          status: 'active',
+        },
+      });
+      return id;
+    };
+    const platformRequest = (actorUserId: string, permission: string) => ({
+      actorUserId,
+      permission,
+      companyId: null,
+    });
+    const companyRequest = (actorUserId: string, companyId: string, permission: string) => ({
+      actorUserId,
+      permission,
+      companyId,
+    });
+
+    const dealerModerator = await prisma.role.findUniqueOrThrow({
+      where: { code: 'dealer_moderator' },
+    });
+    await prisma.userRole.create({
+      data: {
+        id: randomUUID(),
+        userId: ACTOR_ID,
+        roleId: dealerModerator.id,
+        grantedBy: ACTOR_ID,
+        revokedAt: null,
+        revokedBy: null,
+      },
+    });
+    expect(
+      await provider.authorize(platformRequest(ACTOR_ID, 'dealer:read')),
+    ).toEqual({ allowed: true });
+    expect(
+      await provider.authorize(platformRequest(ACTOR_ID, 'dealer:moderate')),
+    ).toEqual({ allowed: true });
+
+    // Read-only platform role does not authorize moderation.
+    const readerId = await createUser();
+    const dealerRead = await permissionByCode('dealer:read');
+    const readerRoleId = randomUUID();
+    await prisma.role.create({
+      data: {
+        id: readerRoleId,
+        code: 'dealer_reader_only',
+        name: 'Dealer Reader Only',
+        scope: 'platform',
+      },
+    });
+    await prisma.rolePermission.create({
+      data: { roleId: readerRoleId, permissionId: dealerRead.id },
+    });
+    await prisma.userRole.create({
+      data: {
+        id: randomUUID(),
+        userId: readerId,
+        roleId: readerRoleId,
+        grantedBy: ACTOR_ID,
+        revokedAt: null,
+        revokedBy: null,
+      },
+    });
+    expect(
+      await provider.authorize(platformRequest(readerId, 'dealer:read')),
+    ).toEqual({ allowed: true });
+    expect(
+      await provider.authorize(platformRequest(readerId, 'dealer:moderate')),
+    ).toEqual({ allowed: false });
+
+    // Expired then revoked individual grant contributes no access.
+    const granteeId = await createUser();
+    await prisma.userPermission.create({
+      data: {
+        id: randomUUID(),
+        userId: granteeId,
+        permissionId: dealerRead.id,
+        companyId: null,
+        grantedBy: ACTOR_ID,
+        reason: 'temporary dealer read',
+        expiresAt: PAST,
+        revokedAt: null,
+        revokedBy: null,
+      },
+    });
+    expect(
+      await provider.authorize(platformRequest(granteeId, 'dealer:read')),
+    ).toEqual({ allowed: false });
+    await prisma.userPermission.updateMany({
+      where: { userId: granteeId, revokedAt: null },
+      data: { expiresAt: FUTURE },
+    });
+    expect(
+      await provider.authorize(platformRequest(granteeId, 'dealer:read')),
+    ).toEqual({ allowed: true });
+    await prisma.userPermission.updateMany({
+      where: { userId: granteeId, revokedAt: null },
+      data: { revokedAt: NOW, revokedBy: ACTOR_ID },
+    });
+    expect(
+      await provider.authorize(platformRequest(granteeId, 'dealer:read')),
+    ).toEqual({ allowed: false });
+
+    // Legacy company role and company-scoped grants never authorize dealer
+    // administration, but a legitimate company permission still works.
+    const ownerId = await createUser();
+    const companyId = randomUUID();
+    await prisma.company.create({
+      data: {
+        id: companyId,
+        type: 'store',
+        name: 'Legacy Company',
+        status: 'verified',
+        primaryUserId: ownerId,
+      },
+    });
+    const legacyRoleId = randomUUID();
+    await prisma.role.create({
+      data: {
+        id: legacyRoleId,
+        code: 'legacy_company_dealer_admin',
+        name: 'Legacy Company Dealer Admin',
+        scope: 'company',
+      },
+    });
+    const dealerModerate = await permissionByCode('dealer:moderate');
+    const staffManage = await permissionByCode('dealer:staff_manage');
+    await prisma.rolePermission.createMany({
+      data: [
+        { roleId: legacyRoleId, permissionId: dealerRead.id },
+        { roleId: legacyRoleId, permissionId: dealerModerate.id },
+        { roleId: legacyRoleId, permissionId: staffManage.id },
+      ],
+    });
+    await prisma.companyMember.create({
+      data: {
+        id: randomUUID(),
+        companyId,
+        userId: ownerId,
+        roleId: legacyRoleId,
+        status: 'active',
+      },
+    });
+    await prisma.userPermission.createMany({
+      data: [
+        {
+          id: randomUUID(),
+          userId: ownerId,
+          permissionId: dealerRead.id,
+          companyId,
+          grantedBy: ACTOR_ID,
+          reason: 'legacy company read',
+          expiresAt: FUTURE,
+          revokedAt: null,
+          revokedBy: null,
+        },
+        {
+          id: randomUUID(),
+          userId: ownerId,
+          permissionId: dealerModerate.id,
+          companyId,
+          grantedBy: ACTOR_ID,
+          reason: 'legacy company moderate',
+          expiresAt: FUTURE,
+          revokedAt: null,
+          revokedBy: null,
+        },
+      ],
+    });
+
+    for (const permission of ['dealer:read', 'dealer:moderate']) {
+      expect(
+        await provider.authorize(platformRequest(ownerId, permission)),
+      ).toEqual({ allowed: false });
+      expect(
+        await provider.authorize(companyRequest(ownerId, companyId, permission)),
+      ).toEqual({ allowed: false });
+    }
+    expect(
+      await provider.authorize(companyRequest(ownerId, companyId, 'dealer:staff_manage')),
+    ).toEqual({ allowed: true });
   });
 
   it('rolls back the whole transaction on an unexpected extra role permission', async () => {

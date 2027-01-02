@@ -391,6 +391,122 @@
   }
 }
 
+.ui-company-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-deep);
+  color: var(--petrol-700);
+  aspect-ratio: 1;
+}
+
+.ui-company-logo-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.ui-company-logo-md {
+  width: 48px;
+  height: 48px;
+}
+
+.ui-company-logo-lg {
+  width: 64px;
+  height: 64px;
+}
+
+.ui-company-logo-image {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: var(--paper-light);
+}
+
+.ui-company-logo-image.is-loading {
+  opacity: 0;
+}
+
+.ui-company-logo-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--petrol-700);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.ui-company-logo-sm .ui-company-logo-initials {
+  font-size: 12.5px;
+}
+
+.ui-company-logo-initials-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.ui-company-logo-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+/* Small deterministic pastel palette for initials. All pairs keep >= 4.5:1
+   text contrast on their own surface. */
+.ui-company-logo-tone-0 {
+  background: #e3f0ea;
+}
+.ui-company-logo-tone-0 .ui-company-logo-initials {
+  color: #14532d;
+}
+.ui-company-logo-tone-1 {
+  background: #e6edf7;
+}
+.ui-company-logo-tone-1 .ui-company-logo-initials {
+  color: #1e3a8a;
+}
+.ui-company-logo-tone-2 {
+  background: #f7efe2;
+}
+.ui-company-logo-tone-2 .ui-company-logo-initials {
+  color: #7c3f12;
+}
+.ui-company-logo-tone-3 {
+  background: #f6e8ee;
+}
+.ui-company-logo-tone-3 .ui-company-logo-initials {
+  color: #7a2547;
+}
+.ui-company-logo-tone-4 {
+  background: #eee9f8;
+}
+.ui-company-logo-tone-4 .ui-company-logo-initials {
+  color: #4c2a85;
+}
+.ui-company-logo-tone-5 {
+  background: #e4f1f3;
+}
+.ui-company-logo-tone-5 .ui-company-logo-initials {
+  color: #155e75;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-spinner {
     animation-duration: 1.6s;

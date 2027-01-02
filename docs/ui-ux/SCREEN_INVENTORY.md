@@ -167,38 +167,49 @@ Legend: L=loading, E=empty, R=error, M=mobile behavior.
 
 ## E. Admin dashboard
 
-### S-28 Admin dashboard — `/admin`
-- Platform metrics `[FROM_TZ §6.1]`.
-- API: `GET /admin/dashboard`.
-- States: L/E/R.
+**Status (2027-01-01 / ADMIN-06):** S-28 `/admin` shell/landing is implemented as the permission-aware frontend foundation
+(no dashboard metrics, no dealer workflows). S-29 dealer queue and S-30 dealer review remain not implemented (ADMIN-07/08).
+Other admin screens are deferred. Approved Admin Panel MVP scope (`ODR-ADMIN-12`): S-29 and S-30 under `/admin/companies`;
+canonical design: [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md); implementation:
+[`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
 
-### S-29 Dealer queue — `/admin/dealers`
-- Filters by status; approve/reject.
-- API: `GET /admin/dealers`.
+### S-28 Admin shell — `/admin` (implemented foundation, ADMIN-06)
+- Admin shell/landing; no platform metrics dashboard in MVP (may redirect to `/admin/companies`).
+- Deferred platform metrics `[FROM_TZ §6.1]` belong to the future `GET /admin/dashboard`.
+- States: loading/error/access denied.
 
-### S-30 Dealer review — `/admin/dealers/[id]`
-- Full data, documents, offers, approve/reject/suspend, change plan.
-- API: `GET /admin/dealers/:id`, `PATCH .../status`, `.../plan`.
-- States: L/R; confirmation dialogs.
+### S-29 Dealer queue — `/admin/companies` (MVP target; not implemented)
+- Dealer-only list with search, status filter, pagination; read requires platform `dealer:read`.
+- API: planned `GET /admin/companies`.
+- States: loading/empty/error/access denied.
 
-### S-31 Catalog admin — `/admin/products`
+### S-30 Dealer review — `/admin/companies/[companyId]` (MVP target; not implemented)
+- Allowlisted dealer detail; approve/reject/suspend/restore/reconsider with confirmation or mandatory reason dialog.
+- Read requires platform `dealer:read`; actions require platform `dealer:moderate` and do not require `dealer:read`.
+- API: planned `GET /admin/companies/:companyId`; implemented `POST /admin/companies/:companyId/{approve,reject,suspend,restore,reconsider}`.
+- States: loading/error/access denied; confirmation dialogs.
+
+The earlier `/admin/dealers` and `/admin/dealers/[id]` paths and `PATCH .../status` are superseded by `ODR-ADMIN-03`.
+Change-plan (`.../plan`) remains deferred, not MVP.
+
+### S-31 Catalog admin — `/admin/products` (deferred)
 - Search, create, merge, archive, hide, barcodes.
 - API: `/admin/products`.
 - States: L/E/R; merge warning "this affects N offers".
 
-### S-32 Match requests — `/admin/products/match-requests`
+### S-32 Match requests — `/admin/products/match-requests` (deferred)
 - Approve/merge/reject; show similarity signals.
 - API: `/admin/products/match-requests`.
 
-### S-33 Categories — `/admin/categories`
-### S-34 Brands — `/admin/brands`
-### S-35 Advertisements — `/admin/ads`
-### S-36 Plans — `/admin/plans`
-### S-37 Complaints — `/admin/complaints`
-### S-38 System settings — `/admin/settings`
+### S-33 Categories — `/admin/categories` (deferred)
+### S-34 Brands — `/admin/brands` (deferred)
+### S-35 Advertisements — `/admin/ads` (deferred)
+### S-36 Plans — `/admin/plans` (deferred)
+### S-37 Complaints — `/admin/complaints` (deferred)
+### S-38 System settings — `/admin/settings` (deferred)
 - Freshness thresholds, feature flags.
-### S-39 Audit log — `/admin/audit-logs`
-### S-40 Subscriptions — `/admin/subscriptions`
+### S-39 Audit log — `/admin/audit-logs` (deferred; `audit:read` not in catalog, not in MVP)
+### S-40 Subscriptions — `/admin/subscriptions` (deferred)
 
 ## F. Telegram Mini App
 

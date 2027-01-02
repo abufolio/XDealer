@@ -7,6 +7,7 @@ export const MOCK_PRODUCT_ID = '20000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_A_ID = '30000000-0000-4000-8000-000000000001';
 export const MOCK_OFFER_B_ID = '30000000-0000-4000-8000-000000000002';
 export const MOCK_REGION_ID = '99999999-9999-4999-8999-999999999999';
+export const MOCK_ADMIN_USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const MOCK_NOW = '2026-12-23T10:00:00.000Z';
 
 export interface MockReply {
@@ -93,6 +94,10 @@ export function pageEnvelope<T>(
       totalPages: meta.totalPages ?? (total === 0 ? 0 : Math.ceil(total / limit)),
     },
   };
+}
+
+export function adminProfile(permissions: readonly string[]) {
+  return { id: MOCK_ADMIN_USER_ID, permissions };
 }
 
 export function company(overrides: Record<string, unknown> = {}) {
@@ -314,9 +319,37 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
         },
       }),
     'POST /auth/logout': () => ({ status: 204 }),
+    'GET /auth/me': () => json({ data: adminProfile([]) }),
     'POST /auth/refresh': () =>
       errorReply(401, 'AUTH_INVALID_TOKEN', 'Authentication is required.'),
     'GET /companies': () => json(pageEnvelope(getState().companies)),
+    'GET /admin/companies': ({ url }) => {
+      const q = url.searchParams.get('q')?.toLowerCase();
+      const status = url.searchParams.get('status') ?? undefined;
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      const sortBy = url.searchParams.get('sortBy') ?? 'createdAt';
+      const sortOrder = url.searchParams.get('sortOrder') ?? 'desc';
+      let items = getState().companies.filter(
+        (item) => typeof item === 'object' && item !== null && (item as Record<string, unknown>)['type'] === 'dealer',
+      ) as Record<string, unknown>[];
+      if (q) {
+        items = items.filter((item) => String(item['name'] ?? '').toLowerCase().includes(q));
+      }
+      if (status) {
+        items = items.filter((item) => item['status'] === status);
+      }
+      items = [...items].sort((a, b) => {
+        const av = a[sortBy];
+        const bv = b[sortBy];
+        const cmp = String(av ?? '').localeCompare(String(bv ?? ''));
+        return sortOrder === 'asc' ? cmp : -cmp;
+      });
+      const total = items.length;
+      const start = (page - 1) * limit;
+      const paged = items.slice(start, start + limit);
+      return json(pageEnvelope(paged, { page, limit, total }));
+    },
     'GET /companies/:id': ({ path }) => {
       const id = path.split('/')[2];
       const found = getState().companies.find(
