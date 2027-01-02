@@ -20,6 +20,7 @@ import {
   type AccessTokenVerifier,
 } from './access-token-verifier.js';
 import { AuthController } from './auth.controller.js';
+import { AuthProfileService } from './auth-profile.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthRepository } from './auth.repository.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
@@ -139,6 +140,7 @@ export class AuthModule {
           ? [{ provide: FakeOtpDeliveryProvider, useValue: fakeOtp }]
           : []),
         SessionService,
+        AuthProfileService,
         AccessTokenSigner,
         CredentialIssuanceService,
         PersistedAuthorizationProvider,

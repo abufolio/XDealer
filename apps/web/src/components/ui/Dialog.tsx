@@ -14,6 +14,7 @@ export interface DialogProps {
   readonly footer?: ReactNode | undefined;
   readonly initialFocusRef?: RefObject<HTMLElement | null> | undefined;
   readonly className?: string | undefined;
+  readonly backdropClassName?: string | undefined;
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -44,10 +45,16 @@ export function Dialog({
   footer,
   initialFocusRef,
   className,
+  backdropClassName,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descriptionId = useId();
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) {
@@ -78,7 +85,7 @@ export function Dialog({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') {
@@ -116,7 +123,7 @@ export function Dialog({
         previouslyFocused.focus();
       }
     };
-  }, [open, onClose, initialFocusRef]);
+  }, [open, initialFocusRef]);
 
   if (!open || typeof document === 'undefined') {
     return null;
@@ -124,9 +131,12 @@ export function Dialog({
 
   return createPortal(
     <div
-      className="ui-dialog-backdrop"
+      className={cn('ui-dialog-backdrop', backdropClassName)}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
+          // Avoid the browser moving focus to body before the cleanup restores
+          // focus to the element that opened the dialog.
+          event.preventDefault();
           onClose();
         }
       }}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ConflictException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 
 import { Prisma } from '../generated/prisma/client.js';
 import type { Company } from '../generated/prisma/client.js';
@@ -268,6 +268,171 @@ describe('CompaniesService', () => {
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
     expect(repository.updateForUser).not.toHaveBeenCalled();
+  });
+
+  describe('company logo URL policy (ODR-ADMIN-13)', () => {
+    const policy = { allowedHosts: ['cdn.example.test'], isProduction: false };
+
+    function policyService(override = policy): CompaniesService {
+      return new CompaniesService(
+        repository as unknown as CompaniesRepository,
+        undefined,
+        override,
+      );
+    }
+
+    it('accepts and normalizes an approved logo on creation', async () => {
+      const created = { id: 'company-1', logoUrl: 'https://cdn.example.test/logo.png' } as unknown as Company;
+      repository.create.mockResolvedValue(created);
+
+      await policyService().createCompany('user-1', {
+        type: 'store',
+        name: 'Store Co',
+        logoUrl: 'https://CDN.Example.Test/logo.png',
+      } as CreateCompanyDto);
+
+      const [data] = repository.create.mock.calls[0] as [Prisma.CompanyUncheckedCreateInput];
+      expect(data.logoUrl).toBe('https://cdn.example.test/logo.png');
+    });
+
+    it('allows creation without a logo and with explicit null under empty allowlist', async () => {
+      repository.create.mockResolvedValue({ id: 'company-1', logoUrl: null } as unknown as Company);
+
+      await service.createCompany('user-1', {
+        type: 'store',
+        name: 'Store Co',
+      } as CreateCompanyDto);
+      await service.createCompany('user-1', {
+        type: 'store',
+        name: 'Store Co',
+        logoUrl: null,
+      } as CreateCompanyDto);
+
+      expect(repository.create).toHaveBeenCalledTimes(2);
+      for (const call of repository.create.mock.calls) {
+        const [data] = call as [Prisma.CompanyUncheckedCreateInput];
+        expect(data.logoUrl).toBeNull();
+      }
+    });
+
+    it.each([
+      'https://unknown.example.test/logo.png',
+      'https://sub.cdn.example.test/logo.png',
+      'javascript:alert(1)',
+      'data:image/png;base64,AAAA',
+      'file:///etc/passwd',
+      'blob:https://cdn.example.test/abc',
+      '//cdn.example.test/logo.png',
+      'https://user:pass@cdn.example.test/logo.png',
+      'https://cdn.example.test:8443/logo.png',
+      'not a url',
+      '',
+    ])('rejects unsafe or unapproved new logo %s with 400 VALIDATION_FAILED', async (logoUrl) => {
+      await expect(
+        policyService().createCompany('user-1', {
+          type: 'store',
+          name: 'Store Co',
+          logoUrl,
+        } as CreateCompanyDto),
+      ).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED' } });
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects http logo URLs in production', async () => {
+      const production = policyService({ allowedHosts: ['cdn.example.test'], isProduction: true });
+      await expect(
+        production.createCompany('user-1', {
+          type: 'store',
+          name: 'Store Co',
+          logoUrl: 'http://cdn.example.test/logo.png',
+        } as CreateCompanyDto),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects new unapproved logos when no hosts are configured', async () => {
+      await expect(
+        service.createCompany('user-1', {
+          type: 'store',
+          name: 'Store Co',
+          logoUrl: 'https://cdn.example.test/logo.png',
+        } as CreateCompanyDto),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid logo update before any write (no partial update)', async () => {
+      repository.findByIdForUser.mockResolvedValue(
+        { id: 'company-1', type: 'store', logoUrl: null } as unknown as Company,
+      );
+
+      await expect(
+        policyService().updateCompany('user-1', 'company-1', {
+          name: 'Changed',
+          logoUrl: 'https://unknown.example.test/logo.png',
+        } as UpdateCompanyDto),
+      ).rejects.toMatchObject({ response: { code: 'VALIDATION_FAILED' } });
+
+      expect(repository.updateForUser).not.toHaveBeenCalled();
+    });
+
+    it('omitted logo preserves semantics and allows unrelated updates beside an invalid stored logo', async () => {
+      const existing = {
+        id: 'company-1',
+        type: 'store',
+        logoUrl: 'javascript:alert(1)',
+      } as unknown as Company;
+      const updated = {
+        id: 'company-1',
+        type: 'store',
+        name: 'New name',
+        logoUrl: 'javascript:alert(1)',
+      } as unknown as Company;
+      repository.findByIdForUser.mockResolvedValue(existing);
+      repository.updateForUser.mockResolvedValue(updated);
+
+      const result = await policyService().updateCompany('user-1', 'company-1', {
+        name: 'New name',
+      } as UpdateCompanyDto);
+
+      expect(repository.updateForUser).toHaveBeenCalledWith('user-1', 'company-1', {
+        name: 'New name',
+      });
+      expect(result.name).toBe('New name');
+      expect(result.logoUrl).toBeNull();
+    });
+
+    it('explicit null clears the stored logo', async () => {
+      repository.findByIdForUser.mockResolvedValue(
+        { id: 'company-1', type: 'store', logoUrl: 'https://cdn.example.test/logo.png' } as unknown as Company,
+      );
+      repository.updateForUser.mockResolvedValue(
+        { id: 'company-1', type: 'store', logoUrl: null } as unknown as Company,
+      );
+
+      const result = await policyService().updateCompany('user-1', 'company-1', {
+        logoUrl: null,
+      } as UpdateCompanyDto);
+
+      expect(repository.updateForUser).toHaveBeenCalledWith('user-1', 'company-1', { logoUrl: null });
+      expect(result.logoUrl).toBeNull();
+    });
+
+    it('sanitizes invalid stored logos on get and list responses', async () => {
+      const invalid = { id: 'c1', logoUrl: 'https://unknown.example.test/logo.png' } as unknown as Company;
+      const valid = { id: 'c2', logoUrl: 'https://cdn.example.test/logo.png' } as unknown as Company;
+      repository.findByIdForUser.mockResolvedValue(invalid);
+      repository.findPageForUser.mockResolvedValue({ items: [invalid, valid], total: 2 });
+
+      const single = await policyService().getCompany('user-1', 'c1');
+      expect(single.logoUrl).toBeNull();
+
+      const page = await policyService().listCompanies('user-1', {} as ListCompaniesQueryDto);
+      expect(page.data.map((item) => item.logoUrl)).toEqual([
+        null,
+        'https://cdn.example.test/logo.png',
+      ]);
+    });
   });
 
   it('maps P2025 from update to 404', async () => {

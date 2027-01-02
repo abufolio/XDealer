@@ -90,6 +90,7 @@ describe('StoreSearchService unit', () => {
       resolver as unknown as StoreContextResolver,
       repository as unknown as StoreSearchRepository,
       () => NOW,
+      { allowedHosts: ['cdn.example.test'], isProduction: false },
     );
   });
 
@@ -256,6 +257,30 @@ describe('StoreSearchService unit', () => {
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain('http');
     expect(Object.keys(first.dealer).sort()).toEqual(['companyId', 'logoUrl', 'name']);
+  });
+
+  it('serializes only approved Store Search dealer logo URLs and hides unsafe stored values', async () => {
+    repository.listProductOffers.mockResolvedValue({
+      items: [
+        offerRow({ id: 'o-1', dealerLogoUrl: 'https://cdn.example.test/logo.png' }),
+        offerRow({ id: 'o-2', dealerLogoUrl: 'javascript:alert(1)' }),
+        offerRow({ id: 'o-3', dealerLogoUrl: 'https://unknown.example.test/logo.png' }),
+        offerRow({ id: 'o-4', dealerLogoUrl: null }),
+      ],
+      total: 4,
+    });
+
+    const result = await service.listProductOffers(COMPANY_ID, PRODUCT_ID, USER_ID, {});
+
+    expect(result.data.offers.map((offer) => offer.dealer.logoUrl)).toEqual([
+      'https://cdn.example.test/logo.png',
+      null,
+      null,
+      null,
+    ]);
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('javascript:');
+    expect(serialized).not.toContain('unknown.example.test');
   });
 
   it('supports price_desc sorting for offers', async () => {

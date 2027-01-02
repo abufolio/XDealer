@@ -54,25 +54,46 @@ App Router routes grouped by experience. All routes are listed in
 
 ## 5. Admin routes
 
+**Status (2027-01-01 / ADMIN-06):** `/admin` is implemented as the permission-aware admin shell/landing (foundation only,
+no statistics and no dealer workflows). `/admin/companies` and `/admin/companies/[companyId]` remain not implemented and are
+ADMIN-07/08 scope. The approved Admin Panel MVP target and canonical mapping are in
+[`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md) and `ODR-ADMIN-03`/`ODR-ADMIN-12`;
+implementation evidence is in [`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
+
+Approved Admin Panel MVP target routes (`/admin` implemented in ADMIN-06; dealer routes not implemented):
+
 | Route | Page | Auth |
 |---|---|---|
-| `/admin` | Dashboard | Admin/Moderator |
-| `/admin/dealers` | Dealer list | Admin/Moderator |
-| `/admin/dealers/[id]` | Dealer review | Admin/Moderator |
-| `/admin/products` | Product catalog admin | Admin/Moderator |
-| `/admin/categories` | Categories | Admin |
-| `/admin/brands` | Brands | Admin |
-| `/admin/match-requests` | Product requests | Moderator/Admin |
-| `/admin/ads` | Advertisements | Admin |
-| `/admin/plans` | Plans | Admin |
-| `/admin/complaints` | Complaints | Moderator/Admin |
-| `/admin/settings` | System settings | Admin/Super Admin |
+| `/admin` | Admin shell/landing (no dashboard statistics in MVP; may redirect to `/admin/companies`) | Any authenticated platform admin permission; backend authoritative |
+| `/admin/companies` | Dealer moderation queue/list with search, status filter, pagination | Platform `dealer:read` |
+| `/admin/companies/[companyId]` | Dealer detail and moderation actions | Read: platform `dealer:read`; actions: platform `dealer:moderate` |
+
+Deferred/planned admin routes (not implemented, outside current MVP):
+
+| Route | Page | Auth |
+|---|---|---|
+| `/admin/products` | Product catalog admin | Deferred |
+| `/admin/categories` | Categories | Deferred |
+| `/admin/brands` | Brands | Deferred |
+| `/admin/match-requests` | Product requests | Deferred |
+| `/admin/ads` | Advertisements | Deferred |
+| `/admin/plans` | Plans | Deferred |
+| `/admin/complaints` | Complaints | Deferred |
+| `/admin/settings` | System settings | Deferred |
+
+The earlier `/admin/dealers` and `/admin/dealers/[id]` paths are superseded by `/admin/companies` and
+`/admin/companies/[companyId]` (`ODR-ADMIN-03`). `GET /api/v1/admin/companies` requires platform `dealer:read`; the
+five existing moderation POST actions require platform `dealer:moderate` and do not require `dealer:read`. Frontend
+permission checks are UX only.
 
 ## 6. Route protection
 
-- `middleware.ts` does a **cheap** session check: presence and basic validity, redirect to `/login`.
+- `[PROPOSED]` `middleware.ts` does a **cheap** session check: presence and basic validity, redirect to `/login`.
+  Current web implementation keeps session memory-only and uses client-side `useRequireSession` for presentation
+  redirect; do not claim a server middleware guard exists until implemented.
 - Real authorization is enforced by the API `[ARCHITECTURE_DECISION]`.
-- Dealer routes require a dealer membership; admin routes require the relevant permission.
+- Dealer routes require a dealer membership; admin routes require the relevant platform permission. The approved
+  future `GET /api/v1/auth/me` supports frontend permission discovery; roles/permissions are not read from JWTs.
 - Unverified dealers see a "pending verification" banner, not the dashboard data.
 
 ## 7. URL and i18n
