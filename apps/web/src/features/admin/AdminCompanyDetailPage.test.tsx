@@ -148,7 +148,9 @@ describe('dealer detail access and states', () => {
     expect(screen.getAllByText(uz.admin.statusPending).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/^23\.12\.2026, \d{2}:\d{2}$/).length).toBeGreaterThan(0);
     expect(screen.getByText(uz.admin.sectionGeneral)).toBeInTheDocument();
-    expect(screen.getByText(uz.admin.sectionRegistration)).toBeInTheDocument();
+    expect(screen.queryByText(uz.admin.sectionRegistration)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: 'Alpha Dealer' })).toHaveLength(1);
+    expect(screen.getAllByText(uz.admin.statusPending)).toHaveLength(1);
 
     const breadcrumb = screen.getByRole('navigation', { name: uz.admin.breadcrumbsLabel });
     expect(within(breadcrumb).getByRole('link', { name: uz.admin.navDealers })).toHaveAttribute(
@@ -371,7 +373,8 @@ describe('dealer detail access and states', () => {
     renderDetail(client);
     expect((await screen.findAllByText(ru.admin.statusVerified)).length).toBeGreaterThan(0);
     expect(await screen.findByText(ru.admin.moderationTitle)).toBeInTheDocument();
-    expect(screen.getByText(ru.admin.sectionRegistration)).toBeInTheDocument();
+    expect(screen.getByText(ru.admin.sectionGeneral)).toBeInTheDocument();
+    expect(screen.getByText(ru.admin.fieldPhone)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: ru.admin.actionSuspend })).toBeInTheDocument();
     expect(screen.queryByText(uz.admin.moderationTitle)).not.toBeInTheDocument();
   });
@@ -452,6 +455,8 @@ describe('moderation operations', () => {
       fireEvent.click(screen.getByRole('button', { name: testCase.label }));
       const dialog = screen.getByRole('dialog');
       expect(within(dialog).getByRole('heading', { name: testCase.label })).toBeInTheDocument();
+      expect(within(dialog).getByText(uz.admin.dialogTargetLabel)).toBeInTheDocument();
+      expect(within(dialog).getByText('Alpha Dealer')).toBeInTheDocument();
       if ('reason' in testCase && testCase.reason !== undefined) {
         fireEvent.change(within(dialog).getByLabelText(new RegExp(uz.admin.reasonLabel)), {
           target: { value: testCase.reason },
@@ -733,12 +738,129 @@ describe('moderation operations', () => {
     expect(await screen.findByText(uz.admin.successApproved)).toBeInTheDocument();
     expect(await screen.findByText(uz.admin.refreshFailedTitle)).toBeInTheDocument();
     expect(screen.getAllByText(uz.admin.statusPending).length).toBeGreaterThan(0);
+    // The old status is not authoritative: no stale action can be opened.
+    expect(screen.getAllByText(uz.admin.statusStale).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('button[data-action]')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: uz.admin.actionApprove })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: uz.admin.actionReject })).not.toBeInTheDocument();
+    expect(mutationCalls(calls)).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: uz.admin.retry }));
     await waitFor(() => expect(detailGets(calls)).toHaveLength(3));
     expect(
       await screen.findByRole('button', { name: uz.admin.actionSuspend }),
-    ).toBeInTheDocument();
+    ).toBeEnabled();
     expect(screen.queryByText(uz.admin.refreshFailedTitle)).not.toBeInTheDocument();
+    expect(screen.queryAllByText(uz.admin.statusStale)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: uz.admin.actionApprove })).not.toBeInTheDocument();
+    expect(mutationCalls(calls)).toHaveLength(1);
+  });
+
+  it('blocks stale actions after HTTP 409 when the canonical refetch fails and recovers on retry', async () => {
+    establish();
+    let currentStatus: CompanyStatus = 'pending';
+    let getAttempts = 0;
+    let failNextRefetch = true;
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read', 'dealer:moderate']);
+      if (call.method === 'POST') {
+        currentStatus = 'verified';
+        return errorResponse(409, 'CONFLICT');
+      }
+      getAttempts += 1;
+      if (getAttempts > 1 && failNextRefetch) {
+        failNextRefetch = false;
+        return errorResponse(503, 'SERVICE_UNAVAILABLE');
+      }
+      return jsonResponse({ data: detailRow({ status: currentStatus }) });
+    });
+    renderDetail(client);
+    await screen.findAllByText('Alpha Dealer');
+    openDialogAndConfirm(uz.admin.actionApprove, uz.admin.confirmApprove);
+    expect(await screen.findByText(uz.admin.conflictRefreshFailedTitle)).toBeInTheDocument();
+    expect(screen.getAllByText(uz.admin.statusStale).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('button[data-action]')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: uz.admin.actionApprove })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: uz.admin.actionReject })).not.toBeInTheDocument();
+    expect(mutationCalls(calls)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: uz.admin.retry }));
+    await waitFor(() => expect(detailGets(calls)).toHaveLength(3));
+    const suspend = await screen.findByRole('button', { name: uz.admin.actionSuspend });
+    expect(suspend).toBeEnabled();
+    expect(screen.queryAllByText(uz.admin.statusStale)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: uz.admin.actionApprove })).not.toBeInTheDocument();
+    expect(mutationCalls(calls)).toHaveLength(1);
+
+    // The recovered state requires a fresh deliberate confirmation.
+    fireEvent.click(suspend);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(new RegExp(uz.admin.reasonLabel)), {
+      target: { value: 'After conflict retry' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: uz.admin.confirmSuspend }));
+    await waitFor(() => expect(mutationCalls(calls)).toHaveLength(2));
+  });
+
+  it('invalidates an open moderation dialog when the dealer target changes', async () => {
+    establish();
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read', 'dealer:moderate']);
+      if (call.url.includes(OTHER_COMPANY_ID)) {
+        return jsonResponse({
+          data: detailRow({ id: OTHER_COMPANY_ID, name: 'Beta Dealer', status: 'pending' }),
+        });
+      }
+      return jsonResponse({ data: detailRow({ status: 'pending' }) });
+    });
+    const view = render(detailTree(client, COMPANY_ID));
+    await screen.findAllByText('Alpha Dealer');
+    fireEvent.click(screen.getByRole('button', { name: uz.admin.actionApprove }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByText('Alpha Dealer')).toBeInTheDocument();
+    view.rerender(detailTree(client, OTHER_COMPANY_ID));
+    expect((await screen.findAllByText('Beta Dealer')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mutationCalls(calls)).toHaveLength(0);
+  });
+
+  it('clears reconciliation blocking when the session is replaced and loads fresh state', async () => {
+    establish('access-1');
+    let currentStatus: CompanyStatus = 'pending';
+    let getAttempts = 0;
+    let failNextRefetch = true;
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read', 'dealer:moderate']);
+      if (call.method === 'POST') {
+        currentStatus = 'verified';
+        return jsonResponse({ data: { id: COMPANY_ID, status: 'verified' } }, 201);
+      }
+      getAttempts += 1;
+      if (getAttempts > 1 && failNextRefetch) {
+        failNextRefetch = false;
+        return errorResponse(503, 'SERVICE_UNAVAILABLE');
+      }
+      return jsonResponse({ data: detailRow({ status: currentStatus }) });
+    });
+    renderDetail(client);
+    await screen.findAllByText('Alpha Dealer');
+    openDialogAndConfirm(uz.admin.actionApprove, uz.admin.confirmApprove);
+    expect(await screen.findByText(uz.admin.refreshFailedTitle)).toBeInTheDocument();
+    expect(screen.getAllByText(uz.admin.statusStale).length).toBeGreaterThan(0);
+
+    await act(async () => {
+      sessionStore.establish({
+        accessToken: 'access-2',
+        refreshToken: 'refresh-2',
+        expiresIn: 900,
+      });
+      await Promise.resolve();
+    });
+    expect(
+      await screen.findByRole('button', { name: uz.admin.actionSuspend }),
+    ).toBeEnabled();
+    expect(screen.queryAllByText(uz.admin.statusStale)).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: uz.admin.actionApprove })).not.toBeInTheDocument();
+    expect(mutationCalls(calls)).toHaveLength(1);
   });
 
   it('shows a localized forbidden error for an operation 403 without a refresh loop', async () => {

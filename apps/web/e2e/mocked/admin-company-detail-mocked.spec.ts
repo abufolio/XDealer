@@ -620,3 +620,218 @@ test('unauthenticated direct detail navigation redirects without dealer requests
   expect(detailGets(state.api, A_ID)).toHaveLength(0);
   expect(mutationRequests(state.api)).toHaveLength(0);
 });
+
+test('successful moderation with failed canonical refresh blocks stale actions until retry', async ({
+  page,
+}) => {
+  let currentStatus = 'pending';
+  let detailCount = 0;
+  let failNextRefetch = true;
+  const state = await openList(page, {
+    detailHandler: ({ path }) => {
+      const id = path.split('/')[3] ?? '';
+      if (id === A_ID) {
+        detailCount += 1;
+        if (detailCount > 1 && failNextRefetch) {
+          failNextRefetch = false;
+          return errorReply(503, 'SERVICE_UNAVAILABLE');
+        }
+      }
+      const base = DEFAULT_DEALERS.find((item) => item.id === id);
+      if (base === undefined) return errorReply(404, 'RESOURCE_NOT_FOUND');
+      return json({
+        data: detailOf({
+          ...base,
+          status: id === A_ID ? currentStatus : base.status,
+        }),
+      });
+    },
+    mutationHandler: ({ path }) => {
+      const id = path.split('/')[3] ?? '';
+      const action = path.split('/')[4] ?? '';
+      if (action === 'approve') {
+        currentStatus = 'verified';
+        return json({ data: { id, status: 'verified' } }, 201);
+      }
+      return errorReply(404, 'RESOURCE_NOT_FOUND');
+    },
+  });
+  await openDealerFromList(page, A_NAME);
+  await page.getByRole('button', { name: 'Tasdiqlash' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Ha, tasdiqlash' }).click();
+
+  await expect(page.getByText('Diler tasdiqlandi.')).toBeVisible();
+  await expect(
+    page.getByText('Amal bajarildi, lekin ma’lumotlar yangilanmadi'),
+  ).toBeVisible();
+  await expect(page.getByText(/Joriy holat eskirgan bo‘lishi mumkin/).first()).toBeVisible();
+  await expect(page.locator('button[data-action]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tasdiqlash' })).toHaveCount(0);
+  expect(mutationRequests(state.api)).toHaveLength(1);
+  expect(detailGets(state.api, A_ID)).toHaveLength(2);
+
+  await page.getByRole('button', { name: 'Qayta urinish' }).click();
+  await expect(page.getByRole('button', { name: 'Faoliyatini to‘xtatish' })).toBeVisible();
+  await expect(page.locator('.admin-detail-header .admin-status-badge')).toHaveText(
+    'Tasdiqlangan',
+  );
+  await expect(page.getByText(/Joriy holat eskirgan bo‘lishi mumkin/)).toHaveCount(0);
+  expect(mutationRequests(state.api)).toHaveLength(1);
+  expect(detailGets(state.api, A_ID)).toHaveLength(3);
+});
+
+test('conflict with failed canonical refresh stays blocked until retry and fresh confirmation', async ({
+  page,
+}) => {
+  let currentStatus = 'verified';
+  let detailCount = 0;
+  let failNextRefetch = true;
+  const state = await openList(page, {
+    detailHandler: ({ path }) => {
+      const id = path.split('/')[3] ?? '';
+      if (id === B_ID) {
+        detailCount += 1;
+        if (detailCount > 1 && failNextRefetch) {
+          failNextRefetch = false;
+          return errorReply(503, 'SERVICE_UNAVAILABLE');
+        }
+      }
+      const base = DEFAULT_DEALERS.find((item) => item.id === id);
+      if (base === undefined) return errorReply(404, 'RESOURCE_NOT_FOUND');
+      return json({
+        data: detailOf({ ...base, status: id === B_ID ? currentStatus : base.status }),
+      });
+    },
+    mutationHandler: ({ path }) => {
+      const id = path.split('/')[3] ?? '';
+      const action = path.split('/')[4] ?? '';
+      if (action === 'suspend') {
+        currentStatus = 'suspended';
+        return errorReply(409, 'CONFLICT');
+      }
+      if (action === 'restore') {
+        currentStatus = 'verified';
+        return json({ data: { id, status: 'verified' } }, 201);
+      }
+      return errorReply(409, 'CONFLICT');
+    },
+  });
+  await openDealerFromList(page, B_NAME);
+  await page.getByRole('button', { name: 'Faoliyatini to‘xtatish' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel(/Sabab/).fill('Compliance review');
+  await dialog.getByRole('button', { name: 'Faoliyatni to‘xtatish' }).click();
+
+  await expect(page.getByText('Diler holati yangilanmadi')).toBeVisible();
+  await expect(page.getByText(/Joriy holat eskirgan bo‘lishi mumkin/).first()).toBeVisible();
+  await expect(page.locator('button[data-action]')).toHaveCount(0);
+  expect(mutationRequests(state.api)).toHaveLength(1);
+  expect(detailGets(state.api, B_ID)).toHaveLength(2);
+
+  await page.getByRole('button', { name: 'Qayta urinish' }).click();
+  const restore = page.getByRole('button', { name: 'Faoliyatini tiklash' });
+  await expect(restore).toBeVisible();
+  await expect(page.locator('.admin-detail-header .admin-status-badge')).toHaveText(
+    'To‘xtatilgan',
+  );
+  await expect(page.getByText('Diler holati o‘zgargan')).toBeVisible();
+  await expect(page.getByText(/Joriy holat eskirgan bo‘lishi mumkin/)).toHaveCount(0);
+
+  await restore.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Faoliyatni tiklash' }).click();
+  await expect(page.getByText('Diler faoliyati tiklandi.')).toBeVisible();
+  expect(mutationRequests(state.api)).toHaveLength(2);
+  expect(mutationRequests(state.api)[1]!.path).toBe(`/admin/companies/${B_ID}/restore`);
+});
+
+test('unknown mutation outcome blocks moderation until a canonical refresh succeeds', async ({
+  page,
+}) => {
+  const state = await openList(page, {
+    mutationHandler: () => ({ abort: true }),
+  });
+  await openDealerFromList(page, A_NAME);
+  await page.getByRole('button', { name: 'Tasdiqlash' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Ha, tasdiqlash' }).click();
+
+  await expect(page.getByText('Amal natijasi noaniq')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Tasdiqlash' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Rad etish' })).toBeDisabled();
+  expect(mutationRequests(state.api)).toHaveLength(1);
+
+  await page.getByRole('button', { name: 'Holatni yangilash' }).click();
+  await expect(page.getByText('Amal natijasi noaniq')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Tasdiqlash' })).toBeEnabled();
+  expect(mutationRequests(state.api)).toHaveLength(1);
+  expect(detailGets(state.api, A_ID)).toHaveLength(2);
+});
+
+test('every moderation dialog identifies the target company', async ({ page }) => {
+  const state = await openList(page);
+  const cases: readonly {
+    readonly dealerName: string;
+    readonly action: string;
+  }[] = [
+    { dealerName: A_NAME, action: 'Tasdiqlash' },
+    { dealerName: A_NAME, action: 'Rad etish' },
+    { dealerName: B_NAME, action: 'Faoliyatini to‘xtatish' },
+    { dealerName: D_NAME, action: 'Faoliyatini tiklash' },
+    { dealerName: C_NAME, action: 'Qayta ko‘rib chiqish' },
+  ];
+  for (const testCase of cases) {
+    if (page.url().endsWith('/admin/companies')) {
+      await openDealerFromList(page, testCase.dealerName);
+    } else {
+      await page.getByRole('link', { name: 'Dilerlar ro‘yxatiga qaytish' }).first().click();
+      await openDealerFromList(page, testCase.dealerName);
+    }
+    await page.getByRole('button', { name: testCase.action }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText('Diler', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(testCase.dealerName)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Bekor qilish' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  expect(mutationRequests(state.api)).toHaveLength(0);
+});
+
+test('long company name stays readable inside a 320px moderation dialog', async ({ page }) => {
+  const longName =
+    'Epsilon Trading Company With A Very Long Name For Layout Testing And Wrapping';
+  const longId = '10000000-0000-4000-8000-000000000009';
+  await page.setViewportSize({ width: 320, height: 568 });
+  const state = await openList(page, { dealers: [dealer(longId, longName, 'pending')] });
+  await page
+    .locator('.admin-mobile-list')
+    .getByRole('link', { name: longName })
+    .first()
+    .click();
+  await expect(page.getByRole('heading', { name: longName, level: 1 })).toBeVisible();
+  await expectNoOverflow(page, 'long name detail 320');
+  await page.getByRole('button', { name: 'Rad etish' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(longName)).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(321);
+  await expectNoOverflow(page, 'long name dialog 320');
+  await dialog.getByRole('button', { name: 'Bekor qilish' }).click();
+  expect(mutationRequests(state.api)).toHaveLength(0);
+});
+
+test('desktop detail keeps moderation controls within the first 1280x800 viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openList(page);
+  await openDealerFromList(page, B_NAME);
+  const header = await page.locator('.admin-detail-header').boundingBox();
+  expect(header).not.toBeNull();
+  expect(header!.height).toBeLessThanOrEqual(130);
+  const actions = await page.locator('.admin-moderation-actions').boundingBox();
+  expect(actions).not.toBeNull();
+  expect(actions!.y + actions!.height).toBeLessThanOrEqual(800);
+  await expect(page.getByRole('button', { name: 'Faoliyatini to‘xtatish' })).toBeVisible();
+});
