@@ -186,9 +186,9 @@ export class TelegramAuthService {
       }
       const existingUser = await tx.user.findFirst({
         where: { telegramId: input.telegramUserId, deletedAt: null },
-        select: { id: true },
+        select: { id: true, phone: true },
       });
-      if (existingUser !== null) {
+      if (existingUser !== null && existingUser.phone !== row.phone) {
         await this.repository.markFailed(tx, id, now);
         throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
       }

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TelegramAuthService } from './telegram-auth.service.js';
@@ -187,6 +188,30 @@ describe('TelegramAuthService', () => {
 
     await expect(service.recordContact({ challengeId: row.id, telegramUserId: 2n, telegramChatId: 2n, phoneHash: 'a'.repeat(64) })).rejects.toThrow();
     expect(repository.markFailed).toHaveBeenCalled();
+  });
+
+  it('allows returning users with the same Telegram ID to re-authenticate', async () => {
+    const row = makeRow({ telegramUserId: 2n, telegramChatId: 2n, status: 'pending' });
+    const repository = {
+      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user', phone: row.phone })) } } as any)),
+      create: vi.fn(),
+      findById: vi.fn(async () => row),
+      expireStale: vi.fn(async () => 0),
+      consume: vi.fn(),
+      markContactReceived: vi.fn(async () => 1),
+      markVerified: vi.fn(async () => 1),
+      markFailed: vi.fn(),
+      attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
+      findPendingByTelegram: vi.fn(),
+    };
+    const credentials = { issueForVerifiedIdentity: vi.fn() };
+    const audit = { record: vi.fn(async () => undefined) };
+    const service = new TelegramAuthService(repository as any, credentials as any, audit as any, () => new Date());
+
+    const phoneHash = createHash('sha256').update(row.phone).digest('hex');
+    await expect(service.recordContact({ challengeId: row.id, telegramUserId: 2n, telegramChatId: 2n, phoneHash })).resolves.toBeUndefined();
+    expect(repository.markFailed).not.toHaveBeenCalled();
   });
 
   it('supersedes previous pending challenges when attaching Telegram identity', async () => {
