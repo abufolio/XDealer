@@ -77,7 +77,11 @@ export interface AdminBreadcrumb {
  * Breadcrumbs stay derived from the same route configuration as navigation.
  * Future dealer routes will be added here when ADMIN-07 creates them.
  */
-export function buildAdminBreadcrumbs(pathname: string, dict: Dictionary): AdminBreadcrumb[] {
+export function buildAdminBreadcrumbs(
+  pathname: string,
+  dict: Dictionary,
+  leafLabel?: string | null,
+): AdminBreadcrumb[] {
   const root: AdminBreadcrumb = { href: '/admin', label: dict.admin.navOverview };
   if (pathname === '/admin' || pathname === '/admin/') {
     return [{ href: null, label: root.label }];
@@ -90,7 +94,11 @@ export function buildAdminBreadcrumbs(pathname: string, dict: Dictionary): Admin
   }
   if (normalized.startsWith('/admin/companies/')) {
     crumbs.push({ href: '/admin/companies', label: dict.admin.navDealers });
-    crumbs.push({ href: null, label: dict.admin.breadcrumbDealerDetail });
+    const trimmedLeaf = typeof leafLabel === 'string' ? leafLabel.trim() : '';
+    crumbs.push({
+      href: null,
+      label: trimmedLeaf === '' ? dict.admin.breadcrumbDealerDetail : leafLabel!.trim(),
+    });
     return crumbs;
   }
   crumbs.push({ href: null, label: dict.admin.navOverview });

@@ -39,6 +39,17 @@ function normaliseInitials(value: string | undefined): string {
   return compact === '' ? '' : compact.slice(0, 3);
 }
 
+const PALETTE_COUNT = 6;
+
+/** Deterministic pastel tone for initials; same initials always get the same tone. */
+export function logoInitialsTone(initials: string): number {
+  let hash = 0;
+  for (const char of Array.from(initials)) {
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 9973;
+  }
+  return hash % PALETTE_COUNT;
+}
+
 function LogoPlaceholder({ label, initials }: Readonly<{ label: string; initials: string }>) {
   return (
     <span role="img" aria-label={label} className="ui-company-logo-placeholder">
@@ -91,10 +102,12 @@ export function SafeCompanyLogo({
   const showImage = renderable !== null && failedSrc !== renderable;
   const isLoaded = renderable !== null && loadedSrc === renderable;
   const displayInitials = normaliseInitials(initials);
+  const toneClass =
+    displayInitials === '' ? undefined : `ui-company-logo-tone-${logoInitialsTone(displayInitials)}`;
 
   return (
     <span
-      className={cn('ui-company-logo', `ui-company-logo-${size}`, className)}
+      className={cn('ui-company-logo', `ui-company-logo-${size}`, toneClass, className)}
       data-state={showImage ? 'image' : 'placeholder'}
     >
       {showImage ? (

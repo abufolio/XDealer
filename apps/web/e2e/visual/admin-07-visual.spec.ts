@@ -109,7 +109,7 @@ for (const locale of LOCALES) {
       },
     });
     await loginMocked(page, '+998901234567', { returnTo: '/admin/companies' });
-    const search = page.getByPlaceholder(locale === 'uz' ? 'Diler nomi bo‘yicha qidirish' : 'Поиск по названию дилера');
+    const search = page.getByPlaceholder(locale === 'uz' ? 'Diler qidirish' : 'Поиск дилера');
     await search.fill('Beta');
     await page.keyboard.press('Enter');
     await capture(page, `dealer-search-active-${locale}`);
@@ -253,7 +253,7 @@ test('dealer list no-results uz', async ({ page }) => {
   await page.addInitScript(setLocaleInit, 'uz');
   await installMockApi(page, { handlers: { 'GET /auth/me': () => json({ data: adminProfile(['dealer:read']) }), 'GET /admin/companies': () => dealerEnvelope([]) } });
   await loginMocked(page, '+998901234567', { returnTo: '/admin/companies' });
-  const search = page.getByPlaceholder('Diler nomi bo‘yicha qidirish');
+  const search = page.getByPlaceholder('Diler qidirish');
   await search.fill('zzz');
   await page.keyboard.press('Enter');
   await capture(page, 'dealer-no-results-uz');

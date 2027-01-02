@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { SafeCompanyLogo } from './index';
+import { logoInitialsTone } from './SafeCompanyLogo';
 
 describe('SafeCompanyLogo', () => {
   it('renders an approved URL with fixed sizing and no-referrer policy', () => {
@@ -111,5 +112,22 @@ describe('SafeCompanyLogo', () => {
     );
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByText('ХД')).toBeInTheDocument();
+  });
+
+  it('assigns a deterministic pastel tone from the initials', () => {
+    expect(logoInitialsTone('AD')).toBe(logoInitialsTone('AD'));
+    expect(logoInitialsTone('AD')).toBeGreaterThanOrEqual(0);
+    expect(logoInitialsTone('AD')).toBeLessThan(6);
+    const { container, rerender } = render(
+      <SafeCompanyLogo src={null} label="Alpha Dealer logotipi" initials="AD" />,
+    );
+    const firstClass = container.querySelector('.ui-company-logo')?.className;
+    expect(firstClass).toContain(`ui-company-logo-tone-${logoInitialsTone('AD')}`);
+    rerender(<SafeCompanyLogo src={null} label="Yangi" initials="AD" />);
+    expect(container.querySelector('.ui-company-logo')?.className).toBe(firstClass);
+    rerender(<SafeCompanyLogo src={null} label="Logotip yo‘q" />);
+    expect(container.querySelector('.ui-company-logo')?.className).not.toContain(
+      'ui-company-logo-tone-',
+    );
   });
 });

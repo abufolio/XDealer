@@ -16,6 +16,12 @@ export interface AdminCompany {
   readonly updatedAt: string;
 }
 
+/** Detail DTO is the explicit allowlisted read contract (ADMIN-04/ADMIN-08). */
+export interface AdminCompanyDetail extends AdminCompany {
+  readonly maskedPhone: string | null;
+  readonly maskedStir: string | null;
+}
+
 export interface AdminCompanyListMeta {
   readonly page: number;
   readonly limit: number;
@@ -25,6 +31,23 @@ export interface AdminCompanyListMeta {
 
 export type AdminCompanySortField = 'createdAt' | 'updatedAt' | 'name';
 export type AdminCompanySortOrder = 'asc' | 'desc';
+
+export type AdminModerationAction =
+  | 'approve'
+  | 'reject'
+  | 'suspend'
+  | 'restore'
+  | 'reconsider';
+
+/** Minimal mutation response contract: `{ data: { id, status } }`. */
+export interface AdminModerationResult {
+  readonly id: string;
+  readonly status: CompanyStatus;
+}
+
+export interface AdminModerationOptions extends ApiMethodOptions {
+  readonly reason?: string | undefined;
+}
 
 export interface ListAdminCompaniesQuery {
   readonly page?: number;
@@ -61,4 +84,44 @@ export async function listAdminCompanies(
     query: queryParams,
     signal: options?.signal,
   });
+}
+
+/** `GET /admin/companies/:companyId` — platform `dealer:read`. */
+export async function getAdminCompany(
+  companyId: string,
+  options?: ApiMethodOptions,
+): Promise<{ readonly data: AdminCompanyDetail }> {
+  const client = resolveClient(options);
+  return client.request<{ readonly data: AdminCompanyDetail }>(
+    `/admin/companies/${encodeURIComponent(companyId)}`,
+    {
+      method: 'GET',
+      signal: options?.signal,
+    },
+  );
+}
+
+/**
+ * `POST /admin/companies/:companyId/:action` — platform `dealer:moderate`.
+ *
+ * `reject` and `suspend` require a reason (1–255 characters after trimming).
+ * `approve`, `restore` and `reconsider` accept an optional reason; when none is
+ * given no request body is sent.
+ */
+export async function moderateAdminCompany(
+  companyId: string,
+  action: AdminModerationAction,
+  options?: AdminModerationOptions,
+): Promise<{ readonly data: AdminModerationResult }> {
+  const client = resolveClient(options);
+  const body =
+    options?.reason === undefined ? undefined : { reason: options.reason };
+  return client.request<{ readonly data: AdminModerationResult }>(
+    `/admin/companies/${encodeURIComponent(companyId)}/${action}`,
+    {
+      method: 'POST',
+      ...(body === undefined ? {} : { body }),
+      signal: options?.signal,
+    },
+  );
 }

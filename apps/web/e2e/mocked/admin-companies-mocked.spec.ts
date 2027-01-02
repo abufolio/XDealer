@@ -165,7 +165,7 @@ test('search and clear with the keyboard resets pagination and query parameters'
   await page.getByRole('button', { name: 'Keyingi' }).click();
   await expect.poll(() => listRequestQueries(api).at(-1)?.get('page')).toBe('2');
 
-  const search = page.getByPlaceholder('Diler nomi bo‘yicha qidirish');
+  const search = page.getByPlaceholder('Diler qidirish');
   await search.click();
   await search.pressSequentially('Dealer');
   // Wait for the 350ms debounce to dispatch the search request.
@@ -194,7 +194,7 @@ test('search and clear with the keyboard resets pagination and query parameters'
 test('explicit clear button removes the search and resets to page 1', async ({ page }) => {
   const api = await openCompanies(page);
   await expect(page.getByText('1–20 / 45 ta diler')).toBeVisible();
-  const search = page.getByPlaceholder('Diler nomi bo‘yicha qidirish');
+  const search = page.getByPlaceholder('Diler qidirish');
   await search.fill('Dealer');
   await search.press('Enter');
   await expect.poll(() => listRequestQueries(api).at(-1)?.get('q')).toBe('Dealer');
@@ -278,6 +278,12 @@ test('mobile sorting is available and uses the same server-side contract', async
   const api = await openCompanies(page);
   await expect(page.getByText('1–20 / 45 ta diler')).toBeVisible();
   await expect(page.locator('.admin-table-wrap')).toBeHidden();
+  // Compact filters are behind an accessible disclosure on mobile.
+  const filtersToggle = page.getByRole('button', { name: 'Filtrlash va saralash' });
+  await expect(filtersToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#admin-mobile-sort-field')).toBeHidden();
+  await filtersToggle.click();
+  await expect(filtersToggle).toHaveAttribute('aria-expanded', 'true');
   const sortField = page.locator('#admin-mobile-sort-field');
   await expect(sortField).toBeVisible();
 
@@ -306,7 +312,7 @@ test('empty results and non-matching searches show localized states', async ({ p
   await expect(page.getByText('Hozircha dilerlar mavjud emas.')).toBeVisible();
   expect(listRequestCount(api)).toBe(1);
 
-  const search = page.getByPlaceholder('Diler nomi bo‘yicha qidirish');
+  const search = page.getByPlaceholder('Diler qidirish');
   await search.fill('zzz');
   await search.press('Enter');
   await expect(page.getByText('Qidiruv bo‘yicha diler topilmadi.')).toBeVisible();
@@ -417,7 +423,7 @@ test('delayed responses do not overwrite newer search results', async ({ page })
     },
   });
   await expect(page.getByText('1–20 / 45 ta diler')).toBeVisible();
-  const search = page.getByPlaceholder('Diler nomi bo‘yicha qidirish');
+  const search = page.getByPlaceholder('Diler qidirish');
   await search.fill('Slow');
   await search.press('Enter');
   await expect.poll(() => listRequestQueries(api).at(-1)?.get('q')).toBe('Slow');

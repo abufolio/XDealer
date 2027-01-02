@@ -1,15 +1,18 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useLocale } from '../../providers/LocaleProvider';
 import { buildAdminBreadcrumbs } from './navigation';
 
 export interface AdminBreadcrumbsProps {
   readonly pathname: string;
+  readonly leafLabel?: string | null | undefined;
 }
 
-export function AdminBreadcrumbs({ pathname }: AdminBreadcrumbsProps) {
+export function AdminBreadcrumbs({ pathname, leafLabel }: AdminBreadcrumbsProps) {
   const { dict } = useLocale();
-  const crumbs = buildAdminBreadcrumbs(pathname, dict);
+  const crumbs = buildAdminBreadcrumbs(pathname, dict, leafLabel);
 
   return (
     <nav className="admin-breadcrumbs" aria-label={dict.admin.breadcrumbsLabel}>
@@ -24,9 +27,9 @@ export function AdminBreadcrumbs({ pathname }: AdminBreadcrumbsProps) {
                 </span>
               )}
               {crumb.href !== null && !current ? (
-                <a href={crumb.href} className="admin-breadcrumb-link">
+                <Link href={crumb.href} className="admin-breadcrumb-link">
                   {crumb.label}
-                </a>
+                </Link>
               ) : (
                 <span
                   className="admin-breadcrumb-current"

@@ -24,6 +24,7 @@ export function AdminHeader({
   client,
 }: AdminHeaderProps) {
   const { dict } = useLocale();
+  const isDealerDetail = /^\/admin\/companies\/[^/]+$/.test(pathname.replace(/\/+$/, ''));
 
   return (
     <header className="admin-header">
@@ -37,7 +38,11 @@ export function AdminHeader({
       >
         <AdminIcon name="menu" size={21} />
       </button>
-      <AdminBreadcrumbs pathname={pathname} />
+      {isDealerDetail ? (
+        <span className="admin-header-spacer" aria-hidden="true" />
+      ) : (
+        <AdminBreadcrumbs pathname={pathname} />
+      )}
       <div className="admin-header-actions">
         <LocaleSwitch />
         <AdminUserMenu profile={profile} client={client} />
