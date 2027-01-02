@@ -342,7 +342,7 @@ model VerificationGrant {
 /// Stores keyed HMAC identifiers only; never raw phone or IP. AuthModule owns it.
 model OtpRateLimitAttempt {
   id             BigInt   @id @default(autoincrement()) @db.BigInt
-  scope          String   @db.VarChar(8)
+  scope          String   @db.VarChar(32)
   identifierHash String   @map("identifier_hash") @db.Char(64)
   keyVersion     Int      @map("key_version") @db.SmallInt
   attemptedAt    DateTime @map("attempted_at") @db.Timestamptz
