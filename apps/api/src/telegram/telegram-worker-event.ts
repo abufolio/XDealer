@@ -10,6 +10,28 @@ import type { TelegramLocale } from './telegram.types.js';
 
 export type TelegramWorkerStoredEvent =
   | {
+      readonly kind: 'command.start.auth';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly challengeId: string;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
+      readonly kind: 'auth.contact';
+      readonly rowId: string;
+      readonly updateId: bigint;
+      readonly telegramUserId: bigint;
+      readonly telegramChatId: bigint;
+      readonly phoneNumber: string;
+      readonly fencingToken: bigint;
+      readonly leaseOwner: string;
+      readonly attemptCount: number;
+    }
+  | {
       readonly kind: 'command.start';
       readonly rowId: string;
       readonly updateId: bigint;
@@ -75,6 +97,8 @@ export function bigintToSafeNumber(value: bigint, field: string): number {
 }
 
 const ALLOWED_COMMAND_FIELDS = new Set(['kind', 'command']);
+const ALLOWED_AUTH_START_FIELDS = new Set(['kind', 'challenge_id']);
+const ALLOWED_AUTH_CONTACT_FIELDS = new Set(['kind', 'phone_number']);
 const ALLOWED_START_LINK_FIELDS = new Set(['kind', 'challenge_token_hash']);
 const ALLOWED_LANGUAGE_FIELDS = new Set(['kind', 'language']);
 
@@ -165,6 +189,30 @@ export function validateStoredEvent(row: TelegramInboxRow): TelegramWorkerStored
       return { ...common, kind: 'command.help' };
     }
     return { ...common, kind: 'command.settings' };
+  }
+
+  if (row.updateType === 'message' && payload.kind === 'auth_start') {
+    assertExactFields(payload, ALLOWED_AUTH_START_FIELDS, 'auth_start');
+    if (eventType !== 'command.start.auth') {
+      throw new Error('Telegram inbox event type does not match payload.');
+    }
+    const challengeId = payload.challenge_id;
+    if (typeof challengeId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)) {
+      throw new Error('Telegram inbox auth challenge id is invalid.');
+    }
+    return { ...common, kind: 'command.start.auth', challengeId };
+  }
+
+  if (row.updateType === 'message' && payload.kind === 'auth_contact') {
+    assertExactFields(payload, ALLOWED_AUTH_CONTACT_FIELDS, 'auth_contact');
+    if (eventType !== 'auth.contact') {
+      throw new Error('Telegram inbox event type does not match payload.');
+    }
+    const phoneNumber = payload.phone_number;
+    if (typeof phoneNumber !== 'string' || phoneNumber.trim() === '') {
+      throw new Error('Telegram inbox auth contact phone is invalid.');
+    }
+    return { ...common, kind: 'auth.contact', phoneNumber: phoneNumber.trim() };
   }
 
   if (row.updateType === 'message' && payload.kind === 'start_link') {

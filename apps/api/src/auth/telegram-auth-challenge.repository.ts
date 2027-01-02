@@ -112,6 +112,37 @@ export class TelegramAuthChallengeRepository {
     return result.count;
   }
 
+  async attachTelegramIdentity(
+    tx: Prisma.TransactionClient,
+    id: string,
+    telegramUserId: bigint,
+    telegramChatId: bigint,
+    now: Date,
+  ): Promise<number> {
+    const result = await tx.telegramAuthChallenge.updateMany({
+      where: { id, status: 'pending', expiresAt: { gt: now } },
+      data: { telegramUserId, telegramChatId, updatedAt: now },
+    });
+    return result.count;
+  }
+
+  async findPendingByTelegram(
+    tx: Prisma.TransactionClient,
+    telegramUserId: bigint,
+    telegramChatId: bigint,
+  ): Promise<string | null> {
+    const row = await tx.telegramAuthChallenge.findFirst({
+      where: {
+        telegramUserId,
+        telegramChatId,
+        status: { in: ['pending', 'contact_received'] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
   async markFailed(tx: Prisma.TransactionClient, id: string, now: Date): Promise<number> {
     const result = await tx.telegramAuthChallenge.updateMany({
       where: { id, consumedAt: null },

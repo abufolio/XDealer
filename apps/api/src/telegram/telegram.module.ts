@@ -2,8 +2,10 @@ import { Module } from '@nestjs/common';
 import type { DynamicModule, Provider } from '@nestjs/common';
 
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { AuthModule } from '../auth/auth.module.js';
 import { TelegramInboxRepository } from './telegram-inbox.repository.js';
 import { TelegramChatRepository } from './telegram-chat.repository.js';
+import { TelegramAuthService } from '../auth/telegram-auth.service.js';
 import { TelegramWebhookController } from './telegram-webhook.controller.js';
 import { TelegramWebhookService } from './telegram-webhook.service.js';
 import { TelegramPollerService } from './telegram-poller.service.js';
@@ -35,10 +37,10 @@ export class TelegramModule {
     if (poller) {
       providers.push({
         provide: TelegramPollerService,
-        inject: [TelegramInboxRepository, TelegramChatRepository],
-        useFactory: (inbox: TelegramInboxRepository, chat: TelegramChatRepository) => {
+        inject: [TelegramInboxRepository, TelegramChatRepository, TelegramAuthService],
+        useFactory: (inbox: TelegramInboxRepository, chat: TelegramChatRepository, auth: TelegramAuthService) => {
           const handler: TelegramWorkerHandler =
-            options.pollerHandler ?? createTelegramCommandHandler(chat);
+            options.pollerHandler ?? createTelegramCommandHandler(chat, auth);
           const handlerAvailable =
             () => options.pollerTransport !== undefined && (options.pollerHandlerAvailable?.() ?? true);
           return new TelegramPollerService(inbox, chat, {
@@ -56,7 +58,7 @@ export class TelegramModule {
 
     return {
       module: TelegramModule,
-      imports: enabled ? [PrismaModule] : [],
+      imports: enabled ? [PrismaModule, AuthModule] : [],
       controllers: enabled && http ? [TelegramWebhookController] : [],
       providers,
       exports: enabled

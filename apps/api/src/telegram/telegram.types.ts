@@ -79,6 +79,30 @@ export type TelegramNormalizedEvent =
       readonly updateId: number;
       readonly updateType: 'message';
       readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'command.start.auth';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'auth_start';
+        readonly challengeId: string;
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
+      readonly eventType: 'auth.contact';
+      readonly telegramUserId: number;
+      readonly chatId: number;
+      readonly payload: {
+        readonly kind: 'auth_contact';
+        readonly phoneNumber: string;
+      };
+    }
+  | {
+      readonly updateId: number;
+      readonly updateType: 'message';
+      readonly schemaVersion: typeof TELEGRAM_SCHEMA_VERSION;
       readonly eventType: 'command.start.link';
       readonly telegramUserId: number;
       readonly chatId: number;

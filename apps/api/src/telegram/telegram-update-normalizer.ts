@@ -137,6 +137,27 @@ function normalizePrivateMessage(
     return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
   }
 
+  const contact = message.contact;
+  if (isRecord(contact)) {
+    const contactUserId = readUser(contact);
+    if (contactUserId === undefined || contactUserId !== userId) {
+      return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
+    }
+    const phoneNumber = readText(contact.phone_number);
+    if (phoneNumber === undefined || phoneNumber.trim() === '') {
+      return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+    }
+    return accepted({
+      updateId,
+      updateType: 'message',
+      schemaVersion: TELEGRAM_SCHEMA_VERSION,
+      eventType: 'auth.contact',
+      telegramUserId: userId,
+      chatId: chat.id,
+      payload: { kind: 'auth_contact', phoneNumber: phoneNumber.trim() },
+    });
+  }
+
   const text = readText(message.text);
   if (text === undefined) {
     return ignored('unsupported_message', updateId);
@@ -176,6 +197,22 @@ function normalizePrivateMessage(
       if (rest.includes(' ')) {
         return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
       }
+      if (rest.startsWith('auth_')) {
+        const challengeId = rest.slice('auth_'.length);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(challengeId)) {
+          return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
+        }
+        return accepted({
+          updateId,
+          updateType: 'message',
+          schemaVersion: TELEGRAM_SCHEMA_VERSION,
+          eventType: 'command.start.auth',
+          telegramUserId: userId,
+          chatId: chat.id,
+          payload: { kind: 'auth_start', challengeId },
+        });
+      }
+
       if (!rest.startsWith('link_')) {
         return rejected('TELEGRAM_MALFORMED_MESSAGE', updateId);
       }

@@ -123,6 +123,30 @@ export class TelegramAuthService {
     return { status: row.status, expiresIn };
   }
 
+  async attachTelegramIdentity(input: {
+    challengeId: string;
+    telegramUserId: bigint;
+    telegramChatId: bigint;
+  }): Promise<void> {
+    const id = canonicalUuid(input.challengeId);
+    if (id === null || id !== input.challengeId) {
+      throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+    }
+    const now = this.now();
+    await this.repository.transaction(async (tx) => {
+      const updated = await this.repository.attachTelegramIdentity(tx, id, input.telegramUserId, input.telegramChatId, now);
+      if (updated === 0) {
+        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+      }
+    });
+  }
+
+  async findPendingChallenge(telegramUserId: bigint, telegramChatId: bigint): Promise<string | null> {
+    return this.repository.transaction(async (tx) =>
+      this.repository.findPendingByTelegram(tx, telegramUserId, telegramChatId),
+    );
+  }
+
   async recordContact(input: {
     challengeId: string;
     telegramUserId: bigint;

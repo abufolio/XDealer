@@ -162,6 +162,7 @@ export class AuthModule {
         CredentialIssuanceService,
         OtpAuthService,
         OtpCleanupService,
+        TelegramAuthService,
       ],
     };
   }

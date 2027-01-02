@@ -8,8 +8,11 @@ import { resolveTelegramLocale, getPhase1bMessage, buildLanguageKeyboard, langua
 import type { TelegramLocale } from './telegram.types.js';
 import type { TelegramSendMessageRequest } from './telegram.types.js';
 
+import type { TelegramAuthService } from '../auth/telegram-auth.service.js';
+
 export function createTelegramCommandHandler(
   chatRepository: TelegramChatRepository,
+  authService?: TelegramAuthService,
 ): TelegramWorkerHandler {
   return async (
     tx: Prisma.TransactionClient,
@@ -102,6 +105,46 @@ export function createTelegramCommandHandler(
             callback: { callbackQueryId: event.callbackQueryId, text: already, showAlert: false },
           },
         };
+      }
+      case 'command.start.auth': {
+        const identity = { telegramChatId: chatId, telegramUserId: userId };
+        await chatRepository.recordInteraction(identity, tx);
+        if (authService !== undefined) {
+          await authService.attachTelegramIdentity({
+            challengeId: event.challengeId,
+            telegramUserId: BigInt(userId),
+            telegramChatId: BigInt(chatId),
+          });
+        }
+        const message: TelegramSendMessageRequest = {
+          chatId,
+          text: 'Please share your contact to continue.',
+        };
+        return { replyPlan: { kind: 'sendMessage', message } };
+      }
+      case 'auth.contact': {
+        if (authService === undefined) {
+          return { replyPlan: { kind: 'none' } };
+        }
+        const challengeId = await authService.findPendingChallenge(BigInt(userId), BigInt(chatId));
+        if (challengeId === null) {
+          return { replyPlan: { kind: 'none' } };
+        }
+        try {
+          await authService.recordContact({
+            challengeId,
+            telegramUserId: BigInt(userId),
+            telegramChatId: BigInt(chatId),
+            phone: event.phoneNumber,
+          });
+        } catch {
+          // Keep the failure generic to avoid account enumeration.
+        }
+        const message: TelegramSendMessageRequest = {
+          chatId,
+          text: 'Contact received. Return to the browser to continue.',
+        };
+        return { replyPlan: { kind: 'sendMessage', message } };
       }
       default: {
         // Exhaustive handling: no arbitrary command execution.
