@@ -307,7 +307,7 @@ test('captures the API error state and successful retry', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
 
   await expect(page.locator('.admin-state-card-error')).toContainText(LABELS.uz.errorTitle);
-  await expect(page.getByRole('heading', { name: 'Mavjud imkoniyatlar' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Sizning vakolatlaringiz' })).toHaveCount(0);
   await assertNoHorizontalOverflow(page, 'error desktop');
   await capture(page, 'api-error-1280x800');
 
@@ -316,7 +316,7 @@ test('captures the API error state and successful retry', async ({ page }) => {
   await capture(page, 'api-error-390x844');
 
   await page.getByRole('button', { name: LABELS.uz.retry }).click();
-  await expect(page.getByRole('heading', { name: 'Mavjud imkoniyatlar' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sizning vakolatlaringiz' })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
   await capture(page, 'api-error-recovered-1280x800');
 

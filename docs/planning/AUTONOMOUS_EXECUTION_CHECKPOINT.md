@@ -12,7 +12,7 @@
 - **Pending owner decisions:** Q-Identity-05 distributor scope; D-series/Q-series open items; rate limit trusted-proxy ODR-R06 (NO-GO); webhook rate-limit policy open.
 - **Database authorization status:** NO-GO (frozen). No DB access performed.
 - **Production readiness:** NO-GO.
-- **Exact next task:** V3.1 Telegram recovery and tests completed; remaining genuine blockers: Database Freeze NO-GO, production readiness NO-GO, promotions ODR-P01–P07, admin listing permission decision.
+- **Exact next task:** V3.2 admin visual regression remediated and quality gates green. Remaining genuine blockers: Database Freeze NO-GO, production readiness NO-GO, promotions ODR-P01–P07, admin listing read permission decision (ODR-ADMIN-10 contract exists; listing endpoint uses dealer:read).
 - Hosted CI PR #26: ALL PASS (Verify, Web E2E, API PostgreSQL) after migration + test fixes.
 - Owner authorized migration 20270102150000_add_telegram_challenge_rate_limit_scope. PR #26 stays Draft.
 - **Relevant file paths:**
