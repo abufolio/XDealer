@@ -318,6 +318,19 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
           expiresIn: 3600,
         },
       }),
+    'POST /auth/telegram/challenges': () =>
+      json({ data: { challengeId: 'tg-ch-1', expiresIn: 300, botDeepLink: 'https://t.me/xdealer_bot?start=auth_tg-ch-1' } }),
+    'GET /auth/telegram/challenges/:id/status': () =>
+      json({ data: { status: 'verified', expiresIn: 290 } }),
+    'POST /auth/telegram/complete': () =>
+      json({
+        data: {
+          accessToken: 'mock-access-token',
+          refreshToken: 'mock-refresh-token',
+          tokenType: 'Bearer',
+          expiresIn: 3600,
+        },
+      }),
     'POST /auth/logout': () => ({ status: 204 }),
     'GET /auth/me': () => json({ data: adminProfile([]) }),
     'POST /auth/refresh': () =>

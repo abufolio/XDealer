@@ -14,3 +14,12 @@ Telegram 1B.8A offline review on Draft PR [6](https://github.com/abufolio/XDeale
 - Checks: root lint, web typecheck/build, API typecheck, boundaries PASS.
 - Hosted CI run `53329930051`: Verify/API PostgreSQL/Web E2E all success.
 - Database Freeze remains NO-GO; production readiness remains NO-GO.
+
+## 2027-01-02 Master Autonomy V3.1
+- Branch: `feat/tg-auth-02-challenge-flow`.
+- Telegram frontend recovery (Phase B): hardened TelegramLoginFlow — bounded polling with server expiry, bounded network retry/backoff, request cancellation and stale-response isolation, duplicate-completion guard, safe bot deep link validation, conflict error preservation, fullName validation, rate-limit cooldown, local expiry guard.
+- Telegram tests (Phase C): added `src/lib/api/auth.test.ts` (11), `src/features/auth/TelegramLoginFlow.test.tsx` (15), and `e2e/mocked/telegram-auth-mocked.spec.ts` (8). Web unit tests pass (24 files). Mocked Playwright Telegram scenarios pass (8/8).
+- Client transport: `isAbortError` now treats only our own aborted signal as abort, so transport failures classify as network errors (retryable). Boundaries/lint pass.
+- Store/dealer/admin: inspected; existing implementations and tests verified; no new gaps requiring code changes in this cycle beyond existing branches.
+- Visual QA: 2 pre-existing admin visual failures (capability heading after retry) remain; not introduced by this change.
+- Database Freeze NO-GO; production readiness NO-GO; PR #6 and PR #26 remain Draft.

@@ -128,10 +128,10 @@ function isAbortError(error: unknown, signal?: AbortSignal): boolean {
   if (signal?.aborted === true) {
     return true;
   }
-  return (
-    error instanceof Error &&
-    (error.name === 'AbortError' || error.name === 'TimeoutError')
-  );
+  // Only treat an error as an abort when our own signal aborted. Errors from
+  // the transport (including Playwright route.abort) must be classified as
+  // network failures so callers can apply retry policies.
+  return false;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

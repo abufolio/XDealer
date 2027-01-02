@@ -30,6 +30,19 @@ interface TelegramLoginFlowProps {
   readonly onBack?: (() => void) | undefined;
 }
 
+const MAX_NETWORK_RETRIES = 3;
+const POLL_INTERVAL_MS = 2000;
+const NETWORK_RETRY_BASE_MS = 1000;
+
+function isSafeBotDeepLink(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname === 't.me';
+  } catch {
+    return false;
+  }
+}
+
 export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramLoginFlowProps) {
   const router = useRouter();
   const { locale, dict } = useLocale();
@@ -43,6 +56,7 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [botDeepLink, setBotDeepLink] = useState<string | null>(null);
   const [expiresIn, setExpiresIn] = useState<number | null>(null);
+  const [challengeDeadline, setChallengeDeadline] = useState<number | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const [pending, setPending] = useState<'create' | 'complete' | null>(null);
@@ -51,6 +65,8 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
 
   const pendingRef = useRef(false);
   const cancelledRef = useRef(false);
+  const completedRef = useRef(false);
+  const activeChallengeRef = useRef<string | null>(null);
   const callOptions: ApiMethodOptions | undefined = client !== undefined ? { client } : undefined;
   const targetPath = validateReturnPath(initialReturnTo) ?? '/select-company';
 
@@ -64,15 +80,28 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
     return () => window.clearInterval(interval);
   }, [cooldownUntil]);
 
+  useEffect(() => {
+    if (challengeDeadline === null) return;
+    const interval = window.setInterval(() => {
+      setNow(Date.now());
+    }, 500);
+    return () => window.clearInterval(interval);
+  }, [challengeDeadline]);
+
   const cooldownRemaining =
     cooldownUntil !== null && cooldownUntil > now
       ? Math.max(1, Math.ceil((cooldownUntil - now) / 1000))
       : 0;
 
+  const challengeExpired =
+    challengeDeadline !== null && challengeDeadline <= now;
+
   function reset(): void {
+    activeChallengeRef.current = null;
     setChallengeId(null);
     setBotDeepLink(null);
     setExpiresIn(null);
+    setChallengeDeadline(null);
     setFullName('');
     setFullNameError(null);
     setFormError(null);
@@ -94,9 +123,12 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
     setFormError(null);
     try {
       const result = await createTelegramChallenge({ phone: normalized }, callOptions);
+      activeChallengeRef.current = result.challengeId;
       setChallengeId(result.challengeId);
-      setBotDeepLink(result.botDeepLink);
+      setBotDeepLink(isSafeBotDeepLink(result.botDeepLink) ? result.botDeepLink : null);
       setExpiresIn(result.expiresIn);
+      setChallengeDeadline(Date.now() + result.expiresIn * 1000);
+      completedRef.current = false;
       setStep('waiting');
     } catch (error) {
       if (isApiError(error) && error.status === 429 && error.retryAfterSeconds !== null && error.retryAfterSeconds > 0) {
@@ -112,15 +144,18 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
   }
 
   async function completeChallenge(fullNameValue?: string): Promise<void> {
-    if (challengeId === null) return;
+    if (challengeId === null || completedRef.current) return;
+    const currentChallenge = challengeId;
     pendingRef.current = true;
     setPending('complete');
     setFormError(null);
     try {
       const tokens = await completeTelegramChallenge(
-        { challengeId: challengeId!, ...(fullNameValue === undefined ? {} : { fullName: fullNameValue }) },
+        { challengeId: currentChallenge, ...(fullNameValue === undefined ? {} : { fullName: fullNameValue }) },
         callOptions,
       );
+      if (activeChallengeRef.current !== currentChallenge) return;
+      completedRef.current = true;
       reset();
       establishSession({
         accessToken: tokens.accessToken,
@@ -129,6 +164,7 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
       });
       router.replace(targetPath);
     } catch (error) {
+      if (activeChallengeRef.current !== currentChallenge) return;
       if (fullNameValue === undefined && isApiError(error) && error.status === 400 && error.code === 'VALIDATION_ERROR' && error.details.every((d) => d.field === 'fullName')) {
         setStep('fullName');
         setFullNameError(null);
@@ -139,9 +175,9 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
         return;
       }
       if (isApiError(error) && error.code === 'AUTH_TELEGRAM_CONFLICT') {
+        reset();
         setFormError(t.conflict);
         setStep('phone');
-        reset();
         return;
       }
       if (isApiError(error) && error.code === 'AUTH_CHALLENGE_EXPIRED') {
@@ -160,18 +196,33 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
     cancelledRef.current = false;
     const controller = new AbortController();
     let active = true;
+    const thisChallenge = challengeId;
+    activeChallengeRef.current = thisChallenge;
 
     async function poll(): Promise<void> {
-      while (active && !cancelledRef.current) {
+      let networkRetries = 0;
+      while (active && !cancelledRef.current && activeChallengeRef.current === thisChallenge) {
+        if (challengeDeadline !== null && Date.now() >= challengeDeadline) {
+          if (active && !cancelledRef.current && activeChallengeRef.current === thisChallenge) {
+            setFormError(t.expired);
+          }
+          return;
+        }
         try {
-          const result = await getTelegramChallengeStatus(challengeId!, {
+          const result = await getTelegramChallengeStatus(thisChallenge, {
             client,
             signal: controller.signal,
           });
-          if (!active || cancelledRef.current) return;
+          if (!active || cancelledRef.current || activeChallengeRef.current !== thisChallenge) return;
+          networkRetries = 0;
           setExpiresIn(result.expiresIn);
+          if (result.expiresIn > 0) {
+            setChallengeDeadline(Date.now() + result.expiresIn * 1000);
+          }
           if (result.status === 'verified') {
-            await completeChallenge();
+            if (!completedRef.current) {
+              await completeChallenge();
+            }
             return;
           }
           if (result.status === 'expired') {
@@ -184,14 +235,29 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
           }
         } catch (error) {
           if (controller.signal.aborted) return;
+          if (activeChallengeRef.current !== thisChallenge) return;
           if (isApiError(error) && error.code === 'AUTH_CHALLENGE_EXPIRED') {
             setFormError(t.expired);
             return;
           }
+          if (isApiError(error) && error.code === 'AUTH_TELEGRAM_CONFLICT') {
+            setFormError(t.conflict);
+            return;
+          }
+          if (isApiError(error) && (error.status === 0 || error.code === 'NETWORK_ERROR')) {
+            networkRetries += 1;
+            if (networkRetries > MAX_NETWORK_RETRIES) {
+              setFormError(getLocalizedApiErrorMessage(error, locale));
+              return;
+            }
+            const delay = NETWORK_RETRY_BASE_MS * Math.pow(2, networkRetries - 1);
+            await new Promise((resolve) => window.setTimeout(resolve, delay));
+            continue;
+          }
           setFormError(isApiError(error) ? getLocalizedApiErrorMessage(error, locale) : dict.apiErrors.generic);
           return;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        await new Promise((resolve) => window.setTimeout(resolve, POLL_INTERVAL_MS));
       }
     }
 
@@ -201,7 +267,7 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
       cancelledRef.current = true;
       controller.abort();
     };
-  }, [step, challengeId]);
+  }, [step, challengeId, challengeDeadline, client, locale, dict, t]);
 
   function handleCancel(): void {
     cancelledRef.current = true;
@@ -259,7 +325,7 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
               <div className="app-form">
                 <Alert tone="info">{t.waiting}</Alert>
                 {expiresIn !== null && (
-                  <p className="app-hint" role="status">{fillTemplate(dict.auth.codeExpiresIn, { seconds: expiresIn })}</p>
+                  <p className="app-hint" role="status">{fillTemplate(dict.auth.codeExpiresIn, { seconds: challengeExpired ? 0 : expiresIn })}</p>
                 )}
                 <p className="app-hint">{t.waitingHint}</p>
                 {botDeepLink !== null && (
@@ -276,7 +342,20 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
             )}
 
             {step === 'fullName' && (
-              <form className="app-form" onSubmit={(e) => { e.preventDefault(); void completeChallenge(fullName.trim()); }} noValidate>
+              <form className="app-form" onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = fullName.trim();
+                if (trimmed.length === 0) {
+                  setFullNameError(dict.auth.fullNameRequired);
+                  return;
+                }
+                if (trimmed.length > 150) {
+                  setFullNameError(dict.auth.fullNameTooLong);
+                  return;
+                }
+                setFullNameError(null);
+                void completeChallenge(trimmed);
+              }} noValidate>
                 <Alert tone="info" title={dict.auth.newAccountTitle}>{dict.auth.newAccountDescription}</Alert>
                 <Field label={dict.auth.fullNameLabel} error={fullNameError} required>
                   <Input
