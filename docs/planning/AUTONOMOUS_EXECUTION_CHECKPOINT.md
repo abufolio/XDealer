@@ -14,6 +14,7 @@
 - **Production readiness:** NO-GO.
 - **Exact next task:** Milestone E (frontend) requires owner authorization/stable contracts; currently blocked by open owner decisions. Maintain checkpoint.
 - Hosted CI PR #26: ALL PASS (Verify, Web E2E, API PostgreSQL) after migration + test fixes.
+- Owner authorized migration 20270102150000_add_telegram_challenge_rate_limit_scope. PR #26 stays Draft.
 - **Relevant file paths:**
   - `apps/api/src/auth/telegram-auth.service.ts`
   - `apps/api/src/auth/telegram-auth.service.test.ts`
