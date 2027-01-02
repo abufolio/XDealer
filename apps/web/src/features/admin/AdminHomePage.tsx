@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { Alert } from '../../components/ui';
 import { useLocale } from '../../providers/LocaleProvider';
 import { AdminIcon, type AdminIconName } from './icons';
@@ -76,10 +78,10 @@ export function AdminHomePage() {
                 <p className="admin-capability-description">{capability.description}</p>
               </div>
               {capability.href !== undefined && (
-                <a className="admin-capability-action" href={capability.href}>
+                <Link className="admin-capability-action" href={capability.href}>
                   {dict.admin.capabilityOpen}
                   <AdminIcon name="arrowRight" size={16} />
-                </a>
+                </Link>
               )}
             </li>
           ))}

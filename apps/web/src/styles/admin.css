@@ -2020,3 +2020,449 @@
     display: flex;
   }
 }
+
+/* ==========================================================================
+   ADMIN-08 — compact mobile filters, dealer detail, moderation dialogs
+   ========================================================================== */
+
+.admin-header-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-btn-danger {
+  background: var(--admin-danger);
+  border-color: var(--admin-danger);
+  color: #ffffff !important;
+}
+
+.admin-btn-danger:hover {
+  background: #991b1b;
+  border-color: #991b1b;
+}
+
+.admin-company-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.admin-company-link:hover {
+  color: var(--admin-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-company-link:focus-visible {
+  outline: 3px solid var(--admin-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.admin-company-link-mobile {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -8px;
+}
+
+/* Compact filter disclosure (mobile) and inline controls (desktop). */
+
+.admin-filters-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--admin-border-strong);
+  border-radius: var(--admin-radius-sm);
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.admin-filters-toggle:hover {
+  border-color: var(--admin-primary);
+  color: var(--admin-primary);
+}
+
+.admin-filters-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.admin-filters-toggle svg {
+  transition: transform var(--admin-duration-fast) var(--admin-ease);
+}
+
+.admin-filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--admin-primary);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.admin-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--admin-space-3);
+}
+
+@media (max-width: 640px) {
+  .admin-companies-toolbar-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .admin-search-field {
+    flex: 1 1 160px;
+    width: auto;
+    min-width: 0;
+  }
+
+  .admin-filters-toggle {
+    display: inline-flex;
+  }
+
+  .admin-filter-controls {
+    display: none;
+    flex: 0 0 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .admin-filter-controls.is-open {
+    display: flex;
+  }
+
+  .admin-filter-controls .admin-filter-field,
+  .admin-filter-controls .admin-page-size-field {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .admin-mobile-sort {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .admin-companies-toolbar {
+    gap: 8px;
+  }
+}
+
+/* Dealer detail page */
+
+.admin-detail-page {
+  gap: var(--admin-space-5);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.admin-detail-topbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-back-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--admin-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.admin-back-link svg {
+  transform: rotate(180deg);
+}
+
+.admin-back-link:hover {
+  color: var(--admin-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.admin-detail-page .admin-breadcrumbs {
+  display: block;
+  flex: none;
+  min-width: 0;
+}
+
+.admin-detail-page .admin-breadcrumb-list {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.admin-detail-page .admin-breadcrumb-current {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail-header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--admin-space-4);
+}
+
+.admin-detail-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-detail-eyebrow {
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.admin-detail-title {
+  font-size: clamp(1.375rem, 2.4vw, 1.75rem);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-detail-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--admin-space-5);
+  align-items: start;
+}
+
+.admin-detail-fields {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.admin-detail-field {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.4fr);
+  gap: 12px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-detail-field:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.admin-detail-field dt {
+  color: var(--admin-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.admin-detail-field dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.admin-detail-masked-note {
+  color: var(--admin-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.admin-detail-skeleton {
+  gap: var(--admin-space-4);
+}
+
+.admin-moderation-panel .admin-panel-title:focus {
+  outline: none;
+}
+
+.admin-moderation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-moderation-readonly {
+  color: var(--admin-muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.admin-moderation-dialog .admin-reason-input {
+  width: 100%;
+  min-height: 104px;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border-strong);
+  border-radius: 10px;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.admin-moderation-dialog .admin-reason-input:focus-visible {
+  outline: 3px solid var(--admin-focus);
+  outline-offset: 2px;
+  border-color: var(--admin-primary);
+}
+
+.admin-reason-count {
+  margin-top: 4px;
+  color: var(--admin-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.admin-cooldown-note {
+  margin-top: 10px;
+  color: var(--admin-warning);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.admin-moderation-dialog .ui-alert {
+  margin-top: 12px;
+}
+
+/* Dialog is portaled outside .admin-root, so give it the admin tokens. */
+.ui-dialog.admin-moderation-dialog {
+  --admin-surface: #ffffff;
+  --admin-surface-muted: #f8f9f6;
+  --admin-border: #e4e7ec;
+  --admin-border-strong: #c3ccc6;
+  --admin-primary: #0f3a37;
+  --admin-primary-hover: #15504c;
+  --admin-primary-soft: #e7f0ed;
+  --admin-ink: #101828;
+  --admin-muted: #475467;
+  --admin-danger: #b91c1c;
+  --admin-danger-soft: #fceceb;
+  --admin-warning: #b45309;
+  --admin-space-2: 8px;
+  --admin-radius-sm: 8px;
+  --admin-radius-md: 12px;
+  --admin-duration-fast: 120ms;
+  --admin-ease: cubic-bezier(0.2, 0, 0, 1);
+  background: #ffffff;
+  border: 1px solid #e4e7ec;
+  border-top: 3px solid #0f3a37;
+  border-radius: 12px;
+  color: #101828;
+  box-shadow: 0 14px 34px rgb(11 42 42 / 0.15);
+  font-family: var(--font-sans);
+}
+
+.ui-dialog.admin-moderation-dialog .ui-dialog-title {
+  color: #101828;
+  font-family: var(--font-sans);
+  font-size: 21px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-dialog-description {
+  color: #475467;
+  overflow-wrap: anywhere;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-dialog-close {
+  color: #475467;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-dialog-footer {
+  border-top-color: #e4e7ec;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-field-label {
+  color: #101828;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-field-hint {
+  color: #475467;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-field-error {
+  color: #b91c1c;
+}
+
+.ui-dialog.admin-moderation-dialog .ui-alert {
+  margin-top: 12px;
+  border-radius: 10px;
+}
+
+@media (max-width: 960px) {
+  .admin-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .admin-detail-page {
+    gap: var(--admin-space-4);
+  }
+
+  .admin-detail-header {
+    gap: 12px;
+  }
+
+  .admin-detail-header .ui-company-logo-lg {
+    width: 52px;
+    height: 52px;
+  }
+
+  .admin-detail-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 9px 0;
+  }
+
+  .admin-moderation-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-moderation-actions .admin-btn {
+    width: 100%;
+  }
+}

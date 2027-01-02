@@ -468,6 +468,45 @@
   height: 100%;
 }
 
+/* Small deterministic pastel palette for initials. All pairs keep >= 4.5:1
+   text contrast on their own surface. */
+.ui-company-logo-tone-0 {
+  background: #e3f0ea;
+}
+.ui-company-logo-tone-0 .ui-company-logo-initials {
+  color: #14532d;
+}
+.ui-company-logo-tone-1 {
+  background: #e6edf7;
+}
+.ui-company-logo-tone-1 .ui-company-logo-initials {
+  color: #1e3a8a;
+}
+.ui-company-logo-tone-2 {
+  background: #f7efe2;
+}
+.ui-company-logo-tone-2 .ui-company-logo-initials {
+  color: #7c3f12;
+}
+.ui-company-logo-tone-3 {
+  background: #f6e8ee;
+}
+.ui-company-logo-tone-3 .ui-company-logo-initials {
+  color: #7a2547;
+}
+.ui-company-logo-tone-4 {
+  background: #eee9f8;
+}
+.ui-company-logo-tone-4 .ui-company-logo-initials {
+  color: #4c2a85;
+}
+.ui-company-logo-tone-5 {
+  background: #e4f1f3;
+}
+.ui-company-logo-tone-5 .ui-company-logo-initials {
+  color: #155e75;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ui-spinner {
     animation-duration: 1.6s;

@@ -11,6 +11,7 @@ import { SessionProvider } from '../../providers/SessionProvider';
 import { createMockFetch, deferred, errorResponse, jsonResponse } from '../../test/http';
 import { AdminApp } from './AdminApp';
 import { AdminCompaniesPage } from './AdminCompaniesPage';
+import { resetAdminCompanyListMemory } from './adminCompanyListState';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const pathname = vi.hoisted(() => ({ current: '/admin/companies' }));
@@ -116,6 +117,7 @@ function lastQuery(calls: readonly Call[]): URLSearchParams {
 
 afterEach(() => {
   vi.useRealTimers();
+  resetAdminCompanyListMemory();
   sessionStore.clear();
   window.localStorage.clear();
   window.sessionStorage.clear();
@@ -799,5 +801,181 @@ describe('visual data formatting and logo fallback', () => {
     if (table !== null) {
       expect(within(table).getAllByText(uz.admin.statusVerified).length).toBeGreaterThan(0);
     }
+  });
+
+  it('links dealer names to detail pages in both desktop and mobile lists', async () => {
+    establish();
+    const { client } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      return pageEnvelope([companyRow({ name: 'Alpha Dealer' })]);
+    });
+    renderPage(client);
+    const links = await screen.findAllByRole('link', { name: 'Alpha Dealer' });
+    expect(links.length).toBeGreaterThanOrEqual(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        'href',
+        '/admin/companies/10000000-0000-4000-8000-000000000002',
+      );
+    }
+  });
+});
+
+describe('ADMIN-07A remaining corrections', () => {
+  it('uses a compact mobile placeholder with an accessible descriptive label', async () => {
+    establish();
+    const { client } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      return pageEnvelope([companyRow()]);
+    });
+    renderPage(client);
+    const input = await screen.findByPlaceholderText(uz.admin.searchPlaceholder);
+    expect(uz.admin.searchPlaceholder).toBe('Diler qidirish');
+    expect(input).toHaveAttribute('placeholder', 'Diler qidirish');
+    expect(input).toHaveAttribute('aria-label', uz.admin.searchLabel);
+  });
+
+  it('blocks every list control during a 429 cooldown and permits a deliberate retry', async () => {
+    establish();
+    let callsCount = 0;
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      callsCount += 1;
+      if (callsCount === 1) {
+        return errorResponse(429, 'RATE_LIMITED', { headers: { 'Retry-After': '1' } });
+      }
+      return pageEnvelope([companyRow()]);
+    });
+    renderPage(client);
+    expect(await screen.findByText(uz.admin.rateLimitedTitle)).toBeInTheDocument();
+    const search = screen.getByPlaceholderText(uz.admin.searchPlaceholder);
+    const status = screen.getByLabelText(uz.admin.statusFilterLabel);
+    const pageSize = screen.getByLabelText(uz.admin.pageSizeLabel);
+    const retry = screen.getByRole('button', { name: uz.admin.retry });
+    expect(search).toBeDisabled();
+    expect(status).toBeDisabled();
+    expect(pageSize).toBeDisabled();
+    expect(retry).toBeDisabled();
+
+    // Programmatic events during cooldown must not start a request storm.
+    fireEvent.change(search, { target: { value: 'Dealer' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.change(status, { target: { value: 'pending' } });
+    fireEvent.change(pageSize, { target: { value: '50' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(listCalls(calls)).toHaveLength(1);
+
+    await waitFor(() => expect(retry).toBeEnabled(), { timeout: 3500 });
+    fireEvent.click(retry);
+    expect((await screen.findAllByText('Dealer Co')).length).toBeGreaterThan(0);
+    expect(listCalls(calls)).toHaveLength(2);
+  });
+
+  it('blocks pagination, filtering, sorting and search after a 429 on page change', async () => {
+    establish();
+    let callsCount = 0;
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      callsCount += 1;
+      if (callsCount === 2) {
+        return errorResponse(429, 'RATE_LIMITED', { headers: { 'Retry-After': '1' } });
+      }
+      const url = new URL(call.url, 'http://localhost');
+      const page = Number(url.searchParams.get('page') ?? '1');
+      const limit = Number(url.searchParams.get('limit') ?? '20');
+      return pageEnvelope(manyRows(45).slice((page - 1) * limit, page * limit), {
+        page,
+        limit,
+        total: 45,
+      });
+    });
+    renderPage(client);
+    await screen.findAllByText('Dealer 1');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(uz.admin.nextPage) }));
+    expect(await screen.findByText(uz.admin.rateLimitedTitle)).toBeInTheDocument();
+    expect(listCalls(calls)).toHaveLength(2);
+    expect(screen.getByPlaceholderText(uz.admin.searchPlaceholder)).toBeDisabled();
+    expect(screen.getByLabelText(uz.admin.statusFilterLabel)).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Diler kompaniyasi/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: new RegExp(uz.admin.nextPage) })).toBeDisabled();
+
+    const search = screen.getByPlaceholderText(uz.admin.searchPlaceholder);
+    const status = screen.getByLabelText(uz.admin.statusFilterLabel);
+    fireEvent.change(search, { target: { value: 'Dealer' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.change(status, { target: { value: 'pending' } });
+    fireEvent.click(screen.getByRole('button', { name: /Diler kompaniyasi/ }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
+    expect(listCalls(calls)).toHaveLength(2);
+
+    const retry = screen.getByRole('button', { name: uz.admin.retry });
+    await waitFor(() => expect(retry).toBeEnabled(), { timeout: 3500 });
+    fireEvent.click(retry);
+    await waitFor(() => expect(listCalls(calls)).toHaveLength(3));
+    expect(lastQuery(calls).get('page')).toBe('2');
+  });
+
+  it('does not carry a cooldown into a new authenticated session', async () => {
+    establish('access-1');
+    let listCallsCount = 0;
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      listCallsCount += 1;
+      if (listCallsCount === 1) {
+        return errorResponse(429, 'RATE_LIMITED', { headers: { 'Retry-After': '60' } });
+      }
+      return pageEnvelope([companyRow({ name: 'New Session Dealer' })]);
+    });
+    renderPage(client);
+    expect(await screen.findByText(uz.admin.rateLimitedTitle)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: uz.admin.retry })).toBeDisabled();
+
+    await act(async () => {
+      sessionStore.clear();
+      establish('access-2');
+      await Promise.resolve();
+    });
+    expect((await screen.findAllByText('New Session Dealer')).length).toBeGreaterThan(0);
+    expect(listCalls(calls).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('provides an accessible mobile filter disclosure with active count and reset', async () => {
+    establish();
+    const { client, calls } = makeClient((call) => {
+      if (call.url.endsWith('/auth/me')) return authMeResponse(['dealer:read']);
+      return pageEnvelope([companyRow()]);
+    });
+    renderPage(client);
+    await screen.findAllByText('Dealer Co');
+    const toggle = screen.getByRole('button', { name: uz.admin.filtersToggle });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'admin-filters-panel');
+    expect(toggle).toHaveTextContent(uz.admin.filtersToggleShort);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(document.getElementById('admin-filters-panel')).toHaveClass('is-open');
+
+    fireEvent.change(screen.getByLabelText(uz.admin.statusFilterLabel), {
+      target: { value: 'pending' },
+    });
+    await waitFor(() => expect(lastQuery(calls).get('status')).toBe('pending'));
+    const activeToggle = screen.getByRole('button', { name: /faol filtr/ });
+    expect(activeToggle).toHaveTextContent('1');
+    expect(activeToggle).toHaveAccessibleName(
+      `${uz.admin.filtersToggle} (${uz.admin.activeFiltersLabel.replace('{count}', '1')})`,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: uz.admin.resetFilters }));
+    await waitFor(() => expect(lastQuery(calls).get('status')).toBeNull());
+    const query = lastQuery(calls);
+    expect(query.get('page')).toBe('1');
+    expect(query.get('limit')).toBe('20');
+    expect(query.get('sortBy')).toBe('createdAt');
+    expect(query.get('sortOrder')).toBe('desc');
+    expect(screen.queryByRole('button', { name: /faol filtr/ })).not.toBeInTheDocument();
   });
 });

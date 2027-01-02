@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Alert } from '../../components/ui';
@@ -28,19 +29,23 @@ import { companyInitials } from '../../lib/format/initials';
 import { AdminIcon } from './icons';
 import { AdminPageHeader } from './AdminPageHeader';
 import { useAdminForbiddenRefresh, useAdminProfileContext } from './AdminProfileContext';
+import {
+  companyStatusLabel,
+  companyStatusTone,
+  isRateLimitedError,
+} from './adminCompanyUi';
+import {
+  readAdminCompanyListMemory,
+  writeAdminCompanyListMemory,
+  type AdminCompanyListMemory,
+  type CompanyStatusFilter,
+} from './adminCompanyListState';
+import { useRateLimitCooldown } from './useRateLimitCooldown';
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const SEARCH_DEBOUNCE_MS = 350;
 const MAX_PAGE_DEPTH = 10000;
 const DEFAULT_RATE_LIMIT_SECONDS = 5;
-
-type CompanyStatusValue =
-  | 'all'
-  | 'pending'
-  | 'verified'
-  | 'rejected'
-  | 'suspended'
-  | 'inactive';
 
 interface CompanyListState {
   readonly items: readonly AdminCompany[];
@@ -48,42 +53,6 @@ interface CompanyListState {
   readonly limit: number;
   readonly total: number;
   readonly totalPages: number;
-}
-
-function statusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger' | 'copper' {
-  switch (status) {
-    case 'verified':
-      return 'success';
-    case 'pending':
-      return 'warning';
-    case 'rejected':
-      return 'danger';
-    case 'suspended':
-      return 'copper';
-    default:
-      return 'neutral';
-  }
-}
-
-function statusLabel(status: string, dict: ReturnType<typeof useLocale>['dict']): string {
-  switch (status) {
-    case 'pending':
-      return dict.admin.statusPending;
-    case 'verified':
-      return dict.admin.statusVerified;
-    case 'rejected':
-      return dict.admin.statusRejected;
-    case 'suspended':
-      return dict.admin.statusSuspended;
-    case 'inactive':
-      return dict.admin.statusInactive;
-    default:
-      return status;
-  }
-}
-
-function isRateLimited(error: ApiError): boolean {
-  return error.status === 429 || error.code === 'RATE_LIMITED' || error.code === 'TOO_MANY_REQUESTS';
 }
 
 export interface AdminCompaniesPageProps {
@@ -95,27 +64,49 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
   const profile = useAdminProfileContext();
   const refreshProfileOnForbidden = useAdminForbiddenRefresh();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<CompanyStatusValue>('all');
-  const [sortBy, setSortBy] = useState<AdminCompanySortField>('createdAt');
-  const [sortOrder, setSortOrder] = useState<AdminCompanySortOrder>('desc');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState<number>(20);
+  const initialMemoryRef = useRef<AdminCompanyListMemory | null | undefined>(undefined);
+  if (initialMemoryRef.current === undefined) {
+    initialMemoryRef.current = readAdminCompanyListMemory();
+  }
+  const initialMemory = initialMemoryRef.current;
+  const initialSearch = initialMemory?.searchInput ?? '';
+
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch.trim());
+  const [statusFilter, setStatusFilter] = useState<CompanyStatusFilter>(
+    initialMemory?.statusFilter ?? 'all',
+  );
+  const [sortBy, setSortBy] = useState<AdminCompanySortField>(
+    initialMemory?.sortBy ?? 'createdAt',
+  );
+  const [sortOrder, setSortOrder] = useState<AdminCompanySortOrder>(
+    initialMemory?.sortOrder ?? 'desc',
+  );
+  const [page, setPage] = useState(initialMemory?.page ?? 1);
+  const [limit, setLimit] = useState<number>(initialMemory?.limit ?? 20);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [listState, setListState] = useState<CompanyListState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ApiError | null>(null);
   const [forbidden, setForbidden] = useState(false);
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const appliedSearchRef = useRef('');
+  const appliedSearchRef = useRef(initialSearch.trim());
   const requestSeqRef = useRef(0);
   const mountedRef = useRef(true);
+  const scrollRestoredRef = useRef(false);
+  const initialScrollYRef = useRef(initialMemory?.scrollY ?? 0);
   const canRead = profile.canReadDealers;
+
+  const {
+    remainingSeconds: cooldownRemaining,
+    isActive: cooldownActive,
+    isBlocked: isCooldownBlocked,
+    start: startRateLimitCooldown,
+  } = useRateLimitCooldown();
 
   // Drop protected data when the capability is removed.
   useEffect(() => {
@@ -125,8 +116,36 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
       setListState(null);
       setLoading(false);
       setError(null);
+      setFiltersOpen(false);
     }
   }, [canRead]);
+
+  // Keep the list query memory (bound to the session generation) in sync.
+  useEffect(() => {
+    if (!canRead) {
+      return;
+    }
+    writeAdminCompanyListMemory({
+      searchInput,
+      statusFilter,
+      sortBy,
+      sortOrder,
+      page,
+      limit,
+    });
+  }, [canRead, searchInput, statusFilter, sortBy, sortOrder, page, limit]);
+
+  // Restore the saved scroll position once the list is rendered again.
+  useEffect(() => {
+    if (scrollRestoredRef.current || loading || listState === null) {
+      return;
+    }
+    scrollRestoredRef.current = true;
+    const savedY = initialScrollYRef.current;
+    if (savedY > 0 && typeof window !== 'undefined') {
+      window.scrollTo(0, savedY);
+    }
+  }, [loading, listState]);
 
   // Debounce search input. Any effective change, including clearing to an
   // empty query, resets pagination to page 1. Unchanged trimmed values do not
@@ -164,19 +183,8 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
     };
   }, []);
 
-  // Retry-After countdown for HTTP 429 responses.
-  useEffect(() => {
-    if (cooldownSeconds <= 0) {
-      return;
-    }
-    const timer = setTimeout(() => {
-      setCooldownSeconds((current) => (current > 0 ? current - 1 : 0));
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [cooldownSeconds]);
-
   const fetchList = useCallback(async () => {
-    if (!canRead) {
+    if (!canRead || isCooldownBlocked()) {
       return;
     }
     abortRef.current?.abort();
@@ -254,8 +262,8 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
           return;
         }
         setError(err);
-        if (isRateLimited(err)) {
-          setCooldownSeconds(err.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_SECONDS);
+        if (isRateLimitedError(err)) {
+          startRateLimitCooldown(err.retryAfterSeconds ?? DEFAULT_RATE_LIMIT_SECONDS);
         }
       } else {
         setError(
@@ -282,6 +290,8 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
     client,
     reloadKey,
     refreshProfileOnForbidden,
+    isCooldownBlocked,
+    startRateLimitCooldown,
   ]);
 
   useEffect(() => {
@@ -295,45 +305,66 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
     }
   }, []);
 
-  const handleSearchChange = useCallback((value: string) => {
-    setSearchInput(value);
-  }, []);
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      if (cooldownActive) {
+        return;
+      }
+      setSearchInput(value);
+    },
+    [cooldownActive],
+  );
 
   const handleSearchSubmit = useCallback(() => {
+    if (cooldownActive) {
+      return;
+    }
     cancelPendingSearch();
     const trimmed = searchInput.trim();
     appliedSearchRef.current = trimmed;
     setDebouncedSearch(trimmed);
     setPage(1);
-  }, [cancelPendingSearch, searchInput]);
+  }, [cancelPendingSearch, searchInput, cooldownActive]);
 
   const handleSearchClear = useCallback(() => {
+    if (cooldownActive) {
+      return;
+    }
     cancelPendingSearch();
     appliedSearchRef.current = '';
     setSearchInput('');
     setDebouncedSearch('');
     setPage(1);
-  }, [cancelPendingSearch]);
+  }, [cancelPendingSearch, cooldownActive]);
 
-  const handleStatusChange = useCallback((value: string) => {
-    setStatusFilter(value as CompanyStatusValue);
-    setPage(1);
-  }, []);
+  const handleStatusChange = useCallback(
+    (value: string) => {
+      if (cooldownActive) {
+        return;
+      }
+      setStatusFilter(value as CompanyStatusFilter);
+      setPage(1);
+    },
+    [cooldownActive],
+  );
 
   const handleSortFieldSelect = useCallback(
     (field: AdminCompanySortField) => {
-      if (field === sortBy) {
+      if (cooldownActive || field === sortBy) {
         return;
       }
       setSortBy(field);
       setSortOrder('asc');
       setPage(1);
     },
-    [sortBy],
+    [sortBy, cooldownActive],
   );
 
   const handleSortChange = useCallback(
     (field: AdminCompanySortField) => {
+      if (cooldownActive) {
+        return;
+      }
       if (sortBy === field) {
         setSortOrder((current) => (current === 'asc' ? 'desc' : 'asc'));
       } else {
@@ -342,31 +373,52 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
       }
       setPage(1);
     },
-    [sortBy],
+    [sortBy, cooldownActive],
   );
 
-  const handleSortOrderChange = useCallback((order: AdminCompanySortOrder) => {
-    setSortOrder(order);
-    setPage(1);
-  }, []);
+  const handleSortOrderChange = useCallback(
+    (order: AdminCompanySortOrder) => {
+      if (cooldownActive) {
+        return;
+      }
+      setSortOrder(order);
+      setPage(1);
+    },
+    [cooldownActive],
+  );
 
-  const handlePageChange = useCallback((nextPage: number) => {
-    setPage(nextPage);
-  }, []);
+  const handlePageChange = useCallback(
+    (nextPage: number) => {
+      if (cooldownActive) {
+        return;
+      }
+      setPage(nextPage);
+    },
+    [cooldownActive],
+  );
 
-  const handleLimitChange = useCallback((value: number) => {
-    setLimit(value);
-    setPage(1);
-  }, []);
+  const handleLimitChange = useCallback(
+    (value: number) => {
+      if (cooldownActive) {
+        return;
+      }
+      setLimit(value);
+      setPage(1);
+    },
+    [cooldownActive],
+  );
 
   const handleRetry = useCallback(() => {
-    if (cooldownSeconds > 0) {
+    if (isCooldownBlocked()) {
       return;
     }
     setReloadKey((current) => current + 1);
-  }, [cooldownSeconds]);
+  }, [isCooldownBlocked]);
 
   const handleResetFilters = useCallback(() => {
+    if (cooldownActive) {
+      return;
+    }
     cancelPendingSearch();
     appliedSearchRef.current = '';
     setSearchInput('');
@@ -376,7 +428,13 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
     setSortOrder('desc');
     setPage(1);
     setLimit(20);
-  }, [cancelPendingSearch]);
+  }, [cancelPendingSearch, cooldownActive]);
+
+  const saveListScroll = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      writeAdminCompanyListMemory({ scrollY: window.scrollY });
+    }
+  }, []);
 
   const sortIndicator = useCallback(
     (field: AdminCompanySortField): string => {
@@ -398,12 +456,19 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
     [sortBy, sortOrder],
   );
 
-  const hasActiveFilters =
-    debouncedSearch !== '' ||
-    statusFilter !== 'all' ||
-    sortBy !== 'createdAt' ||
-    sortOrder !== 'desc' ||
-    limit !== 20;
+  const activeFilterCount = [
+    debouncedSearch !== '',
+    statusFilter !== 'all',
+    sortBy !== 'createdAt',
+    sortOrder !== 'desc',
+    limit !== 20,
+  ].filter(Boolean).length;
+  const hasActiveFilters = activeFilterCount > 0;
+
+  const filtersToggleLabel =
+    activeFilterCount > 0
+      ? `${dict.admin.filtersToggle} (${dict.admin.activeFiltersLabel.replace('{count}', String(activeFilterCount))})`
+      : dict.admin.filtersToggle;
 
   const accessibleTotalPages = useMemo(() => {
     if (listState === null) {
@@ -430,17 +495,17 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
 
   const showEmpty =
     !loading && !forbidden && error === null && listState !== null && listState.items.length === 0;
-  const isNoResults = showEmpty && (debouncedSearch !== '' || statusFilter !== 'all');
+  const isNoResults = showEmpty && hasActiveFilters;
 
-  const rateLimitedError = error !== null && isRateLimited(error);
+  const rateLimitedError = error !== null && isRateLimitedError(error);
   const errorTitle = rateLimitedError
     ? dict.admin.rateLimitedTitle
     : dict.admin.companiesErrorTitle;
   const errorDescription =
     error === null
       ? ''
-      : rateLimitedError && cooldownSeconds > 0
-        ? dict.admin.rateLimitedDescription.replace('{seconds}', String(cooldownSeconds))
+      : rateLimitedError && cooldownRemaining > 0
+        ? dict.admin.rateLimitedDescription.replace('{seconds}', String(cooldownRemaining))
         : getLocalizedApiErrorMessage(error, locale);
 
   if (!canRead || forbidden) {
@@ -487,6 +552,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                 }}
                 placeholder={dict.admin.searchPlaceholder}
                 aria-label={dict.admin.searchLabel}
+                disabled={cooldownActive}
               />
               {searchInput !== '' && (
                 <button
@@ -495,89 +561,125 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                   onClick={handleSearchClear}
                   aria-label={dict.admin.searchClear}
                   title={dict.admin.searchClear}
+                  disabled={cooldownActive}
                 >
                   <AdminIcon name="close" size={15} />
                 </button>
               )}
             </div>
 
-            <div className="admin-filter-field">
-              <label htmlFor="admin-status-filter" className="admin-filter-label">
-                {dict.admin.statusFilterLabel}
-              </label>
-              <Select
-                id="admin-status-filter"
-                className="admin-control"
-                value={statusFilter}
-                onChange={(event) => handleStatusChange(event.target.value)}
-              >
-                <option value="all">{dict.admin.statusAll}</option>
-                <option value="pending">{dict.admin.statusPending}</option>
-                <option value="verified">{dict.admin.statusVerified}</option>
-                <option value="rejected">{dict.admin.statusRejected}</option>
-                <option value="suspended">{dict.admin.statusSuspended}</option>
-                <option value="inactive">{dict.admin.statusInactive}</option>
-              </Select>
-            </div>
-
-            <div className="admin-filter-field admin-page-size-field">
-              <label htmlFor="admin-page-size" className="admin-filter-label">
-                {dict.admin.pageSizeLabel}
-              </label>
-              <Select
-                id="admin-page-size"
-                className="admin-control"
-                value={limit}
-                onChange={(event) => handleLimitChange(Number(event.target.value))}
-              >
-                {PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary admin-reset-btn"
-                onClick={handleResetFilters}
-              >
-                {dict.admin.resetFilters}
-              </button>
-            )}
-          </div>
-
-          <div className="admin-mobile-sort" role="group" aria-label={dict.admin.sortLabel}>
-            <div className="admin-filter-field admin-mobile-sort-field">
-              <label htmlFor="admin-mobile-sort-field" className="admin-filter-label">
-                {dict.admin.sortLabel}
-              </label>
-              <Select
-                id="admin-mobile-sort-field"
-                className="admin-control"
-                value={sortBy}
-                onChange={(event) =>
-                  handleSortFieldSelect(event.target.value as AdminCompanySortField)
-                }
-              >
-                <option value="createdAt">{dict.admin.sortFieldCreated}</option>
-                <option value="updatedAt">{dict.admin.sortFieldUpdated}</option>
-                <option value="name">{dict.admin.sortFieldName}</option>
-              </Select>
-            </div>
             <button
               type="button"
-              className="admin-btn admin-btn-secondary admin-mobile-sort-dir"
-              onClick={() => handleSortOrderChange(sortOrder === 'asc' ? 'desc' : 'asc')}
-              aria-label={
-                sortOrder === 'asc' ? dict.admin.sortAscending : dict.admin.sortDescending
-              }
+              className="admin-filters-toggle"
+              aria-expanded={filtersOpen}
+              aria-controls="admin-filters-panel"
+              aria-label={filtersToggleLabel}
+              onClick={() => setFiltersOpen((current) => !current)}
             >
-              <span aria-hidden="true">{sortOrder === 'asc' ? '↑' : '↓'}</span>
-              {sortOrder === 'asc' ? dict.admin.sortAscending : dict.admin.sortDescending}
+              <AdminIcon name="chevronDown" size={16} />
+              <span>{dict.admin.filtersToggleShort}</span>
+              {activeFilterCount > 0 && (
+                <span className="admin-filter-count" aria-hidden="true">
+                  {activeFilterCount}
+                </span>
+              )}
             </button>
+
+            <div
+              id="admin-filters-panel"
+              role="group"
+              aria-label={dict.admin.filtersPanelLabel}
+              className={filtersOpen ? 'admin-filter-controls is-open' : 'admin-filter-controls'}
+            >
+              <div className="admin-filter-field">
+                <label htmlFor="admin-status-filter" className="admin-filter-label">
+                  {dict.admin.statusFilterLabel}
+                </label>
+                <Select
+                  id="admin-status-filter"
+                  className="admin-control"
+                  value={statusFilter}
+                  onChange={(event) => handleStatusChange(event.target.value)}
+                  disabled={cooldownActive}
+                >
+                  <option value="all">{dict.admin.statusAll}</option>
+                  <option value="pending">{dict.admin.statusPending}</option>
+                  <option value="verified">{dict.admin.statusVerified}</option>
+                  <option value="rejected">{dict.admin.statusRejected}</option>
+                  <option value="suspended">{dict.admin.statusSuspended}</option>
+                  <option value="inactive">{dict.admin.statusInactive}</option>
+                </Select>
+              </div>
+
+              <div className="admin-filter-field admin-page-size-field">
+                <label htmlFor="admin-page-size" className="admin-filter-label">
+                  {dict.admin.pageSizeLabel}
+                </label>
+                <Select
+                  id="admin-page-size"
+                  className="admin-control"
+                  value={limit}
+                  onChange={(event) => handleLimitChange(Number(event.target.value))}
+                  disabled={cooldownActive}
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div
+                className="admin-mobile-sort"
+                role="group"
+                aria-label={dict.admin.sortLabel}
+              >
+                <div className="admin-filter-field admin-mobile-sort-field">
+                  <label htmlFor="admin-mobile-sort-field" className="admin-filter-label">
+                    {dict.admin.sortLabel}
+                  </label>
+                  <Select
+                    id="admin-mobile-sort-field"
+                    className="admin-control"
+                    value={sortBy}
+                    onChange={(event) =>
+                      handleSortFieldSelect(event.target.value as AdminCompanySortField)
+                    }
+                    disabled={cooldownActive}
+                  >
+                    <option value="createdAt">{dict.admin.sortFieldCreated}</option>
+                    <option value="updatedAt">{dict.admin.sortFieldUpdated}</option>
+                    <option value="name">{dict.admin.sortFieldName}</option>
+                  </Select>
+                </div>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary admin-mobile-sort-dir"
+                  onClick={() =>
+                    handleSortOrderChange(sortOrder === 'asc' ? 'desc' : 'asc')
+                  }
+                  aria-label={
+                    sortOrder === 'asc' ? dict.admin.sortAscending : dict.admin.sortDescending
+                  }
+                  disabled={cooldownActive}
+                >
+                  <span aria-hidden="true">{sortOrder === 'asc' ? '↑' : '↓'}</span>
+                  {sortOrder === 'asc' ? dict.admin.sortAscending : dict.admin.sortDescending}
+                </button>
+              </div>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary admin-reset-btn"
+                  onClick={handleResetFilters}
+                  disabled={cooldownActive}
+                >
+                  {dict.admin.resetFilters}
+                </button>
+              )}
+            </div>
           </div>
 
           {showingRangeText !== null && (
@@ -597,7 +699,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                   type="button"
                   className="admin-btn admin-btn-primary"
                   onClick={handleRetry}
-                  disabled={rateLimitedError && cooldownSeconds > 0}
+                  disabled={rateLimitedError && cooldownActive}
                 >
                   {dict.admin.retry}
                 </button>
@@ -624,6 +726,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                 type="button"
                 className="admin-btn admin-btn-secondary"
                 onClick={handleResetFilters}
+                disabled={cooldownActive}
               >
                 {dict.admin.resetFilters}
               </button>
@@ -645,6 +748,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                           sortBy === 'name' ? 'admin-sort-btn is-active' : 'admin-sort-btn'
                         }
                         onClick={() => handleSortChange('name')}
+                        disabled={cooldownActive}
                       >
                         {dict.admin.columnCompany}
                         <span className="admin-sort-indicator" aria-hidden="true">
@@ -662,6 +766,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                           sortBy === 'createdAt' ? 'admin-sort-btn is-active' : 'admin-sort-btn'
                         }
                         onClick={() => handleSortChange('createdAt')}
+                        disabled={cooldownActive}
                       >
                         {dict.admin.columnCreated}
                         <span className="admin-sort-indicator" aria-hidden="true">
@@ -676,6 +781,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                           sortBy === 'updatedAt' ? 'admin-sort-btn is-active' : 'admin-sort-btn'
                         }
                         onClick={() => handleSortChange('updatedAt')}
+                        disabled={cooldownActive}
                       >
                         {dict.admin.columnUpdated}
                         <span className="admin-sort-indicator" aria-hidden="true">
@@ -696,16 +802,22 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                             initials={companyInitials(company.name)}
                             size="sm"
                           />
-                          <span className="admin-company-name">{company.name}</span>
+                          <Link
+                            href={`/admin/companies/${company.id}`}
+                            className="admin-company-name admin-company-link"
+                            onClick={saveListScroll}
+                          >
+                            {company.name}
+                          </Link>
                         </div>
                       </td>
                       <td className="admin-col-status">
                         <Badge
-                          tone={statusTone(company.status)}
+                          tone={companyStatusTone(company.status)}
                           className="admin-status-badge"
                           data-status={company.status}
                         >
-                          {statusLabel(company.status, dict)}
+                          {companyStatusLabel(company.status, dict.admin)}
                         </Badge>
                       </td>
                       <td className="admin-col-date">
@@ -730,14 +842,20 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                     size="sm"
                   />
                   <div className="admin-mobile-item-body">
-                    <p className="admin-company-name">{company.name}</p>
+                    <Link
+                      href={`/admin/companies/${company.id}`}
+                      className="admin-company-name admin-company-link admin-company-link-mobile"
+                      onClick={saveListScroll}
+                    >
+                      {company.name}
+                    </Link>
                     <div className="admin-mobile-item-meta">
                       <Badge
-                        tone={statusTone(company.status)}
+                        tone={companyStatusTone(company.status)}
                         className="admin-status-badge"
                         data-status={company.status}
                       >
-                        {statusLabel(company.status, dict)}
+                        {companyStatusLabel(company.status, dict.admin)}
                       </Badge>
                       <span className="admin-mobile-item-date">
                         <span className="admin-sr-only">{dict.admin.columnCreated}: </span>
@@ -770,7 +888,7 @@ export function AdminCompaniesPage({ client }: AdminCompaniesPageProps) {
                         .replace('{current}', String(current))
                         .replace('{total}', String(total)),
                   }}
-                  disabled={loading}
+                  disabled={loading || cooldownActive}
                 />
               </div>
             )}
