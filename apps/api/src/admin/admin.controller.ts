@@ -4,11 +4,13 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { RequirePermission } from '../common/permissions.decorator.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
 import { AdminService } from './admin.service.js';
 import { CompanyModerationReasonDto } from './dto/company-moderation-reason.dto.js';
 import {
@@ -20,6 +22,7 @@ import { SuspendCompanyDto } from './dto/suspend-company.dto.js';
 
 @Controller('admin/companies')
 @RequirePermission('dealer:moderate', { scope: 'platform' })
+@UseGuards(AdminRateLimitGuard)
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
 

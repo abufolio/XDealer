@@ -6,11 +6,13 @@ import {
   Param,
   ParseUUIDPipe,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { RequirePermission } from '../common/permissions.decorator.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
 import { AdminCompaniesReadService } from './admin-companies-read.service.js';
 import type {
   DealerCompanyDetailEnvelope,
@@ -27,6 +29,7 @@ import { ListDealerCompaniesQueryDto } from './dto/list-dealer-companies-query.d
  */
 @Controller('admin/companies')
 @RequirePermission('dealer:read', { scope: 'platform' })
+@UseGuards(AdminRateLimitGuard)
 export class AdminCompaniesReadController {
   constructor(
     @Inject(AdminCompaniesReadService)

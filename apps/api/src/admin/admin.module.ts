@@ -1,7 +1,16 @@
 import { Module } from '@nestjs/common';
 
 import { AuditModule } from '../audit/audit.module.js';
+import { CLOCK, systemClock } from '../common/clock.js';
+import { APP_CONFIG } from '../config/config.module.js';
+import type { AppConfig } from '../config/env.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
+import {
+  ADMIN_RATE_LIMITER,
+  createAdminRateLimiter,
+  type AdminRateLimiter,
+} from './admin-rate-limiter.js';
 import { AdminMembershipGrantCleanup } from './admin.membership-grant-cleanup.js';
 import { AdminCompaniesReadController } from './admin-companies-read.controller.js';
 import { AdminCompaniesReadService } from './admin-companies-read.service.js';
@@ -27,6 +36,14 @@ import { PlatformOperatorBootstrapService } from './platform-operator.bootstrap.
   imports: [PrismaModule, AuditModule],
   controllers: [AdminController, AdminCompaniesReadController],
   providers: [
+    { provide: CLOCK, useValue: systemClock },
+    {
+      provide: ADMIN_RATE_LIMITER,
+      inject: [APP_CONFIG, CLOCK],
+      useFactory: (config: AppConfig, clock: () => Date): AdminRateLimiter =>
+        createAdminRateLimiter(config, clock),
+    },
+    AdminRateLimitGuard,
     AdminRepository,
     AdminService,
     AdminCompaniesReadService,
