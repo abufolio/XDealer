@@ -6,8 +6,6 @@ import { BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
 
-import { RateLimitedException } from '../common/rate-limit.exception.js';
-
 import { CLOCK, type Clock } from '../common/clock.js';
 import { canonicalUuid } from '../common/uuid.js';
 
@@ -16,14 +14,16 @@ import { AuditActorType } from '../generated/prisma/enums.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import { normalizePhone } from './phone-normalization.js';
 import { TelegramAuthChallengeRepository } from './telegram-auth-challenge.repository.js';
+import {
+  InMemoryTelegramChallengeRateLimiter,
+  type TelegramChallengeRateLimiter,
+} from './telegram-challenge-rate-limiter.js';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const CHALLENGE_RATE_LIMIT = 5;
-const CHALLENGE_RATE_WINDOW_MS = 60_000;
 
 @Injectable()
 export class TelegramAuthService {
-  private readonly challengeBuckets = new Map<string, number[]>();
+  private readonly rateLimiter: TelegramChallengeRateLimiter;
 
   constructor(
     @Inject(TelegramAuthChallengeRepository)
@@ -32,26 +32,9 @@ export class TelegramAuthService {
     private readonly credentials: CredentialIssuanceService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
-  ) {}
-
-  private consumeChallengeRateLimit(phone: string): void {
-    const key = createHash('sha256').update(phone).digest('hex');
-    const now = this.now().getTime();
-    const cutoff = now - CHALLENGE_RATE_WINDOW_MS;
-    const current = (this.challengeBuckets.get(key) ?? []).filter(
-      (timestamp) => timestamp > cutoff,
-    );
-    if (current.length >= CHALLENGE_RATE_LIMIT) {
-      this.challengeBuckets.set(key, current);
-      const oldest = current[0] ?? now;
-      const retryAfterSeconds = Math.max(
-        1,
-        Math.ceil((oldest + CHALLENGE_RATE_WINDOW_MS - now) / 1000),
-      );
-      throw new RateLimitedException(retryAfterSeconds);
-    }
-    current.push(now);
-    this.challengeBuckets.set(key, current);
+    rateLimiter?: TelegramChallengeRateLimiter,
+  ) {
+    this.rateLimiter = rateLimiter ?? new InMemoryTelegramChallengeRateLimiter(() => this.clock());
   }
 
   private now(): Date {
@@ -84,7 +67,7 @@ export class TelegramAuthService {
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     }
 
-    this.consumeChallengeRateLimit(phone);
+    await this.rateLimiter.consume(phone);
 
     const now = this.now();
     const id = canonicalUuid(randomUUID())!;

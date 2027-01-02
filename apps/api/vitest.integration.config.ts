@@ -12,6 +12,7 @@ export default defineConfig({
       'src/admin/admin-backend-acceptance.pg.test.ts',
       'src/auth/otp.pg.test.ts',
       'src/auth/otp-rate-limit.pg.test.ts',
+      'src/auth/telegram-challenge-rate-limit.pg.test.ts',
       'src/dealer-offers/dealer-offers.pg.test.ts',
       'src/companies/companies.pg.test.ts',
       'src/store-search/store-search.pg.test.ts',

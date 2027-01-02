@@ -32,6 +32,8 @@ import { OtpCleanupService } from './otp-cleanup.service.js';
 import { OtpRepository } from './otp.repository.js';
 import { TelegramAuthChallengeRepository } from './telegram-auth-challenge.repository.js';
 import { TelegramAuthService } from './telegram-auth.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { createTelegramChallengeRateLimiter, TELEGRAM_CHALLENGE_RATE_LIMITER } from './telegram-challenge-rate-limiter.js';
 import { OTP_RATE_LIMITER, createOtpRateLimiter, type OtpRateLimiter } from './otp-rate-limiter.js';
 import { OtpAuthService } from './otp.service.js';
 import { Ed25519AccessTokenVerifier } from './ed25519-access-token-verifier.js';
@@ -112,7 +114,30 @@ export class AuthModule {
         SessionRepository,
         OtpRepository,
         TelegramAuthChallengeRepository,
-        TelegramAuthService,
+        {
+          provide: TELEGRAM_CHALLENGE_RATE_LIMITER,
+          inject: [PrismaService],
+          useFactory: (prisma: PrismaService): unknown =>
+            createTelegramChallengeRateLimiter(getConfig(), prisma),
+        },
+        {
+          provide: TelegramAuthService,
+          inject: [TelegramAuthChallengeRepository, CredentialIssuanceService, AuditService, CLOCK, TELEGRAM_CHALLENGE_RATE_LIMITER],
+          useFactory: (
+            repository: TelegramAuthChallengeRepository,
+            credentials: CredentialIssuanceService,
+            audit: AuditService,
+            clock: Clock,
+            rateLimiter: unknown,
+          ): TelegramAuthService =>
+            new TelegramAuthService(
+              repository,
+              credentials,
+              audit,
+              clock,
+              rateLimiter as never,
+            ),
+        },
         {
           provide: OTP_RATE_LIMITER,
           inject: [PrismaService],

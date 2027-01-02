@@ -19,6 +19,7 @@ function uuid(n: number): string {
 }
 
 const NEW_CHECKS: Array<{ name: string; table: string }> = [
+  { name: 'telegram_auth_challenges_status_check', table: 'telegram_auth_challenges' },
   { name: 'telegram_chats_language_check', table: 'telegram_chats' },
   { name: 'telegram_chats_block_timestamp_check', table: 'telegram_chats' },
   { name: 'telegram_chats_unlinked_pair_check', table: 'telegram_chats' },
@@ -261,7 +262,7 @@ describe('Telegram Phase 1B.1 schema PostgreSQL integration', () => {
       expect(byName.get('telegram_webhook_updates.fencing_token')?.column_default).toBe('0');
     });
 
-    it('has all 15 new CHECK constraints valid and exact 17 previous CHECK constraints preserved', async () => {
+    it('has all 16 new CHECK constraints valid and exact 17 previous CHECK constraints preserved', async () => {
       const result = await pool.query<CatalogRow>(
         `SELECT con.conname, rel.relname AS tablename, con.convalidated, pg_get_constraintdef(con.oid) AS definition
            FROM pg_constraint con
@@ -276,7 +277,7 @@ describe('Telegram Phase 1B.1 schema PostgreSQL integration', () => {
         expect(row?.tablename).toBe(expected.table);
         expect(row?.convalidated).toBe(true);
       }
-      expect(result.rows).toHaveLength(32);
+      expect(result.rows).toHaveLength(33);
       const lease = byName.get('telegram_webhook_updates_lease_pair_check')?.definition ?? '';
       expect(lease).toContain("status");
       expect(lease).toContain('lease_owner');

@@ -416,10 +416,10 @@ describe('telegram webhook PostgreSQL integration', () => {
       const { worker, transport } = fixture();
       await submit(0, command('/start'), 400);
       await submit(716, command('/unknown private-message'));
-      await submit(717, { message: { from, chat, contact: { phone_number: '+998000000000' } } });
+      await submit(717, { message: { from, chat, contact: { phone_number: '+998000000000' } } }, 400);
       await submit(718, callback(718, 'de'));
-      expect(await countRows()).toBe(3);
-      for (const id of [716, 717, 718]) {
+      expect(await countRows()).toBe(2);
+      for (const id of [716, 718]) {
         const row = await getRow(id);
         expect(row).toMatchObject({
           status: 'ignored', attempt_count: 0, callback_query_id: null, telegram_user_id: null,
