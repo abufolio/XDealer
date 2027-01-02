@@ -524,6 +524,12 @@ export const uz = {
     refreshStatus: 'Holatni yangilash',
     refreshFailedTitle: 'Amal bajarildi, lekin ma’lumotlar yangilanmadi',
     refreshFailedDescription: 'Amal qabul qilindi. So‘nggi holatni ko‘rish uchun ma’lumotlarni qayta yuklang.',
+    conflictRefreshFailedTitle: 'Diler holati yangilanmadi',
+    conflictRefreshFailedDescription:
+      'Amal ziddiyat bilan qaytarildi, lekin so‘nggi holatni yuklab bo‘lmadi. Davom etishdan oldin ma’lumotlarni qayta yuklang.',
+    statusStale:
+      'Joriy holat eskirgan bo‘lishi mumkin. Moderatsiya amallari ma’lumotlar yangilanmaguncha bloklangan.',
+    dialogTargetLabel: 'Diler',
   },
   storeSearch: {
     title: 'Mahsulot qidirish',

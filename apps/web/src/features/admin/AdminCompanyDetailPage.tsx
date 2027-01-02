@@ -146,6 +146,8 @@ function reasonErrorFromApi(error: ApiError, dict: AdminDictionary): string | nu
 
 interface ActionDialogState {
   readonly action: AdminModerationAction;
+  readonly targetId: string;
+  readonly targetName: string;
   readonly reason: string;
   readonly reasonError: string | null;
   readonly submitting: boolean;
@@ -189,6 +191,13 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
   const [unknownOutcome, setUnknownOutcome] = useState(false);
   const [dialog, setDialog] = useState<ActionDialogState | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+
+  // A confirmed mutation (success or conflict) whose canonical refetch failed
+  // leaves the displayed company status unverified. Block every further
+  // moderation entry point until a canonical refresh succeeds.
+  const stateUncertain =
+    refreshError !== null && (successMessage !== null || conflictNotice);
+  const actionsBlocked = unknownOutcome || stateUncertain;
 
   const fetchSeqRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -283,6 +292,13 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
       moderationHeadingRef.current?.focus();
     }
   }, [successMessage]);
+
+  // A dialog captured for one dealer must not outlive that dealer's view.
+  useEffect(() => {
+    if (dialog !== null && (company === null || company.id !== dialog.targetId)) {
+      setDialog(null);
+    }
+  }, [dialog, company]);
 
   const loadDetail = useCallback(async () => {
     if (!canRead || !companyIdValid || isFetchBlocked()) {
@@ -387,20 +403,22 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
 
   const openActionDialog = useCallback(
     (action: AdminModerationAction) => {
-      if (!canModerate || unknownOutcome) {
+      if (!canModerate || actionsBlocked || loading || company === null) {
         return;
       }
       setSuccessMessage(null);
       setConflictNotice(false);
       setDialog({
         action,
+        targetId: company.id,
+        targetName: company.name,
         reason: '',
         reasonError: null,
         submitting: false,
         error: null,
       });
     },
-    [canModerate, unknownOutcome],
+    [actionsBlocked, canModerate, company, loading],
   );
 
   const handleDialogClose = useCallback(() => {
@@ -425,7 +443,11 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
     if (submittingRef.current) {
       return;
     }
-    if (unknownOutcome || isMutationBlocked()) {
+    if (actionsBlocked || loading || isMutationBlocked()) {
+      return;
+    }
+    if (dialog.targetId !== company.id || companyIdRef.current !== dialog.targetId) {
+      setDialog(null);
       return;
     }
     const action = dialog.action;
@@ -454,7 +476,7 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
       return;
     }
 
-    const targetId = company.id;
+    const targetId = dialog.targetId;
     const requestedRouteId = companyId;
     const generation = sessionStore.getGeneration();
     const seq = mutationSeqRef.current + 1;
@@ -571,7 +593,8 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
     companyId,
     client,
     dict.admin,
-    unknownOutcome,
+    actionsBlocked,
+    loading,
     isMutationBlocked,
     startMutationCooldown,
   ]);
@@ -726,8 +749,8 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
         />
         <div className="admin-detail-heading">
           <p className="admin-detail-eyebrow">{dict.admin.fieldTypeDealer}</p>
-          <h1 className="admin-page-title admin-detail-title">{company.name}</h1>
-          <div className="admin-detail-header-meta">
+          <div className="admin-detail-title-row">
+            <h1 className="admin-page-title admin-detail-title">{company.name}</h1>
             <Badge
               tone={statusTone}
               className="admin-status-badge"
@@ -736,6 +759,11 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
               {statusText}
             </Badge>
           </div>
+          {actionsBlocked && (
+            <p className="admin-detail-stale" role="status">
+              {dict.admin.statusStale}
+            </p>
+          )}
         </div>
       </header>
 
@@ -743,7 +771,7 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
         <Alert tone="success" title={successMessage} />
       )}
 
-      {conflictNotice && (
+      {conflictNotice && refreshError === null && (
         <Alert tone="warning" title={dict.admin.conflictTitle}>
           <p>{dict.admin.conflictDescription}</p>
         </Alert>
@@ -769,73 +797,57 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
           title={
             successMessage !== null
               ? dict.admin.refreshFailedTitle
-              : dict.admin.detailErrorTitle
+              : conflictNotice
+                ? dict.admin.conflictRefreshFailedTitle
+                : dict.admin.detailErrorTitle
           }
         >
           <p>
             {successMessage !== null
               ? dict.admin.refreshFailedDescription
-              : refreshErrorDescription}
+              : conflictNotice
+                ? dict.admin.conflictRefreshFailedDescription
+                : refreshErrorDescription}
           </p>
-          {successMessage !== null && <p>{refreshErrorDescription}</p>}
+          {(successMessage !== null || conflictNotice) && (
+            <p>{refreshErrorDescription}</p>
+          )}
           <button
             type="button"
             className="admin-btn admin-btn-secondary"
             onClick={handleReload}
-            disabled={fetchCooldownActive}
+            disabled={loading || fetchCooldownActive}
           >
             {dict.admin.retry}
           </button>
         </Alert>
       )}
 
-      <div className="admin-detail-grid">
-        <section className="admin-panel" aria-labelledby="admin-detail-general-title">
-          <div className="admin-panel-header">
-            <h2 id="admin-detail-general-title" className="admin-panel-title">
-              {dict.admin.sectionGeneral}
-            </h2>
-          </div>
-          <dl className="admin-detail-fields">
-            <DetailField label={dict.admin.fieldName}>{company.name}</DetailField>
-            <DetailField label={dict.admin.fieldType}>
-              {dict.admin.fieldTypeDealer}
-            </DetailField>
-            <DetailField label={dict.admin.fieldStatus}>
-              <Badge
-                tone={statusTone}
-                className="admin-status-badge"
-                data-status={status}
-              >
-                {statusText}
-              </Badge>
-            </DetailField>
-          </dl>
-        </section>
-
-        <section className="admin-panel" aria-labelledby="admin-detail-registration-title">
-          <div className="admin-panel-header">
-            <h2 id="admin-detail-registration-title" className="admin-panel-title">
-              {dict.admin.sectionRegistration}
-            </h2>
-          </div>
-          <dl className="admin-detail-fields">
-            <DetailField label={dict.admin.fieldPhone}>
-              {company.maskedPhone ?? '—'}
-            </DetailField>
-            <DetailField label={dict.admin.fieldStir}>
-              {company.maskedStir ?? '—'}
-            </DetailField>
-            <DetailField label={dict.admin.fieldCreated}>
-              {formatDateTime(company.createdAt, locale)}
-            </DetailField>
-            <DetailField label={dict.admin.fieldUpdated}>
-              {formatDateTime(company.updatedAt, locale)}
-            </DetailField>
-          </dl>
-          <p className="admin-detail-masked-note">{dict.admin.maskedNote}</p>
-        </section>
-      </div>
+      <section
+        className="admin-panel admin-detail-info"
+        aria-labelledby="admin-detail-general-title"
+      >
+        <div className="admin-panel-header">
+          <h2 id="admin-detail-general-title" className="admin-panel-title">
+            {dict.admin.sectionGeneral}
+          </h2>
+        </div>
+        <dl className="admin-detail-fields">
+          <DetailField label={dict.admin.fieldPhone}>
+            {company.maskedPhone ?? '—'}
+          </DetailField>
+          <DetailField label={dict.admin.fieldStir}>
+            {company.maskedStir ?? '—'}
+          </DetailField>
+          <DetailField label={dict.admin.fieldCreated}>
+            {formatDateTime(company.createdAt, locale)}
+          </DetailField>
+          <DetailField label={dict.admin.fieldUpdated}>
+            {formatDateTime(company.updatedAt, locale)}
+          </DetailField>
+        </dl>
+        <p className="admin-detail-masked-note">{dict.admin.maskedNote}</p>
+      </section>
 
       <section className="admin-panel admin-moderation-panel" aria-labelledby="admin-moderation-title">
         <div className="admin-panel-header">
@@ -852,6 +864,8 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
 
         {!canModerate ? (
           <p className="admin-moderation-readonly">{dict.admin.moderationReadOnly}</p>
+        ) : stateUncertain ? (
+          <Alert tone="warning" title={dict.admin.statusStale} />
         ) : validActions.length === 0 ? (
           <p className="admin-moderation-readonly">{dict.admin.moderationNoActions}</p>
         ) : (
@@ -869,7 +883,7 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
                       : 'admin-btn admin-btn-primary'
                   }
                   onClick={() => openActionDialog(action)}
-                  disabled={unknownOutcome || loading}
+                  disabled={actionsBlocked || loading}
                   data-action={action}
                 >
                   <AdminIcon name={meta.icon} size={17} />
@@ -925,6 +939,12 @@ export function AdminCompanyDetailPage({ companyId, client }: AdminCompanyDetail
       >
         {dialog !== null && dialogMeta !== null && (
           <div className="admin-moderation-dialog">
+            <div className="admin-dialog-target">
+              <span className="admin-dialog-target-label">
+                {dict.admin.dialogTargetLabel}
+              </span>
+              <span className="admin-dialog-target-name">{dialog.targetName}</span>
+            </div>
             {dialogMeta.requiresReason && (
               <Field
                 label={dict.admin.reasonLabel}

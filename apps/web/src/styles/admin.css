@@ -2189,7 +2189,7 @@
   align-items: center;
   align-self: flex-start;
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   color: var(--admin-muted);
   font-size: 13.5px;
   font-weight: 600;
@@ -2223,15 +2223,43 @@
 
 .admin-detail-header {
   display: flex;
-  align-items: flex-start;
+  flex-direction: row;
+  align-items: center;
   gap: var(--admin-space-4);
+  padding: var(--admin-space-5);
 }
 
 .admin-detail-heading {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
+}
+
+.admin-detail-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.admin-detail-title-row .admin-detail-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.admin-detail-title-row .admin-status-badge {
+  flex: 0 0 auto;
+}
+
+.admin-detail-stale {
+  margin-top: 2px;
+  color: var(--admin-warning);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .admin-detail-eyebrow {
@@ -2263,18 +2291,23 @@
   align-items: start;
 }
 
+.admin-detail-info {
+  padding: var(--admin-space-5);
+}
+
 .admin-detail-fields {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--admin-space-6);
   margin: 0;
 }
 
 .admin-detail-field {
   display: grid;
-  grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.4fr);
+  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.4fr);
   gap: 12px;
   align-items: start;
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid var(--admin-border);
 }
 
@@ -2365,6 +2398,34 @@
   margin-top: 12px;
 }
 
+.admin-dialog-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e4e7ec;
+  border-radius: 8px;
+  background: #f8f9f6;
+}
+
+.admin-dialog-target-label {
+  color: #475467;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.admin-dialog-target-name {
+  color: #101828;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* Dialog is portaled outside .admin-root, so give it the admin tokens. */
 .ui-dialog.admin-moderation-dialog {
   --admin-surface: #ffffff;
@@ -2437,18 +2498,59 @@
   }
 }
 
+@media (max-width: 700px) {
+  .admin-detail-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 560px) {
   .admin-detail-page {
     gap: var(--admin-space-4);
   }
 
+  .admin-detail-topbar {
+    gap: 0;
+  }
+
+  .admin-detail-page .admin-breadcrumb-list {
+    flex-wrap: nowrap;
+  }
+
+  .admin-detail-page .admin-breadcrumb-item {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .admin-detail-page .admin-breadcrumb-item:last-child {
+    flex: 1 1 0;
+    overflow: hidden;
+  }
+
+  .admin-detail-page .admin-breadcrumb-current {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .admin-detail-header {
+    align-items: flex-start;
     gap: 12px;
+    padding: var(--admin-space-4);
   }
 
   .admin-detail-header .ui-company-logo-lg {
     width: 52px;
     height: 52px;
+  }
+
+  .admin-detail-info {
+    padding: var(--admin-space-4);
+  }
+
+  .admin-detail-fields {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .admin-detail-field {

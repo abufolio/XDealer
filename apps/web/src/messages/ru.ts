@@ -523,6 +523,12 @@ export const ru: Dictionary = {
     refreshStatus: 'Обновить статус',
     refreshFailedTitle: 'Действие выполнено, но данные не обновились',
     refreshFailedDescription: 'Действие принято. Загрузите данные снова, чтобы увидеть актуальный статус.',
+    conflictRefreshFailedTitle: 'Статус дилера не обновился',
+    conflictRefreshFailedDescription:
+      'Действие вернуло конфликт, но последнее состояние загрузить не удалось. Обновите данные перед продолжением.',
+    statusStale:
+      'Текущий статус может быть устаревшим. Действия модерации заблокированы до обновления данных.',
+    dialogTargetLabel: 'Дилер',
   },
   storeSearch: {
     title: 'Поиск товаров',
