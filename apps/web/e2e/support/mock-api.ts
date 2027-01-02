@@ -305,7 +305,7 @@ function compileKey(key: string): { method: string; pattern: RegExp } {
   return { method: method.toUpperCase(), pattern: new RegExp(`^${escaped}$`) };
 }
 
-function defaultHandlers(getState: () => { companies: readonly unknown[]; offers: readonly unknown[] }): Record<string, MockHandler> {
+function defaultHandlers(getState: () => { companies: unknown[]; offers: unknown[] }): Record<string, MockHandler> {
   return {
     'POST /auth/otp/request': () => json({ data: { expiresIn: 300 } }),
     'POST /auth/otp/verify': () => json({ data: { grant: 'mock-grant', expiresIn: 120 } }),
@@ -374,13 +374,128 @@ function defaultHandlers(getState: () => { companies: readonly unknown[]; offers
     'GET /companies/:id/products/:productId/offers': () =>
       errorReply(404, 'RESOURCE_NOT_FOUND'),
     'GET /products': () => json(pageEnvelope([productView()])),
-    'GET /companies/:id/offers': () => json(pageEnvelope(getState().offers)),
-    'POST /companies/:id/offers': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'GET /companies/:id/offers/:offerId': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'PATCH /companies/:id/offers/:offerId': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/confirm': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/archive': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
-    'POST /companies/:id/offers/:offerId/contact': () => errorReply(404, 'RESOURCE_NOT_FOUND'),
+    'GET /companies/:id/offers': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const items = getState().offers.filter(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      return json(pageEnvelope(items));
+    },
+    'GET /companies/:id/offers/:offerId': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const found = getState().offers.find(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      return found === undefined ? errorReply(404, 'RESOURCE_NOT_FOUND') : json({ data: found });
+    },
+    'POST /companies/:id/offers': ({ path, request }) => {
+      const companyId = path.split('/')[2];
+      const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const product = productView();
+      const created = dealerOfferView({
+        id: crypto.randomUUID(),
+        companyId,
+        productId: body['productId'],
+        productName: product.name,
+        price: body['price'],
+        sellingUnit: body['sellingUnit'],
+        packQuantity: body['packQuantity'] ?? null,
+        minOrderQty: body['minOrderQty'],
+        availabilityStatus: body['availabilityStatus'],
+        priceValidUntil: body['priceValidUntil'] ?? null,
+        status: 'active',
+        freshness: 'fresh',
+        lastConfirmedAt: MOCK_NOW,
+      });
+      (getState().offers as unknown[]).push(created);
+      return json({ data: created }, 201);
+    },
+    'PATCH /companies/:id/offers/:offerId': ({ path, request }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
+      const updated = { ...(offers[index] as Record<string, unknown>), ...body, updatedAt: MOCK_NOW };
+      offers[index] = updated;
+      return json({ data: updated });
+    },
+    'POST /companies/:id/offers/:offerId/confirm': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const updated = {
+        ...(offers[index] as Record<string, unknown>),
+        lastConfirmedAt: MOCK_NOW,
+        freshness: 'fresh',
+        updatedAt: MOCK_NOW,
+      };
+      offers[index] = updated;
+      return json({ data: updated }, 201);
+    },
+    'POST /companies/:id/offers/:offerId/archive': ({ path }) => {
+      const companyId = path.split('/')[2];
+      const offerId = path.split('/')[4];
+      const offers = getState().offers as unknown[];
+      const index = offers.findIndex(
+        (item) =>
+          typeof item === 'object' &&
+          item !== null &&
+          (item as Record<string, unknown>)['id'] === offerId &&
+          (item as Record<string, unknown>)['companyId'] === companyId,
+      );
+      if (index < 0) {
+        return errorReply(404, 'RESOURCE_NOT_FOUND');
+      }
+      const updated = {
+        ...(offers[index] as Record<string, unknown>),
+        status: 'archived',
+        updatedAt: MOCK_NOW,
+      };
+      offers[index] = updated;
+      return json({ data: updated }, 201);
+    },
+    'POST /companies/:id/offers/:offerId/contact': ({ path, request }) => {
+      const offerId = path.split('/')[4];
+      const body = JSON.parse(request.postData() ?? '{}') as { channel?: string };
+      return json(
+        {
+          data: contactInitiation({
+            offerId,
+            channel: body.channel ?? 'phone',
+            destination: body.channel === 'telegram' ? 'dealer_contact' : '+998900000002',
+          }),
+        },
+        201,
+      );
+    },
   };
 }
 
@@ -392,8 +507,8 @@ export async function installMockApi(
   page: Page,
   config: MockApiConfig = {},
 ): Promise<MockApi> {
-  const state: { companies: readonly unknown[]; offers: readonly unknown[] } = {
-    companies: config.companies ?? [storeCompany(), dealerCompany()],
+  const state: { companies: unknown[]; offers: unknown[] } = {
+    companies: [...(config.companies ?? [storeCompany(), dealerCompany()])] as unknown[],
     offers: [dealerOfferView()],
   };
   const requests: RecordedRequest[] = [];
@@ -485,10 +600,10 @@ export async function installMockApi(
       addHandler(key, handler);
     },
     setCompanies(companies: readonly unknown[]): void {
-      state.companies = companies;
+      state.companies = [...companies] as unknown[];
     },
     setOffers(offers: readonly unknown[]): void {
-      state.offers = offers;
+      state.offers = [...offers] as unknown[];
     },
   };
 }
