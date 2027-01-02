@@ -109,17 +109,29 @@ export function createTelegramCommandHandler(
       }
       case 'command.start.auth': {
         const identity = { telegramChatId: chatId, telegramUserId: userId };
-        await chatRepository.recordInteraction(identity, tx);
+        const chat = await chatRepository.recordInteraction(identity, tx);
+        const locale: TelegramLocale = chat?.language === 'ru' ? 'ru' : 'uz-Latn';
         if (authService !== undefined) {
-          await authService.attachTelegramIdentity({
-            challengeId: event.challengeId,
-            telegramUserId: BigInt(userId),
-            telegramChatId: BigInt(chatId),
-          });
+          try {
+            await authService.attachTelegramIdentity({
+              challengeId: event.challengeId,
+              telegramUserId: BigInt(userId),
+              telegramChatId: BigInt(chatId),
+            });
+          } catch (error) {
+            if (!(error instanceof UnauthorizedException) && !(error instanceof BadRequestException)) {
+              throw error;
+            }
+            const message: TelegramSendMessageRequest = {
+              chatId,
+              text: getPhase1bMessage('authRequestExpired', locale),
+            };
+            return { replyPlan: { kind: 'sendMessage', message } };
+          }
         }
         const message: TelegramSendMessageRequest = {
           chatId,
-          text: 'Please share your contact to continue.',
+          text: getPhase1bMessage('contactRequest', locale),
           replyKeyboard: { requestContact: true },
         };
         return { replyPlan: { kind: 'sendMessage', message } };
@@ -128,6 +140,9 @@ export function createTelegramCommandHandler(
         if (authService === undefined) {
           return { replyPlan: { kind: 'none' } };
         }
+        const identity = { telegramChatId: chatId, telegramUserId: userId };
+        const chat = await chatRepository.recordInteraction(identity, tx);
+        const locale: TelegramLocale = chat?.language === 'ru' ? 'ru' : 'uz-Latn';
         try {
           await authService.recordContact({
             telegramUserId: BigInt(userId),
@@ -138,15 +153,19 @@ export function createTelegramCommandHandler(
           if (!(error instanceof UnauthorizedException) && !(error instanceof BadRequestException)) {
             throw error;
           }
+          const code =
+            (error as unknown as { response?: { code?: unknown } })?.response?.code ??
+            (error as { code?: unknown })?.code;
+          const key = code === 'AUTH_CHALLENGE_EXPIRED' ? 'authRequestExpired' : 'contactRejected';
           const message: TelegramSendMessageRequest = {
             chatId,
-            text: 'Contact was not accepted. Please try again. / Контакт не принят. Повторите попытку.',
+            text: getPhase1bMessage(key, locale),
           };
           return { replyPlan: { kind: 'sendMessage', message } };
         }
         const message: TelegramSendMessageRequest = {
           chatId,
-          text: 'Contact received. Return to the browser to continue.',
+          text: getPhase1bMessage('contactConfirmed', locale),
         };
         return { replyPlan: { kind: 'sendMessage', message } };
       }

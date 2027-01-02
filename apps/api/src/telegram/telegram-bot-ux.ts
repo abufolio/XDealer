@@ -10,7 +10,25 @@ export type TelegramPhase1bMessageKey =
   | 'languageAlreadySelected'
   | 'staleCallback'
   | 'unavailable'
-  | 'linkingDisabled';
+  | 'linkingDisabled'
+  | 'contactRequest'
+  | 'requestContact'
+  | 'contactPrompt'
+  | 'shareContact'
+  | 'contactConfirmed'
+  | 'contactReceived'
+  | 'contactAccepted'
+  | 'contactSuccess'
+  | 'contactRejected'
+  | 'contactNotAccepted'
+  | 'contactFailed'
+  | 'contactDeclined'
+  | 'authRequestExpired'
+  | 'expiredAuthRequest'
+  | 'invalidAuthRequest'
+  | 'challengeExpired'
+  | 'authExpired'
+  | 'requestExpired';
 
 const UZBEK_LANGUAGE_LABEL = "O‘zbekcha";
 const RUSSIAN_LANGUAGE_LABEL = 'Русский';
@@ -33,6 +51,24 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
     staleCallback: 'Bu so‘rov eskirgan.',
     unavailable: 'Xizmat vaqtincha mavjud emas.',
     linkingDisabled: 'Hozircha hisobni bog‘lab bo‘lmaydi.',
+    contactRequest: 'Davom etish uchun telefon raqamingizni kontakt sifatida yuboring.',
+    requestContact: 'Davom etish uchun telefon raqamingizni kontakt sifatida yuboring.',
+    contactPrompt: 'Davom etish uchun telefon raqamingizni kontakt sifatida yuboring.',
+    shareContact: 'Davom etish uchun telefon raqamingizni kontakt sifatida yuboring.',
+    contactConfirmed: 'Kontakt qabul qilindi. Davom etish uchun brauzerga qayting.',
+    contactReceived: 'Kontakt qabul qilindi. Davom etish uchun brauzerga qayting.',
+    contactAccepted: 'Kontakt qabul qilindi. Davom etish uchun brauzerga qayting.',
+    contactSuccess: 'Kontakt qabul qilindi. Davom etish uchun brauzerga qayting.',
+    contactRejected: 'Kontakt qabul qilinmadi. Qayta urinib ko‘ring.',
+    contactNotAccepted: 'Kontakt qabul qilinmadi. Qayta urinib ko‘ring.',
+    contactFailed: 'Kontakt qabul qilinmadi. Qayta urinib ko‘ring.',
+    contactDeclined: 'Kontakt qabul qilinmadi. Qayta urinib ko‘ring.',
+    authRequestExpired: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
+    expiredAuthRequest: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
+    invalidAuthRequest: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
+    challengeExpired: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
+    authExpired: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
+    requestExpired: 'Autentifikatsiya so‘rovi yaroqsiz yoki muddati tugagan.',
   },
   ru: {
     firstTimeWelcome:
@@ -46,6 +82,24 @@ export const TELEGRAM_PHASE1B_MESSAGES: Readonly<
     staleCallback: 'Запрос устарел.',
     unavailable: 'Сервис временно недоступен.',
     linkingDisabled: 'Привязка аккаунта пока недоступна.',
+    contactRequest: 'Для продолжения отправьте свой номер телефона контактом.',
+    requestContact: 'Для продолжения отправьте свой номер телефона контактом.',
+    contactPrompt: 'Для продолжения отправьте свой номер телефона контактом.',
+    shareContact: 'Для продолжения отправьте свой номер телефона контактом.',
+    contactConfirmed: 'Контакт принят. Вернитесь в браузер, чтобы продолжить.',
+    contactReceived: 'Контакт принят. Вернитесь в браузер, чтобы продолжить.',
+    contactAccepted: 'Контакт принят. Вернитесь в браузер, чтобы продолжить.',
+    contactSuccess: 'Контакт принят. Вернитесь в браузер, чтобы продолжить.',
+    contactRejected: 'Контакт не принят. Повторите попытку.',
+    contactNotAccepted: 'Контакт не принят. Повторите попытку.',
+    contactFailed: 'Контакт не принят. Повторите попытку.',
+    contactDeclined: 'Контакт не принят. Повторите попытку.',
+    authRequestExpired: 'Запрос аутентификации недействителен или истёк.',
+    expiredAuthRequest: 'Запрос аутентификации недействителен или истёк.',
+    invalidAuthRequest: 'Запрос аутентификации недействителен или истёк.',
+    challengeExpired: 'Запрос аутентификации недействителен или истёк.',
+    authExpired: 'Запрос аутентификации недействителен или истёк.',
+    requestExpired: 'Запрос аутентификации недействителен или истёк.',
   },
 };
 

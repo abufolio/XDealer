@@ -132,11 +132,11 @@ export class TelegramAuthService {
     }
     const now = this.now();
     await this.repository.transaction(async (tx) => {
-      await this.repository.supersedePendingForTelegram(tx, input.telegramUserId, id, now);
       const updated = await this.repository.attachTelegramIdentity(tx, id, input.telegramUserId, input.telegramChatId, now);
       if (updated === 0) {
         throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
       }
+      await this.repository.supersedePendingForTelegram(tx, input.telegramUserId, id, now);
     });
   }
 
@@ -291,6 +291,15 @@ export class TelegramAuthService {
     }
 
     const now = this.now();
+    // Transaction outcome contract for complete():
+    // - Committed domain failure states (challenge marked failed/expired,
+    //   sanitized audit records) commit when the transaction returns normally.
+    // - User creation, session/refresh-token issuance, identity binding and
+    //   credential issuance occur only after all final checks and successful
+    //   challenge consumption. Any throw (including infrastructure or issuance
+    //   failures) rolls back challenge consumption, user creation and identity
+    //   binding. Logical conflicts return normally after marking the challenge
+    //   failed, so their audit records commit.
     const outcome = await this.repository.transaction(async (tx) => {
       await this.repository.expireStale(tx, now);
       const row = await this.repository.findById(tx, id);
@@ -332,37 +341,14 @@ export class TelegramAuthService {
         return { kind: 'accountRestricted' as const };
       }
 
-      let userId: string;
-      if (anyUser === null) {
-        const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
-        if (fullName.length === 0 || fullName.length > 150) {
-          return { kind: 'validation' as const };
-        }
-        userId = canonicalUuid(randomUUID())!;
-        await tx.user.create({
-          data: {
-            id: userId,
-            phone,
-            fullName,
-            status: 'active',
-            preferredLanguage: 'uz-Latn',
-            deletedAt: null,
-          },
-        });
-      } else {
-        userId = anyUser.id;
-      }
-
+      // Final conflict checks happen before any user creation or consumption.
       if (row.telegramUserId !== null) {
         const existingTelegramUser = await tx.user.findFirst({
           where: { telegramId: row.telegramUserId },
           select: { id: true },
         });
-        if (existingTelegramUser !== null && existingTelegramUser.id !== userId) {
-          await tx.telegramAuthChallenge.update({
-            where: { id },
-            data: { status: 'failed', updatedAt: now },
-          });
+        if (existingTelegramUser !== null && (anyUser === null || existingTelegramUser.id !== anyUser.id)) {
+          await this.repository.markFailed(tx, id, now);
           await this.audit.record(tx, {
             actorType: AuditActorType.system,
             action: 'auth.telegram.completed.conflict',
@@ -373,10 +359,7 @@ export class TelegramAuthService {
           return { kind: 'telegramConflict' as const };
         }
         if (anyUser !== null && anyUser.telegramId !== null && anyUser.telegramId !== row.telegramUserId) {
-          await tx.telegramAuthChallenge.update({
-            where: { id },
-            data: { status: 'failed', updatedAt: now },
-          });
+          await this.repository.markFailed(tx, id, now);
           await this.audit.record(tx, {
             actorType: AuditActorType.system,
             action: 'auth.telegram.completed.conflict',
@@ -388,21 +371,61 @@ export class TelegramAuthService {
         }
       }
 
+      const isNewUser = anyUser === null;
+      let fullName = '';
+      if (isNewUser) {
+        fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
+        if (fullName.length === 0 || fullName.length > 150) {
+          return { kind: 'validation' as const };
+        }
+      }
+
+      // Consume before creating a user, so a failed consumption leaves no user.
       const consumed = await this.repository.consume(tx, id, now);
       if (consumed === 0) {
         return { kind: 'invalid' as const };
       }
 
-      if (row.telegramUserId !== null) {
-        await tx.user.update({
-          where: { id: userId },
-          data: { telegramId: row.telegramUserId, lastLoginAt: now },
+      let userId: string;
+      if (isNewUser) {
+        userId = canonicalUuid(randomUUID())!;
+        await tx.user.create({
+          data: {
+            id: userId,
+            phone,
+            fullName,
+            status: 'active',
+            preferredLanguage: 'uz-Latn',
+            deletedAt: null,
+            lastLoginAt: now,
+            ...(row.telegramUserId === null ? {} : { telegramId: row.telegramUserId }),
+          },
         });
       } else {
-        await tx.user.update({
-          where: { id: userId },
-          data: { lastLoginAt: now },
-        });
+        userId = anyUser!.id;
+        const updatedCount = row.telegramUserId !== null
+          ? (await tx.user.updateMany({
+              where: {
+                id: userId,
+                OR: [{ telegramId: null }, { telegramId: row.telegramUserId }],
+              },
+              data: { telegramId: row.telegramUserId, lastLoginAt: now },
+            })).count
+          : (await tx.user.updateMany({
+              where: { id: userId },
+              data: { lastLoginAt: now },
+            })).count;
+        if (updatedCount !== 1) {
+          await this.repository.markFailed(tx, id, now);
+          await this.audit.record(tx, {
+            actorType: AuditActorType.system,
+            action: 'auth.telegram.completed.conflict',
+            entityType: 'TelegramAuthChallenge',
+            entityId: id,
+            after: { reason: 'conditional_identity_update_failed' },
+          });
+          return { kind: 'telegramConflict' as const };
+        }
       }
 
       const ipHash = input.ip === undefined ? undefined : createHash('sha256').update(input.ip).digest('hex');

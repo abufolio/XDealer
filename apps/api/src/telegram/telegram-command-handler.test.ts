@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { UnauthorizedException } from '@nestjs/common';
 
 import type { TelegramWorkerHandler } from './telegram-worker.service.js';
 import { createTelegramCommandHandler } from './telegram-command-handler.js';
@@ -279,5 +280,82 @@ describe('telegram auth command handler', () => {
     });
     expect(authService.recordContact).toHaveBeenCalled();
     expect(result?.replyPlan?.kind).toBe('sendMessage');
+  });
+
+  it('returns a localized rejection response when contact is rejected', async () => {
+    const chatRepo = {
+      recordInteraction: vi.fn().mockResolvedValue({ language: 'uz-Latn' }),
+    } as unknown as TelegramChatRepository;
+    const authService = {
+      attachTelegramIdentity: vi.fn(),
+      findPendingChallenge: vi.fn(),
+      recordContact: vi.fn().mockRejectedValue(new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' })),
+    } as unknown as TelegramAuthService;
+    const handler = createTelegramCommandHandler(chatRepo, authService);
+    const result = await handler(tx, source, {
+      kind: 'auth.contact',
+      rowId: 'r',
+      updateId: 1n,
+      telegramUserId: 42n,
+      telegramChatId: 42n,
+      phoneHash: 'a'.repeat(64),
+      fencingToken: 1n,
+      leaseOwner: 'w',
+      attemptCount: 1,
+    });
+    expect(result?.replyPlan?.kind).toBe('sendMessage');
+    if (result?.replyPlan?.kind === 'sendMessage') {
+      expect(result.replyPlan.message.text).toContain('Kontakt qabul qilinmadi');
+    }
+  });
+
+  it('propagates infrastructure failures during contact processing', async () => {
+    const chatRepo = {
+      recordInteraction: vi.fn().mockResolvedValue({ language: 'uz-Latn' }),
+    } as unknown as TelegramChatRepository;
+    const authService = {
+      attachTelegramIdentity: vi.fn(),
+      findPendingChallenge: vi.fn(),
+      recordContact: vi.fn().mockRejectedValue(new Error('infra failure')),
+    } as unknown as TelegramAuthService;
+    const handler = createTelegramCommandHandler(chatRepo, authService);
+    await expect(handler(tx, source, {
+      kind: 'auth.contact',
+      rowId: 'r',
+      updateId: 1n,
+      telegramUserId: 42n,
+      telegramChatId: 42n,
+      phoneHash: 'a'.repeat(64),
+      fencingToken: 1n,
+      leaseOwner: 'w',
+      attemptCount: 1,
+    })).rejects.toThrow('infra failure');
+  });
+
+  it('returns Russian responses when the chat language is Russian', async () => {
+    const chatRepo = {
+      recordInteraction: vi.fn().mockResolvedValue({ language: 'ru' }),
+    } as unknown as TelegramChatRepository;
+    const authService = {
+      attachTelegramIdentity: vi.fn(),
+      findPendingChallenge: vi.fn(),
+      recordContact: vi.fn(),
+    } as unknown as TelegramAuthService;
+    const handler = createTelegramCommandHandler(chatRepo, authService);
+    const result = await handler(tx, source, {
+      kind: 'auth.contact',
+      rowId: 'r',
+      updateId: 1n,
+      telegramUserId: 42n,
+      telegramChatId: 42n,
+      phoneHash: 'a'.repeat(64),
+      fencingToken: 1n,
+      leaseOwner: 'w',
+      attemptCount: 1,
+    });
+    expect(result?.replyPlan?.kind).toBe('sendMessage');
+    if (result?.replyPlan?.kind === 'sendMessage') {
+      expect(result.replyPlan.message.text).toContain('Контакт принят');
+    }
   });
 });

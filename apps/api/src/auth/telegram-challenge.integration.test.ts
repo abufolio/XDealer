@@ -137,4 +137,35 @@ describe('Telegram challenge HTTP integration', () => {
     expect(response.status).toBe(200);
     expect((response.body.data as Record<string, unknown>).accessToken).toBe('access');
   });
+
+  it('clears the binding cookie after successful completion', async () => {
+    const create = await api('/auth/telegram/challenges', {
+      method: 'POST',
+      body: { phone: '+998901234567' },
+    });
+    const cookie = create.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const response = await api('/auth/telegram/complete', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: { challengeId: CHALLENGE_ID },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('set-cookie')).toContain('tg_auth_binding');
+  });
+
+  it('does not clear the binding cookie after unsuccessful completion', async () => {
+    fakeTelegram.complete.mockRejectedValueOnce(new Error('completion failed'));
+    const create = await api('/auth/telegram/challenges', {
+      method: 'POST',
+      body: { phone: '+998901234567' },
+    });
+    const cookie = create.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const response = await api('/auth/telegram/complete', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: { challengeId: CHALLENGE_ID },
+    });
+    expect(response.status).not.toBe(200);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
 });
