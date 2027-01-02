@@ -2,7 +2,7 @@
 
 - **Current branch:** `feat/tg-auth-02-challenge-flow`
 - **Last verified baseline:** `3f9b6d0f807b3c945562fbb49d278c242883b6c4` (remote HEAD matches)
-- **Completed milestones:** TG-AUTH-02-R3A.1, TG-AUTH-02-R3A.2 (quality recovery), Milestone B (rate limiting + privacy application-level improvements)
+- **Completed milestones:** TG-AUTH-02-R3A.1, TG-AUTH-02-R3A.2 (quality recovery), Milestone B (rate limiting + privacy), Milestone C (DB runbook), Milestone D (backend offline acceptance review)
 - **Implementation summary:**
   - R3A.1: completion transaction reordered; conditional identity update; attach reorder; localized bot contact messages; 15 new service tests.
   - R3A.2: fixed failing Telegram logging redaction test (contact fixture + mock alignment); resolved all 33 lint errors (auth.controller typing, unused imports, any→unknown/never).
@@ -12,7 +12,7 @@
 - **Pending owner decisions:** Q-Identity-05 distributor scope; D-series/Q-series open items; rate limit trusted-proxy ODR-R06 (NO-GO); webhook rate-limit policy open.
 - **Database authorization status:** NO-GO (frozen). No DB access performed.
 - **Production readiness:** NO-GO.
-- **Exact next task:** Milestone C — prepare DB-backed integration test runbook (documentation only); Milestone D backend offline acceptance review.
+- **Exact next task:** Milestone E (frontend) requires owner authorization/stable contracts; currently blocked by open owner decisions. Maintain checkpoint.
 - **Relevant file paths:**
   - `apps/api/src/auth/telegram-auth.service.ts`
   - `apps/api/src/auth/telegram-auth.service.test.ts`
