@@ -1,7 +1,7 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09`, Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
+- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09`, Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan. 2027-01-02: D-03, D-09/Q-01, D-10/Q-02, D-11/Q-03/Q-16, Q-12, Q-14 va ODR-B03 owner tomonidan tasdiqlandi. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
 - **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2027-01-02 (`ODR-TGAUTH-02`…`ODR-TGAUTH-06`).
 - **Database Freeze:** **NO-GO**.
 
@@ -45,7 +45,7 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
 | Jami register item/card | 93 | 73 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09`, `ODR-ADMIN-01`…`ODR-ADMIN-13` va `ODR-TGAUTH-01`…`ODR-TGAUTH-06` approved, pending emas |
+| Haqiqiy pending owner qarorlari | 22 | D-01, D-02; Q-04…Q-11, Q-15, Q-16; ODR-P01…P07; ODR-B01, ODR-B02; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09`, `ODR-ADMIN-01`…`ODR-ADMIN-13` va `ODR-TGAUTH-01`…`ODR-TGAUTH-06` approved, pending emas |
 | Yangi register owner IDs | 55 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09, ODR-ADMIN-01…ODR-ADMIN-13 va ODR-TGAUTH-01…ODR-TGAUTH-06; register-only IDs |
 | Owner kartalaridagi manba/register IDlari | 76 | 21 manba ID (D/Q) + 33 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID + 6 ODR-TGAUTH ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 19 | D-04…D-08; TD-01…TD-14 |
@@ -161,7 +161,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-03 — Narxlarni mos o‘lchovda solishtirish
 
 - **Category:** Business / Product data.
-- **Status:** Proposed; Accepted emas.
+- **Status:** **Approved** — Owner selected base-quantity comparison (dona/kg/L with box content). Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-03; `docs/database/DATABASE_RULES.md` §§1–2;
   `docs/backend/BUSINESS_LOGIC.md` §2; `docs/api/DEALER_ENDPOINTS.md` §3; TZ §§4.5, 5.3–5.4, 14.1.
 - **Business question:** store turli qadoqdagi offer’larni qanday umumiy birlikda taqqoslaydi?
@@ -177,7 +177,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-09 / Q-01 — Branch-specific pricing scope
 
 - **Category:** Business / Data model.
-- **Status:** Proposed; Q-01 Open; owner tasdig‘i yo‘q.
+- **Status:** **Approved** — Owner selected hybrid (company-wide always allowed; branch-specific optional override). Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-09; `docs/architecture-review/OPEN_QUESTIONS.md` §Q-01;
   `docs/database/DATABASE_RULES.md` §13.1; TZ §§5.4, 14.4.
 - **Business question:** diler company-wide price, branch price, yoki ikkalasini ham ishlata oladimi?
@@ -193,7 +193,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-10 / Q-02 — MVP currency policy
 
 - **Category:** Business / Pricing policy.
-- **Status:** Proposed; Q-02 Open; D-10 manbasining o‘zida omitted-currency contradiction mavjud.
+- **Status:** **Approved** — Owner selected UZS-only MVP. Recorded 2027-01-02. (API omitted/null/empty behavior remains technical contract.)
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-10; `docs/architecture-review/OPEN_QUESTIONS.md` §Q-02;
   `docs/database/DATABASE_RULES.md` §1; TZ §7.2.
 - **Business question:** MVP offer narxi qaysi valyutada qabul qilinadi?
@@ -219,7 +219,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### D-11 / Q-03 — Offer resolution va fallback policy
 
 - **Category:** Business / Search / API.
-- **Status:** Proposed; Q-03 Open; Q-16 bilan birga hal qilinishi kerak.
+- **Status:** **Approved** — Owner selected eligible branch first, then eligible region-matching company-wide fallback; out-of-stock branch shown with label and does not suppress fallback; expired branch not public with fallback allowed; region mismatch falls back to company; no branch falls back to company. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-11; `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-03, Q-16;
   `docs/backend/BUSINESS_LOGIC.md` §3; `docs/database/DATABASE_RULES.md` §§3.1, 10; TZ §§4.5–4.6, 5.4, 14.3.
 - **Business question:** store region’ida branch offer’lar mos kelmasa, company-wide fallback qachon ko‘rsatiladi?
@@ -379,7 +379,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### Q-12 — Public price history visibility
 
 - **Category:** Business / Privacy / API.
-- **Status:** Open.
+- **Status:** **Approved** — Owner selected public aggregate price history; dealer-identifying history restricted to dealer/admin. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/OPEN_QUESTIONS.md` §Q-12; `docs/api/PRODUCT_ENDPOINTS.md` `GET /products/:id/price-history`;
   TZ §§4.5, 13.1, 14.2, 17.3.
 - **Business question:** store narx dinamikasini kimning identifikatori bilan ko‘ra oladi?
@@ -395,7 +395,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### Q-14 — Freshness notification cadence
 
 - **Category:** Product / Operations.
-- **Status:** Open; notification dedup proposal mavjud.
+- **Status:** **Approved** — Owner selected threshold-crossing single notification; digest only if later required. Recorded 2027-01-02.
 - **Source references:** `docs/architecture-review/OPEN_QUESTIONS.md` §Q-14; `docs/backend/BACKGROUND_JOBS.md` §3;
   TZ §§5.4, 10.
 - **Business question:** dealerga narx yangilash ogohlantirishi qanchalik tez-tez yuboriladi?
@@ -443,7 +443,7 @@ Technical Lead/Architect alohida hujjatlashtiradi.
 ### ODR-B03 — Stale offer visibility
 
 - **Category:** Product behavior / Trust.
-- **Status:** Unresolved; D-07 implementation decision remains Proposed.
+- **Status:** **Approved** — Owner selected warning shown in public search; stale kept distinct from out-of-stock. Recorded 2027-01-02.
 - **Source references:** TZ §5.4 (4-band), TZ §21-03, TZ §14.3;
   `docs/architecture-review/ARCHITECTURE_DECISIONS.md` §D-07; `docs/database/DATABASE_RULES.md` §§3, 3.1;
   `docs/backend/BUSINESS_LOGIC.md` §4; `docs/architecture-review/OPEN_QUESTIONS.md` §§Q-14, Q-16.
@@ -1559,7 +1559,7 @@ Independent in parallel: D-10 currency policy and Q-07 ad monetization; Q-09 RPO
 
 ## 10. Owner approval log
 
-Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. All fields remain blank.
+Owner fills only business/product/legal/operational outcomes. No technical disposition is recorded here. Q-01…Q-03 are mapped under D-09…D-11 and are not duplicate rows. Rows filled 2027-01-02 for D-03, D-09/Q-01, D-10/Q-02, D-11/Q-03/Q-16, Q-12, Q-14, ODR-B03; other rows remain blank.
 
 Qatorlar soni 27: 29 kartadan Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatorida yuritiladi. ADR-001…005 tasdiqi
 owner authority bo‘lsa ham, u biznes natija emas — shu sababli bu logda qator olmaydi va TD-06 orqali §11 da yuritiladi.
@@ -1574,10 +1574,10 @@ yozilgan va bu logda alohida qator olmaydi; log 27 qatorda qoladi.
 |---|---|---|---|---|---|
 | D-01 | Offer uniqueness cardinality |  |  |  |  |
 | D-02 | Paid subscription activation policy |  |  |  |  |
-| D-03 | Price-comparison business contract |  |  |  |  |
-| D-09 / Q-01 | Branch-specific pricing scope |  |  |  |  |
-| D-10 / Q-02 | MVP currency policy |  |  |  |  |
-| D-11 / Q-03 / Q-16 | Offer resolution and out-of-stock matrix |  |  |  |  |
+| D-03 | Price-comparison business contract | Base-quantity comparison (dona/kg/L with box content) | Approved | 2027-01-02 | Owner selected recommended |
+| D-09 / Q-01 | Branch-specific pricing scope | Hybrid: company-wide always; branch-specific optional override | Approved | 2027-01-02 | Owner selected recommended |
+| D-10 / Q-02 | MVP currency policy | UZS-only MVP | Approved | 2027-01-02 | Owner selected recommended |
+| D-11 / Q-03 / Q-16 | Offer resolution and out-of-stock matrix | Eligible branch first, then company fallback; out-of-stock shown with label; expired not public | Approved | 2027-01-02 | Owner selected recommended |
 | Q-04 | SMS versus Telegram contact channel |  |  |  |  |
 | Q-05 | Moderator/dealer conflict policy |  |  |  |  |
 | Q-06 | Personal-data retention/legal matrix |  |  |  |  |
@@ -1586,8 +1586,8 @@ yozilgan va bu logda alohida qator olmaydi; log 27 qatorda qoladi.
 | Q-09 | RPO/RTO targets |  |  |  |  |
 | Q-10 | Offer price-history retention |  |  |  |  |
 | Q-11 | Staff branch permission scope |  |  |  |  |
-| Q-12 | Public price-history visibility |  |  |  |  |
-| Q-14 | Freshness notification cadence |  |  |  |  |
+| Q-12 | Public price-history visibility | Public aggregate; dealer-identifying restricted | Approved | 2027-01-02 | Owner selected recommended |
+| Q-14 | Freshness notification cadence | Threshold crossing single notification | Approved | 2027-01-02 | Owner selected recommended |
 | Q-15 | Branch offer business ranking policy |  |  |  |  |
 | ODR-P01 | Promotion target |  |  |  |  |
 | ODR-P02 | `new_product` semantics |  |  |  |  |
@@ -1598,7 +1598,7 @@ yozilgan va bu logda alohida qator olmaydi; log 27 qatorda qoladi.
 | ODR-P05 | Offer change promotion transitions |  |  |  |  |
 | ODR-B01 | Minimum-order quantity basis |  |  |  |  |
 | ODR-B02 | Multiple generic import errors |  |  |  |  |
-| ODR-B03 | Stale offer visibility |  |  |  |  |
+| ODR-B03 | Stale offer visibility | Warning shown in public search | Approved | 2027-01-02 | Owner selected recommended |
 
 ## 11. Technical disposition log
 
