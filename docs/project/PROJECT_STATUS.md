@@ -15,6 +15,14 @@ Telegram 1B.8A offline review on Draft PR [6](https://github.com/abufolio/XDeale
 - Hosted CI run `53329930051`: Verify/API PostgreSQL/Web E2E all success.
 - Database Freeze remains NO-GO; production readiness remains NO-GO.
 
+## 2027-01-02 Master Autonomy V3.2-R2
+- Branch: `feat/tg-auth-02-challenge-flow`; baseline `434e3c5`, implementation `7751d34`.
+- Dealer-to-Store mocked integration (shared stateful fixture, A-01..A-07/A-09/A-10), Dealer regression (B-01..B-08/B-10), Store regression (C-01..C-11), session isolation (E-04/E-07) and Admin 429 browser feedback added: 39 new mocked tests; full mocked Playwright 145/145 passed (baseline 106).
+- ODR-ADMIN-08 implemented: 300 req/min per authenticated admin UUID, shared controller guard budget, deterministic in-memory dev/test limiter, production fail-closed until approved shared storage exists. Admin unit/HTTP tests and authorization integration fixture updated; full API suite 1921 passed, 1 skipped.
+- Web unit 290/290; web/API typecheck and builds, lint, boundaries, boundary negative tests passed. Visual QA: 120 screenshots across 5 viewports, 2 languages, 12 states; archive `e2e-artifacts/XDealer-V3.2-R2-Visual-QA.zip` (untracked).
+- CI run `53359427269` (implementation `7751d34`): Verify PASS, API PostgreSQL integration PASS, Web E2E mocked PASS. Details in [V3.2-R2 acceptance record](../planning/V3_2_R2_ACCEPTANCE.md).
+- Production shared Admin rate-limit storage remains BLOCKED/not approved; production readiness NO-GO; Database Freeze NO-GO; PR #6/#26 Draft.
+
 ## 2027-01-02 Master Autonomy V3.2
 - Branch: `feat/tg-auth-02-challenge-flow`.
 - V3.2 cycle: admin visual regression remediated (capability heading expectation corrected to `Sizning vakolatlaringiz` / `Ваши полномочия`). Both previously failing visual tests now pass (2/2).

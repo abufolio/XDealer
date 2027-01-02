@@ -15,6 +15,13 @@ Memory commit 7c63267 passed [CI 52448243164](https://github.com/abufolio/XDeale
 - Milestone F implemented: browser Telegram auth API client and UI flow.
 - Checks: web typecheck/build/lint, root lint, API typecheck, boundaries PASS.
 
+## 2027-01-02 Master Autonomy V3.2-R2 update
+- Branch `feat/tg-auth-02-challenge-flow`; baseline `434e3c5`, implementation head `7751d34`, hosted CI run `53359427269` (see [acceptance record](../planning/V3_2_R2_ACCEPTANCE.md)).
+- Added 39 mocked browser tests (Dealer-to-Store shared fixture journeys, Dealer failures/isolation/RU, Store pagination/normalization/contact matrix/cooldown/privacy/RU/session, session back/expiry, Admin 429 UZ/RU). Full mocked Playwright 145/145; web unit 290/290.
+- Implemented ODR-ADMIN-08 Admin rate limiting (300/min per authenticated admin UUID, shared guard across both admin controllers, deterministic in-memory limiter for dev/test, production fail-closed `UnavailableAdminRateLimiter`, no Redis/DDL/migration). Full API suite 1921 passed, 1 skipped; lint, boundaries, typecheck and builds passed.
+- Responsive QA: 120 screenshots, 5 viewports x 2 languages x 12 states; local archive `e2e-artifacts/XDealer-V3.2-R2-Visual-QA.zip` (not committed); no overflow or clipped controls found.
+- Next: owner must approve a shared production storage mechanism for ODR-ADMIN-08 before production admin endpoints can be enabled. Database Freeze NO-GO; production readiness NO-GO; PR #6/#26 Draft.
+
 ## 2027-01-02 Master Autonomy V3.2 update
 - Branch `feat/tg-auth-02-challenge-flow`.
 - Admin visual regression fixed: both previously failing capability-retry visual tests pass (63/63 visual).

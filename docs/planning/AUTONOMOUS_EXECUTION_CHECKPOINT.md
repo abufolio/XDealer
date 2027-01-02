@@ -1,7 +1,8 @@
 # Autonomous Execution Checkpoint — XDealer
 
 - **Current branch:** `feat/tg-auth-02-challenge-flow`
-- **Last verified baseline:** `3f9b6d0f807b3c945562fbb49d278c242883b6c4` (remote HEAD matches)
+- **Latest V3.2-R2 implementation head:** `7751d34805b2e8d81d521f2a72d190128e0c1dfe` (see `docs/planning/V3_2_R2_ACCEPTANCE.md`; earlier baseline this file references: `3f9b6d0f807b3c945562fbb49d278c242883b6c4`)
+- **V3.2-R2 status:** Dealer-to-Store mocked integration, Dealer/Store regression gaps, session isolation, ODR-ADMIN-08 dev/test rate limiting and responsive QA implemented and verified. Full mocked Playwright 145/145, web unit 290/290, API 1921 passed/1 skipped, lint/boundaries/builds pass, CI run `53359427269` green on `7751d34`. Next executable task requires owner approval: production shared Admin rate-limit storage (not approved; production admin limiter fails closed). Database Freeze NO-GO; production readiness NO-GO; PR #6/#26 Draft.
 - **Completed milestones:** TG-AUTH-02-R3A.1, TG-AUTH-02-R3A.2 (quality recovery), Milestone B (rate limiting + privacy), Milestone C (DB runbook), Milestone D (backend offline acceptance review)
 - **Implementation summary:**
   - R3A.1: completion transaction reordered; conditional identity update; attach reorder; localized bot contact messages; 15 new service tests.
