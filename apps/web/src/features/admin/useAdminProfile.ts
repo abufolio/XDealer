@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getAuthMe } from '../../lib/api/auth';
 import type { ApiClient } from '../../lib/api/client';
@@ -22,6 +22,7 @@ export interface UseAdminProfileOptions {
 export interface UseAdminProfileResult {
   readonly state: AdminProfileState;
   readonly refreshProfile: () => void;
+  readonly refreshProfileOnForbidden: () => void;
 }
 
 function isDeliberateCancellation(active: boolean, signal: AbortSignal): boolean {
@@ -67,10 +68,30 @@ export function useAdminProfile(options: UseAdminProfileOptions = {}): UseAdminP
   const accessToken = session.accessToken;
   const generation = session.generation;
 
+  const forbiddenRefreshRef = useRef<{ generation: number; count: number }>({
+    generation: -1,
+    count: 0,
+  });
+
   const refreshProfile = useCallback(() => {
     setState((current) => ({ ...current, status: 'loading', generation }));
     setReloadKey((current) => current + 1);
   }, [generation]);
+
+  // Bounded 403-triggered refresh: at most one automatic profile refresh per
+  // session generation. The counter resets only on a new session or a
+  // user-initiated lifecycle refresh (focus/visibility). This prevents an
+  // unchanged /auth/me that still returns dealer:read from looping forever.
+  const refreshProfileOnForbidden = useCallback(() => {
+    if (forbiddenRefreshRef.current.generation !== generation) {
+      forbiddenRefreshRef.current = { generation, count: 0 };
+    }
+    if (forbiddenRefreshRef.current.count >= 1) {
+      return;
+    }
+    forbiddenRefreshRef.current.count += 1;
+    refreshProfile();
+  }, [generation, refreshProfile]);
 
   // Derive the effective state so a stale generation never renders privileged
   // content: while the next session resolves, the UI shows loading.
@@ -138,9 +159,13 @@ export function useAdminProfile(options: UseAdminProfileOptions = {}): UseAdminP
     if (accessToken === null) {
       return;
     }
-    const handleFocus = (): void => refreshProfile();
+    const handleFocus = (): void => {
+      forbiddenRefreshRef.current = { generation, count: 0 };
+      refreshProfile();
+    };
     const handleVisibility = (): void => {
       if (document.visibilityState === 'visible') {
+        forbiddenRefreshRef.current = { generation, count: 0 };
         refreshProfile();
       }
     };
@@ -150,7 +175,7 @@ export function useAdminProfile(options: UseAdminProfileOptions = {}): UseAdminP
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [accessToken, refreshProfile]);
+  }, [accessToken, generation, refreshProfile]);
 
-  return { state: effectiveState, refreshProfile };
+  return { state: effectiveState, refreshProfile, refreshProfileOnForbidden };
 }

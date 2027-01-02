@@ -756,7 +756,6 @@
 .admin-capability-list {
   display: flex;
   flex-direction: column;
-  gap: var(--admin-space-3);
 }
 
 .admin-capability-item {
@@ -764,10 +763,12 @@
   align-items: flex-start;
   gap: var(--admin-space-4);
   min-width: 0;
-  padding: var(--admin-space-4);
-  border: 1px solid var(--admin-border);
-  border-radius: var(--admin-radius-md);
-  background: var(--admin-surface-muted);
+  padding: var(--admin-space-4) 0;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-capability-item:last-child {
+  border-bottom: none;
 }
 
 .admin-capability-icon {
@@ -933,6 +934,23 @@
 .admin-btn-primary:hover {
   background: var(--admin-primary-hover);
   border-color: var(--admin-primary-hover);
+}
+
+.admin-btn-secondary {
+  background: var(--admin-surface);
+  border-color: var(--admin-border-strong);
+  color: var(--admin-ink);
+}
+
+.admin-btn-secondary:hover {
+  background: var(--admin-surface-muted);
+  border-color: var(--admin-primary);
+  color: var(--admin-primary);
+}
+
+.admin-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .admin-btn svg {
@@ -1442,7 +1460,7 @@
   }
 
   .admin-page {
-    gap: var(--admin-space-5);
+    gap: var(--admin-space-4);
   }
 
   .admin-page-title {
@@ -1526,5 +1544,479 @@
 
   .admin-skel {
     animation: none;
+  }
+}
+
+/* ADMIN-07 dealer list */
+.admin-companies-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-space-3);
+}
+
+.admin-companies-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--admin-space-3);
+}
+
+.admin-search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--admin-space-2);
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+/* Neutral, consistent admin form controls (scope: dealer list toolbar). */
+.admin-companies-toolbar .ui-input,
+.admin-companies-toolbar .ui-select {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--admin-border-strong);
+  border-radius: 10px;
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+  font-size: 14.5px;
+  line-height: 1.4;
+  transition: border-color var(--admin-duration-fast) var(--admin-ease),
+    box-shadow var(--admin-duration-fast) var(--admin-ease);
+}
+
+.admin-companies-toolbar .ui-input:hover,
+.admin-companies-toolbar .ui-select:hover {
+  border-color: var(--admin-primary);
+}
+
+.admin-companies-toolbar .ui-input:focus-visible,
+.admin-companies-toolbar .ui-select:focus-visible {
+  outline: 3px solid var(--admin-primary);
+  outline-offset: 2px;
+  border-color: var(--admin-primary);
+}
+
+.admin-companies-toolbar .ui-input::placeholder {
+  color: var(--admin-muted);
+}
+
+.admin-search-field .ui-input {
+  padding-left: 38px;
+  padding-right: 44px;
+}
+
+.admin-search-field .ui-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.admin-search-field > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--admin-muted);
+  pointer-events: none;
+}
+
+.admin-search-clear {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--admin-muted);
+  cursor: pointer;
+  transition: background-color var(--admin-duration-fast) var(--admin-ease),
+    color var(--admin-duration-fast) var(--admin-ease);
+}
+
+.admin-search-clear:hover {
+  background: var(--admin-surface-strong);
+  color: var(--admin-ink);
+}
+
+.admin-search-clear:focus-visible {
+  outline: 3px solid var(--admin-primary);
+  outline-offset: 1px;
+}
+
+.admin-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 150px;
+}
+
+.admin-filter-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--admin-muted);
+}
+
+.admin-page-size-field {
+  min-width: 110px;
+}
+
+.admin-reset-btn {
+  align-self: flex-end;
+}
+
+.admin-result-range {
+  margin: 0;
+  font-size: 13px;
+  color: var(--admin-muted);
+}
+
+/* Mobile-only compact sorting controls (same server-side contract as table). */
+.admin-mobile-sort {
+  display: none;
+  align-items: flex-end;
+  gap: var(--admin-space-3);
+}
+
+.admin-mobile-sort-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-mobile-sort-dir {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface);
+}
+
+.admin-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.admin-data-table th,
+.admin-data-table td {
+  padding: 12px 14px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.admin-data-table thead th {
+  background: var(--admin-surface-strong);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--admin-muted);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.admin-data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.admin-data-table tbody tr:hover td {
+  background: var(--admin-surface-muted);
+}
+
+.admin-data-table tbody tr:focus-within td {
+  background: var(--admin-surface-muted);
+}
+
+.admin-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color var(--admin-duration-fast) var(--admin-ease),
+    color var(--admin-duration-fast) var(--admin-ease);
+}
+
+.admin-sort-btn:hover {
+  background: var(--admin-surface);
+  color: var(--admin-ink);
+}
+
+.admin-sort-btn:focus-visible {
+  outline: 3px solid var(--admin-primary);
+  outline-offset: 1px;
+}
+
+.admin-sort-btn.is-active {
+  color: var(--admin-primary);
+}
+
+.admin-sort-indicator {
+  display: inline-block;
+  min-width: 1em;
+  color: var(--admin-muted-soft);
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+}
+
+.admin-sort-btn.is-active .admin-sort-indicator {
+  color: var(--admin-primary);
+}
+
+.admin-col-company {
+  min-width: 220px;
+}
+
+.admin-company-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-company-name {
+  font-weight: 600;
+  color: var(--admin-ink);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.admin-col-status {
+  white-space: nowrap;
+}
+
+.admin-col-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--admin-muted);
+  text-align: right;
+}
+
+.admin-data-table thead th.admin-col-date .admin-sort-btn {
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+/* Accessible semantic status badges (text always labels the state). */
+.admin-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+
+.admin-status-badge.badge-green {
+  background: var(--admin-success-soft);
+  border-color: var(--admin-success-border);
+  color: #166534;
+}
+
+.admin-status-badge.ui-badge-warning {
+  background: var(--admin-warning-soft);
+  border-color: var(--admin-warning-border);
+  color: #92400e;
+}
+
+.admin-status-badge.ui-badge-danger {
+  background: var(--admin-danger-soft);
+  border-color: var(--admin-danger-border);
+  color: var(--admin-danger);
+}
+
+.admin-status-badge.ui-badge-copper {
+  background: var(--admin-accent-soft);
+  border-color: var(--admin-accent-border);
+  color: var(--admin-accent);
+}
+
+.admin-status-badge.badge-neutral {
+  background: var(--admin-surface-muted);
+  border-color: var(--admin-border);
+  color: var(--admin-muted);
+}
+
+.admin-capability-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-sm);
+  color: var(--admin-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.admin-capability-action:hover {
+  background: var(--admin-primary-soft);
+}
+
+.admin-table-error {
+  margin-top: var(--admin-space-3);
+}
+
+.admin-pagination-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--admin-space-4);
+}
+
+.admin-table-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--admin-space-2);
+  padding: var(--admin-space-3) 0;
+}
+
+.admin-skeleton-row {
+  width: 100%;
+}
+
+.admin-table-loading-overlay {
+  padding: var(--admin-space-2) 0;
+}
+
+.admin-panel .ui-state {
+  margin-top: var(--admin-space-1);
+}
+
+.admin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* mobile drawer brand */
+.admin-drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0 12px;
+  border-bottom: 1px solid var(--admin-border);
+  margin-bottom: 12px;
+}
+
+.admin-drawer-brand-name {
+  font-weight: 700;
+  color: var(--admin-ink);
+}
+
+@media (max-width: 640px) {
+  .admin-companies-toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* A flex-basis in a column container is a HEIGHT; keep the search field
+     natural-height on mobile so no large empty gaps appear. */
+  .admin-search-field {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+  }
+  .admin-filter-field,
+  .admin-page-size-field {
+    width: 100%;
+    min-width: 0;
+  }
+  .admin-reset-btn {
+    align-self: stretch;
+  }
+  .admin-mobile-sort {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-mobile-sort-dir {
+    width: 100%;
+  }
+  .admin-pagination-row {
+    justify-content: center;
+  }
+}
+
+.admin-mobile-list {
+  display: none;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: var(--admin-space-3);
+}
+
+.admin-mobile-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--admin-border);
+  border-radius: var(--admin-radius-md);
+  background: var(--admin-surface);
+  box-shadow: var(--admin-shadow-sm);
+}
+
+.admin-mobile-item .ui-company-logo {
+  margin-top: 1px;
+}
+
+.admin-mobile-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-mobile-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-mobile-item-date {
+  font-size: 12.5px;
+  color: var(--admin-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .admin-table-wrap {
+    display: none;
+  }
+  .admin-mobile-list {
+    display: flex;
+    flex-direction: column;
+  }
+  .admin-mobile-sort {
+    display: flex;
   }
 }

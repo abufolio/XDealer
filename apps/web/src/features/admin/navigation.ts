@@ -31,7 +31,7 @@ export const ADMIN_NAV_ITEMS: readonly AdminNavItem[] = [
     href: '/admin/companies',
     labelKey: 'navDealers',
     icon: 'dealers',
-    enabled: false,
+    enabled: true,
     requiredCapability: 'dealer:read',
   },
 ];

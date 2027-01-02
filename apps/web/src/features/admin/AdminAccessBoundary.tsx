@@ -14,6 +14,7 @@ export interface AdminAccessBoundaryProps {
   readonly hasSession: boolean;
   readonly state: AdminProfileState;
   readonly refreshProfile: () => void;
+  readonly refreshProfileOnForbidden?: (() => void) | undefined;
   readonly client?: ApiClient | undefined;
   readonly children: ReactNode;
 }
@@ -27,6 +28,7 @@ export function AdminAccessBoundary({
   hasSession,
   state,
   refreshProfile,
+  refreshProfileOnForbidden,
   client,
   children,
 }: AdminAccessBoundaryProps) {
@@ -40,7 +42,12 @@ export function AdminAccessBoundary({
     return <AdminAccessDenied client={client} />;
   }
   return (
-    <AdminShell profile={state.profile} client={client}>
+    <AdminShell
+      profile={state.profile}
+      client={client}
+      refreshProfile={refreshProfile}
+      refreshProfileOnForbidden={refreshProfileOnForbidden}
+    >
       {children}
     </AdminShell>
   );

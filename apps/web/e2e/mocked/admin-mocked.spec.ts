@@ -46,7 +46,7 @@ test('authorized administrator sees the shell and both capabilities', async ({ p
   await expect(
     page.getByRole('link', { name: 'Bosh sahifa', exact: true }),
   ).toHaveAttribute('href', '/admin');
-  await expect(page.getByRole('link', { name: 'Dilerlar' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Dilerlar' })).toHaveAttribute('href', '/admin/companies');
 });
 
 test('ordinary authenticated user sees the localized access denied state', async ({ page }) => {
@@ -58,7 +58,7 @@ test('ordinary authenticated user sees the localized access denied state', async
     '/',
   );
   await expect(page.getByRole('navigation', { name: 'Boshqaruv bo‘limlari' })).toHaveCount(0);
-  await expect(page.getByText('Mavjud imkoniyatlar')).toHaveCount(0);
+  await expect(page.getByText('Sizning vakolatlaringiz')).toHaveCount(0);
 });
 
 test('read-only capability shows no moderation controls', async ({ page }) => {
@@ -67,7 +67,7 @@ test('read-only capability shows no moderation controls', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Dilerlarni ko‘rish' })).toBeVisible();
   await expect(page.getByText('Dilerlar moderatsiyasi')).toHaveCount(0);
   await expect(page.getByText('Cheklangan imkoniyat')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Dilerlar' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Dilerlar' })).toHaveAttribute('href', '/admin/companies');
   await expect(page.getByRole('button', { name: /Tasdiqlash|Rad etish|To‘xtatib|Tiklash/i })).toHaveCount(0);
 });
 
@@ -142,7 +142,7 @@ test('logout revokes the server session and protected navigation returns to logi
   await expect(page).toHaveURL(/\/login\?returnTo=%2Fadmin&reason=logged-out$/);
   expect(api.requests.some((request) => request.method === 'POST' && request.path === '/auth/logout')).toBe(true);
   await expect(page.getByRole('navigation', { name: 'Boshqaruv bo‘limlari' })).toHaveCount(0);
-  await expect(page.getByText('Mavjud imkoniyatlar')).toHaveCount(0);
+  await expect(page.getByText('Sizning vakolatlaringiz')).toHaveCount(0);
 
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/login\?returnTo=%2Fadmin$/);
@@ -209,14 +209,14 @@ test('Russian locale is preserved from login into admin and can switch back to U
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
   await expect(page.getByRole('heading', { name: 'Панель управления', level: 1 })).toBeVisible();
-  await expect(page.getByText('Разделы', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ваши полномочия')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Просмотр дилеров' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Модерация дилеров' })).toBeVisible();
 
   await page.getByRole('button', { name: 'UZ' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'uz-Latn');
   await expect(page.getByRole('heading', { name: 'Boshqaruv paneli', level: 1 })).toBeVisible();
-  await expect(page.getByText('Mavjud imkoniyatlar')).toBeVisible();
+  await expect(page.getByText('Sizning vakolatlaringiz')).toBeVisible();
 });
 
 test('no protected content flashes while auth/me is pending', async ({ page }) => {
@@ -234,10 +234,10 @@ test('no protected content flashes while auth/me is pending', async ({ page }) =
 
   await expect(page.locator('.admin-loading')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Boshqaruv paneli', level: 1 })).toHaveCount(0);
-  await expect(page.getByText('Mavjud imkoniyatlar')).toHaveCount(0);
+  await expect(page.getByText('Sizning vakolatlaringiz')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Boshqaruv bo‘limlari' })).toHaveCount(0);
 
   release(json({ data: adminProfile(['dealer:read']) }));
   await expect(page.getByRole('heading', { name: 'Boshqaruv paneli', level: 1 })).toBeVisible();
-  await expect(page.getByText('Mavjud imkoniyatlar')).toBeVisible();
+  await expect(page.getByText('Sizning vakolatlaringiz')).toBeVisible();
 });

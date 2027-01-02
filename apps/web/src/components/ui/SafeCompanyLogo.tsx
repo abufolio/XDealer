@@ -10,6 +10,11 @@ export interface SafeCompanyLogoProps {
   readonly src: string | null | undefined;
   /** Accessible name for the logo image or placeholder. */
   readonly label: string;
+  /**
+   * Optional company initials shown when no usable logo exists (null, empty,
+   * invalid URL, failed load, or while a slow image is still loading).
+   */
+  readonly initials?: string | undefined;
   readonly size?: SafeCompanyLogoSize | undefined;
   readonly className?: string | undefined;
 }
@@ -26,25 +31,39 @@ function isRenderableLogoSrc(value: string | null | undefined): value is string 
   return /^https?:\/\/[^/]+/i.test(trimmed);
 }
 
-function LogoPlaceholder({ label }: Readonly<{ label: string }>) {
+function normaliseInitials(value: string | undefined): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const compact = value.trim();
+  return compact === '' ? '' : compact.slice(0, 3);
+}
+
+function LogoPlaceholder({ label, initials }: Readonly<{ label: string; initials: string }>) {
   return (
     <span role="img" aria-label={label} className="ui-company-logo-placeholder">
-      <svg
-        width="20"
-        height="20"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <path d="M4 21V8.5L12 4l8 4.5V21" />
-        <path d="M9 21v-6h6v6" />
-        <path d="M3 21h18" />
-      </svg>
+      {initials !== '' ? (
+        <span className="ui-company-logo-initials" aria-hidden="true">
+          {initials}
+        </span>
+      ) : (
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path d="M4 21V8.5L12 4l8 4.5V21" />
+          <path d="M9 21v-6h6v6" />
+          <path d="M3 21h18" />
+        </svg>
+      )}
     </span>
   );
 }
@@ -55,16 +74,23 @@ function LogoPlaceholder({ label }: Readonly<{ label: string }>) {
  * It never performs host allowlisting itself. It renders a neutral placeholder
  * for null or invalid input and switches to the placeholder after one failed
  * image load. The failed URL is remembered, so there is no retry loop.
+ *
+ * When `initials` are provided they are shown while no usable image exists,
+ * including during slow image loading, so the logo box is never an empty square.
  */
 export function SafeCompanyLogo({
   src,
   label,
+  initials,
   size = 'md',
   className,
 }: SafeCompanyLogoProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const renderable = isRenderableLogoSrc(src) ? src.trim() : null;
   const showImage = renderable !== null && failedSrc !== renderable;
+  const isLoaded = renderable !== null && loadedSrc === renderable;
+  const displayInitials = normaliseInitials(initials);
 
   return (
     <span
@@ -72,17 +98,28 @@ export function SafeCompanyLogo({
       data-state={showImage ? 'image' : 'placeholder'}
     >
       {showImage ? (
-        <img
-          className="ui-company-logo-image"
-          src={renderable}
-          alt={label}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setFailedSrc(renderable)}
-        />
+        <>
+          {displayInitials !== '' && !isLoaded && (
+            <span
+              className="ui-company-logo-initials ui-company-logo-initials-loading"
+              aria-hidden="true"
+            >
+              {displayInitials}
+            </span>
+          )}
+          <img
+            className={cn('ui-company-logo-image', !isLoaded && 'is-loading')}
+            src={renderable}
+            alt={label}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={() => setLoadedSrc(renderable)}
+            onError={() => setFailedSrc(renderable)}
+          />
+        </>
       ) : (
-        <LogoPlaceholder label={label} />
+        <LogoPlaceholder label={label} initials={displayInitials} />
       )}
     </span>
   );

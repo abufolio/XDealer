@@ -140,7 +140,7 @@ describe('admin authentication and permission states', () => {
     expect(screen.queryByText(uz.admin.capabilityModerateDescription)).not.toBeInTheDocument();
     expect(screen.queryByText(uz.admin.moderateOnlyTitle)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /moderat/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: uz.admin.navDealers })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: uz.admin.navDealers })).toHaveAttribute('href', '/admin/companies');
     expect(screen.getByRole('link', { name: uz.admin.navOverview })).toBeInTheDocument();
   });
 
@@ -396,8 +396,7 @@ describe('admin shell interaction and localization', () => {
       'href',
       '/admin',
     );
-    expect(screen.queryByRole('link', { name: uz.admin.navDealers })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /companies/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: uz.admin.navDealers })).toHaveAttribute('href', '/admin/companies');
 
     await user.click(screen.getByRole('button', { name: 'RU' }));
     await waitFor(() => expect(document.documentElement.lang).toBe('ru'));

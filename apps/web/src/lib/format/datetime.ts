@@ -5,7 +5,11 @@ const DATE_LOCALE: Record<Locale, string> = {
   ru: 'ru-RU',
 };
 
-/** Format an API ISO date-time string. Invalid values return a safe dash. */
+/**
+ * Format an API ISO date-time string as a readable day-first local date-time
+ * (`DD.MM.YYYY, HH:mm`). The instant is formatted in the viewer's local
+ * timezone, matching the previous Intl behaviour. Invalid values return a dash.
+ */
 export function formatDateTime(value: string | null | undefined, locale: Locale): string {
   if (typeof value !== 'string' || value.trim() === '') {
     return '—';
@@ -15,13 +19,25 @@ export function formatDateTime(value: string | null | undefined, locale: Locale)
     return '—';
   }
   try {
-    return new Intl.DateTimeFormat(DATE_LOCALE[locale], {
+    const parts = new Intl.DateTimeFormat(DATE_LOCALE[locale], {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-    }).format(date);
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const read = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((part) => part.type === type)?.value ?? '';
+    const year = read('year');
+    const month = read('month');
+    const day = read('day');
+    const hour = read('hour');
+    const minute = read('minute');
+    if (year === '' || month === '' || day === '' || hour === '' || minute === '') {
+      return '—';
+    }
+    return `${day}.${month}.${year}, ${hour}:${minute}`;
   } catch {
     return '—';
   }
@@ -48,12 +64,21 @@ export function formatDateOnly(value: string | null | undefined, locale: Locale)
     return '—';
   }
   try {
-    return new Intl.DateTimeFormat(DATE_LOCALE[locale], {
+    const parts = new Intl.DateTimeFormat(DATE_LOCALE[locale], {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
       timeZone: 'UTC',
-    }).format(date);
+    }).formatToParts(date);
+    const read = (type: Intl.DateTimeFormatPartTypes): string =>
+      parts.find((part) => part.type === type)?.value ?? '';
+    const formattedYear = read('year');
+    const formattedMonth = read('month');
+    const formattedDay = read('day');
+    if (formattedYear === '' || formattedMonth === '' || formattedDay === '') {
+      return '—';
+    }
+    return `${formattedDay}.${formattedMonth}.${formattedYear}`;
   } catch {
     return '—';
   }
