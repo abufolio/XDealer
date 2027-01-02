@@ -64,4 +64,52 @@ describe('SafeCompanyLogo', () => {
     expect(screen.getByRole('img', { name: 'Buzilgan logotip' })).toBeInTheDocument();
     expect(container.querySelector('.ui-company-logo')).toHaveAttribute('data-state', 'placeholder');
   });
+
+  it('renders company initials for missing, empty and broken logos', () => {
+    const { container, rerender } = render(
+      <SafeCompanyLogo src={null} label="Alpha Dealer logotipi" initials="AD" />,
+    );
+    expect(screen.getByText('AD')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+
+    rerender(<SafeCompanyLogo src="" label="Alpha Dealer logotipi" initials="AD" />);
+    expect(screen.getByText('AD')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+
+    rerender(
+      <SafeCompanyLogo
+        src="https://cdn.example.test/logos/broken.png"
+        label="Alpha Dealer logotipi"
+        initials="AD"
+      />,
+    );
+    const image = screen.getByRole('img', { name: 'Alpha Dealer logotipi' });
+    fireEvent.error(image);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('AD')).toBeInTheDocument();
+  });
+
+  it('shows initials while a slow logo is still loading and reveals the image on load', () => {
+    const { container } = render(
+      <SafeCompanyLogo
+        src="https://cdn.example.test/logos/slow.png"
+        label="Beta Savdo logotipi"
+        initials="BS"
+      />,
+    );
+    expect(screen.getByText('BS')).toBeInTheDocument();
+    const image = screen.getByRole('img', { name: 'Beta Savdo logotipi' });
+    expect(image).toHaveClass('is-loading');
+    fireEvent.load(image);
+    expect(container.querySelector('.ui-company-logo-image')).not.toHaveClass('is-loading');
+    expect(screen.queryByText('BS')).not.toBeInTheDocument();
+  });
+
+  it('still rejects unsafe schemes when initials are provided', () => {
+    const { container } = render(
+      <SafeCompanyLogo src="javascript:alert(1)" label="Xavfsiz" initials="ХД" />,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('ХД')).toBeInTheDocument();
+  });
 });
