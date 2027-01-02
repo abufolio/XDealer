@@ -201,6 +201,10 @@ export interface TelegramSendMessageRequest {
   readonly chatId: number;
   readonly text: string;
   readonly inlineKeyboard?: readonly (readonly TelegramInlineKeyboardButton[])[];
+  readonly replyKeyboard?: {
+    readonly requestContact: true;
+    readonly text?: string;
+  };
 }
 
 export interface TelegramAnswerCallbackQueryRequest {

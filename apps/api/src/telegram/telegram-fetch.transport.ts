@@ -158,7 +158,22 @@ export class FetchTelegramBotApiTransport implements TelegramBotApiTransport {
               ),
             },
           }
-        : {}),
+        : request.replyKeyboard !== undefined
+          ? {
+              reply_markup: {
+                keyboard: [
+                  [
+                    {
+                      text: request.replyKeyboard.text ?? 'Share contact',
+                      request_contact: true,
+                    },
+                  ],
+                ],
+                one_time_keyboard: true,
+                resize_keyboard: true,
+              },
+            }
+          : {}),
     });
   }
 

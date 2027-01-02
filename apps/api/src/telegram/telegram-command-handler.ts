@@ -119,6 +119,7 @@ export function createTelegramCommandHandler(
         const message: TelegramSendMessageRequest = {
           chatId,
           text: 'Please share your contact to continue.',
+          replyKeyboard: { requestContact: true },
         };
         return { replyPlan: { kind: 'sendMessage', message } };
       }
