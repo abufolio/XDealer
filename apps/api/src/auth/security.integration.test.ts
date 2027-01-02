@@ -24,6 +24,7 @@ import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
 import { AUTHORIZATION_PROVIDER } from '../common/authorization.js';
 import { CLOCK } from '../common/clock.js';
+import { COMPANY_LOGO_POLICY } from '../common/company-logo-url.js';
 import { RequirePermission } from '../common/permissions.decorator.js';
 import { AuthorizationResolutionService } from '../companies/authorization-resolution.service.js';
 import { CompaniesController } from '../companies/companies.controller.js';
@@ -457,10 +458,18 @@ const fakeCompaniesRepository = {
     };
   }),
   create: vi.fn(async (data: Record<string, unknown>) => {
-    const record = data as CompanyRecord;
+    const record = {
+      ...companyRecord(
+        String(data['id']),
+        String(data['name']),
+        String(data['primaryUserId']),
+      ),
+      ...data,
+    } as CompanyRecord;
     state.companies.set(record.id, record);
     return record;
   }),
+  transaction: vi.fn(async (operation: (tx: unknown) => Promise<unknown>) => operation(undefined)),
   updateForUser: vi.fn(
     async (userId: string, id: string, data: Record<string, unknown>) => {
       if (!canAccessCompany(userId, id)) {
@@ -483,11 +492,17 @@ const fakeMembersRepository = {
       ? { id, code: 'dealer_role', name: 'Dealer Role', scope: 'company' }
       : null,
   ),
+  findRoleByCode: vi.fn(async (code: string) => ({
+    id: code === 'store' ? ROLE_MANAGER_ID : ROLE_OWNER_ID,
+    code,
+    name: code,
+    scope: 'company',
+  })),
   create: vi.fn(async (data: Record<string, unknown>) => {
     state.createdMembers.push(data);
     return { ...data };
   }),
-  findMembership: vi.fn(),
+  findMembership: vi.fn(async () => null),
   findPageForCompany: vi.fn(),
   transaction: vi.fn(),
   markMembershipRemoved: vi.fn(),
@@ -567,6 +582,10 @@ class TestAdminController {
   providers: [
     { provide: PrismaService, useValue: fakePrisma },
     { provide: CLOCK, useValue: () => NOW },
+    {
+      provide: COMPANY_LOGO_POLICY,
+      useValue: { allowedHosts: ['cdn.example.test'], isProduction: false },
+    },
     { provide: ACCESS_TOKEN_VERIFIER, useValue: fakeVerifier },
     { provide: Reflector, useValue: new Reflector() },
     AuthRepository,
@@ -767,6 +786,52 @@ describe('CompaniesModule integration', () => {
     const ids = (data as Record<string, unknown>[]).map((item) => item['id']);
     expect(ids).toContain(COMPANY_A);
     expect(ids).not.toContain(COMPANY_B);
+  });
+
+  it('enforces the company logo URL policy through the HTTP contract on create and update', async () => {
+    const created = await api('/companies', {
+      token: 'alice-token',
+      body: {
+        type: 'store',
+        name: 'Logo Store',
+        logoUrl: 'https://CDN.Example.Test/logo.png',
+      },
+    });
+    expect(created.status).toBe(201);
+    const company = created.body['data'] as Record<string, unknown>;
+    expect(company['logoUrl']).toBe('https://cdn.example.test/logo.png');
+    const companyId = company['id'] as string;
+
+    const rejectedCreate = await api('/companies', {
+      token: 'alice-token',
+      body: {
+        type: 'store',
+        name: 'Unsafe Store',
+        logoUrl: 'javascript:alert(1)',
+      },
+    });
+    expect(rejectedCreate.status).toBe(400);
+    expect(errorCode(rejectedCreate.body)).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify(rejectedCreate.body)).not.toContain('javascript:');
+
+    const rejectedUpdate = await api(`/companies/${companyId}`, {
+      method: 'PATCH',
+      token: 'alice-token',
+      body: { name: 'Should Not Change', logoUrl: 'https://unknown.example.test/x.png' },
+    });
+    expect(rejectedUpdate.status).toBe(400);
+    expect(errorCode(rejectedUpdate.body)).toBe('VALIDATION_FAILED');
+    expect(JSON.stringify(rejectedUpdate.body)).not.toContain('unknown.example.test');
+    const unchanged = await api(`/companies/${companyId}`, { token: 'alice-token' });
+    expect((unchanged.body['data'] as Record<string, unknown>)['name']).toBe('Logo Store');
+
+    const cleared = await api(`/companies/${companyId}`, {
+      method: 'PATCH',
+      token: 'alice-token',
+      body: { logoUrl: null },
+    });
+    expect(cleared.status).toBe(200);
+    expect((cleared.body['data'] as Record<string, unknown>)['logoUrl']).toBeNull();
   });
 });
 

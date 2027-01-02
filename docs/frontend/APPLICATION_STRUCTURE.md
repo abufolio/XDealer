@@ -41,19 +41,14 @@ apps/web/
 │   │       ├── regions/page.tsx
 │   │       ├── plan/page.tsx
 │   │       └── settings/page.tsx
-│   ├── (admin)/
+│   ├── (admin)/                  # approved MVP target; not implemented yet
 │   │   └── admin/
-│   │       ├── page.tsx
-│   │       ├── dealers/page.tsx
-│   │       ├── dealers/[id]/page.tsx
-│   │       ├── products/page.tsx
-│   │       ├── categories/page.tsx
-│   │       ├── brands/page.tsx
-│   │       ├── match-requests/page.tsx
-│   │       ├── ads/page.tsx
-│   │       ├── plans/page.tsx
-│   │       ├── complaints/page.tsx
-│   │       └── settings/page.tsx
+│   │       ├── layout.tsx        # AdminShell, session/permission discovery
+│   │       ├── page.tsx          # shell/landing; no dashboard stats in MVP
+│   │       ├── companies/page.tsx
+│   │       └── companies/[companyId]/page.tsx
+│   │       # Deferred admin modules: products, categories, brands,
+│   │       # match-requests, ads, plans, complaints, settings, audit
 │   └── api/                       # thin BFF routes if needed
 ├── src/
 │   ├── components/
@@ -84,6 +79,13 @@ apps/web/
 ```
 
 `[PROPOSED]` structure; module boundaries are the important part, not the exact folders.
+
+> **Admin Panel status (2027-01-01 / ADMIN-06):** The approved MVP route/component target is documented in
+> [`ADMIN_PANEL_ARCHITECTURE_V1.md`](../architecture-review/ADMIN_PANEL_ARCHITECTURE_V1.md). ADMIN-06 implements the `/admin`
+> shell/landing, `features/admin`, permission-aware navigation and loading/denied/error states using `GET /api/v1/auth/me`,
+> the existing UI primitives, memory-only session store and Uzbek/Russian dictionaries. Dealer list/detail routes
+> (`/admin/companies`, `/admin/companies/[companyId]`) remain ADMIN-07/08 scope and are not implemented. See
+> [`ADMIN_06_FRONTEND_FOUNDATION.md`](../architecture-review/ADMIN_06_FRONTEND_FOUNDATION.md).
 
 ## 2. Feature module shape
 

@@ -8,7 +8,27 @@ import type {
   UserPermission,
   UserRole,
 } from '../generated/prisma/client.js';
+import { CompanyStatus, CompanyType } from '../generated/prisma/enums.js';
+import type {
+  DealerCompanyDetailRow,
+  DealerCompanySummaryRow,
+} from './dto/dealer-company-read.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+
+export interface DealerCompanyListQuery {
+  readonly status?: CompanyStatus;
+  readonly regionId?: string;
+  readonly q?: string;
+  readonly skip: number;
+  readonly take: number;
+  readonly sortBy: 'createdAt' | 'updatedAt' | 'name';
+  readonly sortOrder: 'asc' | 'desc';
+}
+
+export interface DealerCompanyListPage {
+  readonly items: DealerCompanySummaryRow[];
+  readonly total: number;
+}
 
 export interface MembershipLockRow {
   readonly id: string;
@@ -421,6 +441,7 @@ export class AdminRepository {
     id: string,
   ): Promise<{
     id: string;
+    type: string;
     status: string;
     primaryUserId: string;
     verifiedAt: Date | null;
@@ -432,6 +453,7 @@ export class AdminRepository {
     const rows = await tx.$queryRaw<
       {
         id: string;
+        type: string;
         status: string;
         primaryUserId: string;
         verifiedAt: Date | string | null;
@@ -441,7 +463,8 @@ export class AdminRepository {
         deletedAt: Date | string | null;
       }[]
     >`
-      SELECT "id", "status"::text AS "status", "primary_user_id" AS "primaryUserId",
+      SELECT "id", "type"::text AS "type", "status"::text AS "status",
+             "primary_user_id" AS "primaryUserId",
              "verified_at" AS "verifiedAt", "verified_by" AS "verifiedBy",
              "suspended_at" AS "suspendedAt", "suspended_reason" AS "suspendedReason",
              "deleted_at" AS "deletedAt"
@@ -455,6 +478,7 @@ export class AdminRepository {
     }
     return {
       id: row.id,
+      type: row.type,
       status: row.status,
       primaryUserId: row.primaryUserId,
       verifiedAt:
@@ -502,5 +526,88 @@ export class AdminRepository {
     data: Prisma.CompanyUncheckedUpdateInput,
   ): Promise<Company> {
     return tx.company.update({ where: { id }, data });
+  }
+
+  /**
+   * Bounded dealer-only list query for admin reads (ADMIN-04).
+   *
+   * Eligibility filters (dealer type, non-deleted) and the count query share
+   * the same `where` object. The list projection does not select phone, STIR,
+   * moderation or internal columns. Sorting is allowlisted and always ends with
+   * the unique `id` tie-breaker.
+   */
+  async findDealerCompanies(
+    query: DealerCompanyListQuery,
+  ): Promise<DealerCompanyListPage> {
+    const where: Prisma.CompanyWhereInput = {
+      type: CompanyType.dealer,
+      deletedAt: null,
+    };
+    if (query.status !== undefined) {
+      where.status = query.status;
+    }
+    if (query.regionId !== undefined) {
+      where.regionId = query.regionId;
+    }
+    if (query.q !== undefined) {
+      where.name = { contains: query.q, mode: 'insensitive' };
+    }
+
+    const orderBy = [
+      { [query.sortBy]: query.sortOrder },
+      { id: 'asc' },
+    ] as Prisma.CompanyOrderByWithRelationInput[];
+
+    const listSelect = {
+      id: true,
+      name: true,
+      type: true,
+      status: true,
+      regionId: true,
+      logoUrl: true,
+      createdAt: true,
+      updatedAt: true,
+    } as const;
+
+    const [items, total] = await Promise.all([
+      this.prisma.company.findMany({
+        where,
+        orderBy,
+        skip: query.skip,
+        take: query.take,
+        select: listSelect,
+      }),
+      this.prisma.company.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  /**
+   * Single dealer-only detail query for admin reads (ADMIN-04).
+   *
+   * Dealer type and non-deleted eligibility are part of the query, so a store,
+   * distributor, deleted or missing company resolves to null. One query loads
+   * the optional dealer phone; no separate N+1 lookup is made.
+   */
+  findDealerCompanyById(id: string): Promise<DealerCompanyDetailRow | null> {
+    return this.prisma.company.findFirst({
+      where: {
+        id,
+        type: CompanyType.dealer,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        status: true,
+        regionId: true,
+        logoUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        stir: true,
+        dealer: { select: { phone: true } },
+      },
+    });
   }
 }

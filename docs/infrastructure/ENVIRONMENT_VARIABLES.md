@@ -14,8 +14,9 @@ Every key in this document has one status.
 | **Not configured** | The key is named in planning text only. It is not in the runtime schema and not in `.env.example`. Do not assume it exists. |
 | **Container-only** | Docker Compose reads the key for the local PostgreSQL container or a future container. The API schema does not declare it, and the API does not require it. |
 
-The runtime schema has 10 keys: `NODE_ENV`, `HOST`, `PORT`, `API_BASE_URL`, `WEB_BASE_URL`, `CORS_ORIGINS`,
-`DATABASE_URL`, `SHADOW_DATABASE_URL`, `DATABASE_POOL_SIZE`, `LOG_LEVEL`. Every other API key below is **Reserved**.
+The runtime schema has 11 keys: `NODE_ENV`, `HOST`, `PORT`, `API_BASE_URL`, `WEB_BASE_URL`, `CORS_ORIGINS`,
+`COMPANY_LOGO_ALLOWED_HOSTS`, `DATABASE_URL`, `SHADOW_DATABASE_URL`, `DATABASE_POOL_SIZE`, `LOG_LEVEL`. Every other
+API key below is **Reserved**.
 A reserved key joins the schema only in the task that implements its feature. Until then the API does not read
 it, does not validate it and does not require it. Container-only keys are listed separately in §1.
 
@@ -43,6 +44,7 @@ stops startup. An empty `HOST` is an error and does not fall back to the default
 | `WEB_BASE_URL` | `https://xdealer.uz` | yes | none | same rules as `API_BASE_URL` |
 | `CORS_ORIGINS` | `https://xdealer.uz,https://staging.xdealer.uz` | yes | none | comma separated origins only; no `*`, no path; https in production |
 | `LOG_LEVEL` | `info` | no | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
+| `COMPANY_LOGO_ALLOWED_HOSTS` | `cdn.example.test,media.example.test` | no | none (empty allowlist) | comma separated bare hostnames only; no wildcard, scheme, port, path or credentials; missing/empty means no approved hosts (fail closed); see [`COMPANY_LOGO_URL_POLICY.md`](../architecture/COMPANY_LOGO_URL_POLICY.md) |
 
 Who uses each value today:
 
@@ -53,6 +55,9 @@ Who uses each value today:
   from them yet.
 - `isProduction` also adds two rules: https for `API_BASE_URL`, `WEB_BASE_URL` and every CORS origin, and no
   loopback host in `DATABASE_URL`.
+- `companyLogoAllowedHosts` is the parsed allowlist for `ODR-ADMIN-13`. The API provider in `AppConfigModule`
+  exposes it as the logo URL policy. An unset or empty value stays valid and permits no logo URL. An invalid value
+  stops startup. This key is a non-secret configuration setting; no production hostname is configured here.
 
 ### Database — implemented
 
@@ -288,7 +293,7 @@ A separate future container API environment configuration is not created now.
 
 ## 6. `.env.example` sample
 
-The real template is `.env.example` in the repository root. The ten implemented API keys are active. The three
+The real template is `.env.example` in the repository root. The eleven implemented API keys are active. The three
 `POSTGRES_*` keys are container-only and are read by Docker Compose, not by the API schema:
 
 ```dotenv
@@ -298,6 +303,7 @@ PORT=4000
 API_BASE_URL=http://localhost:4000
 WEB_BASE_URL=http://localhost:3000
 CORS_ORIGINS=http://localhost:3000
+# COMPANY_LOGO_ALLOWED_HOSTS=cdn.example.test
 LOG_LEVEL=info
 
 POSTGRES_PASSWORD=placeholder-password
