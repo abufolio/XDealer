@@ -617,6 +617,7 @@ export const uz = {
     freshnessUpdateRecommended: 'Yangilash tavsiya etiladi',
     freshnessStale: 'Eskirgan',
     freshnessExcluded: 'Hisobga olinmaydi',
+    staleOfferWarning: 'Bu taklifning narxi eskirgan. Dilerdan tasdiqlash so‘rang.',
     contactPhoneAvailable: 'Telefon orqali aloqa mavjud',
     contactPhoneUnavailable: 'Telefon orqali aloqa mavjud emas',
     contactTelegramAvailable: 'Telegram orqali aloqa mavjud',

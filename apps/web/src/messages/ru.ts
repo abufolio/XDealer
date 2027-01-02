@@ -616,6 +616,7 @@ export const ru: Dictionary = {
     freshnessUpdateRecommended: 'Рекомендуется обновить',
     freshnessStale: 'Устаревшая',
     freshnessExcluded: 'Не учитывается',
+    staleOfferWarning: 'Цена этого предложения устарела. Запросите подтверждение у дилера.',
     contactPhoneAvailable: 'Доступна связь по телефону',
     contactPhoneUnavailable: 'Связь по телефону недоступна',
     contactTelegramAvailable: 'Доступна связь через Telegram',
