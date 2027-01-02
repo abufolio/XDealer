@@ -201,7 +201,6 @@ export function TelegramLoginFlow({ client, initialReturnTo, onBack }: TelegramL
       cancelledRef.current = true;
       controller.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, challengeId]);
 
   function handleCancel(): void {
