@@ -172,7 +172,11 @@ export class TelegramAuthService {
         await this.repository.expireStale(tx, now);
         throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
       }
-      if (row.telegramUserId !== null && row.telegramUserId !== input.telegramUserId) {
+      if (row.telegramUserId === null || row.telegramChatId === null) {
+        await this.repository.markFailed(tx, id, now);
+        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+      }
+      if (row.telegramUserId !== input.telegramUserId) {
         await this.repository.markFailed(tx, id, now);
         throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
       }

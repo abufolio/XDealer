@@ -31,6 +31,7 @@ describe('TelegramAuthService', () => {
       markVerified: vi.fn(),
       markFailed: vi.fn(),
       attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
       findPendingByTelegram: vi.fn(),
     };
     const credentials = { issueForVerifiedIdentity: vi.fn(async () => ({ accessToken: 'a', refreshToken: 'r', tokenType: 'Bearer', expiresIn: 900 })) };
@@ -60,6 +61,7 @@ describe('TelegramAuthService', () => {
       markVerified: vi.fn(),
       markFailed: vi.fn(),
       attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
       findPendingByTelegram: vi.fn(),
     };
     const credentials = { issueForVerifiedIdentity: vi.fn() };
@@ -83,6 +85,7 @@ describe('TelegramAuthService', () => {
       markVerified: vi.fn(),
       markFailed: vi.fn(),
       attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
       findPendingByTelegram: vi.fn(),
     };
     const credentials = { issueForVerifiedIdentity: vi.fn(async () => ({ accessToken: 'a', refreshToken: 'r', tokenType: 'Bearer', expiresIn: 900 })) };
@@ -107,6 +110,7 @@ describe('TelegramAuthService', () => {
       markVerified: vi.fn(),
       markFailed: vi.fn(),
       attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
       findPendingByTelegram: vi.fn(),
     };
     const credentials = { issueForVerifiedIdentity: vi.fn() };
@@ -128,6 +132,7 @@ describe('TelegramAuthService', () => {
       markVerified: vi.fn(),
       markFailed: vi.fn(),
       attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
       findPendingByTelegram: vi.fn(),
     };
     const credentials = { issueForVerifiedIdentity: vi.fn() };
@@ -136,5 +141,74 @@ describe('TelegramAuthService', () => {
 
     await expect(service.getStatus(row.id, 'a'.repeat(64))).resolves.toMatchObject({ status: 'expired' });
     await expect(service.complete({ challengeId: row.id, bindingHash: 'a'.repeat(64) })).rejects.toThrow();
+  });
+
+  it('requires a previously attached Telegram identity before recording contact', async () => {
+    const row = makeRow({ telegramUserId: null, telegramChatId: null });
+    const repository = {
+      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null) } } as any)),
+      create: vi.fn(),
+      findById: vi.fn(async () => row),
+      expireStale: vi.fn(async () => 0),
+      consume: vi.fn(),
+      markContactReceived: vi.fn(),
+      markVerified: vi.fn(),
+      markFailed: vi.fn(),
+      attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
+      findPendingByTelegram: vi.fn(),
+    };
+    const credentials = { issueForVerifiedIdentity: vi.fn() };
+    const audit = { record: vi.fn(async () => undefined) };
+    const service = new TelegramAuthService(repository as any, credentials as any, audit as any, () => new Date());
+
+    await expect(service.recordContact({ challengeId: row.id, telegramUserId: 1n, telegramChatId: 1n, phoneHash: 'a'.repeat(64) })).rejects.toThrow();
+    expect(repository.markFailed).toHaveBeenCalled();
+  });
+
+  it('rejects contact recording when Telegram identity conflicts', async () => {
+    const row = makeRow({ telegramUserId: 2n, telegramChatId: 2n });
+    const repository = {
+      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user' })) } } as any)),
+      create: vi.fn(),
+      findById: vi.fn(async () => row),
+      expireStale: vi.fn(async () => 0),
+      consume: vi.fn(),
+      markContactReceived: vi.fn(),
+      markVerified: vi.fn(),
+      markFailed: vi.fn(),
+      attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
+      findPendingByTelegram: vi.fn(),
+    };
+    const credentials = { issueForVerifiedIdentity: vi.fn() };
+    const audit = { record: vi.fn(async () => undefined) };
+    const service = new TelegramAuthService(repository as any, credentials as any, audit as any, () => new Date());
+
+    await expect(service.recordContact({ challengeId: row.id, telegramUserId: 2n, telegramChatId: 2n, phoneHash: 'a'.repeat(64) })).rejects.toThrow();
+    expect(repository.markFailed).toHaveBeenCalled();
+  });
+
+  it('supersedes previous pending challenges when attaching Telegram identity', async () => {
+    const repository = {
+      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as any)),
+      create: vi.fn(),
+      findById: vi.fn(),
+      expireStale: vi.fn(async () => 0),
+      consume: vi.fn(),
+      markContactReceived: vi.fn(),
+      markVerified: vi.fn(),
+      markFailed: vi.fn(),
+      attachTelegramIdentity: vi.fn(async () => 1),
+      supersedePendingForTelegram: vi.fn(async () => 1),
+      findPendingByTelegram: vi.fn(),
+    };
+    const credentials = { issueForVerifiedIdentity: vi.fn() };
+    const audit = { record: vi.fn(async () => undefined) };
+    const service = new TelegramAuthService(repository as any, credentials as any, audit as any, () => new Date());
+
+    await service.attachTelegramIdentity({ challengeId: '11111111-1111-4111-8111-111111111111', telegramUserId: 1n, telegramChatId: 1n });
+    expect(repository.supersedePendingForTelegram).toHaveBeenCalled();
+    expect(repository.attachTelegramIdentity).toHaveBeenCalled();
   });
 });
