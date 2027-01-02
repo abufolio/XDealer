@@ -40,6 +40,11 @@ import { loadConfig } from '../config/env.js';
 import { createAppLogger } from '../logging/logger.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdminCompaniesReadController } from './admin-companies-read.controller.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
+import {
+  ADMIN_RATE_LIMITER,
+  InMemoryAdminRateLimiter,
+} from './admin-rate-limiter.js';
 import { AdminCompaniesReadService } from './admin-companies-read.service.js';
 import { AdminRepository } from './admin.repository.js';
 
@@ -334,6 +339,11 @@ const fakeVerifier: AccessTokenVerifier = {
     { provide: APP_GUARD, useExisting: PermissionsGuard },
     { provide: AuthorizationResolutionService, useValue: resolution },
     { provide: AUTHORIZATION_PROVIDER, useValue: authorization },
+    {
+      provide: ADMIN_RATE_LIMITER,
+      useFactory: (): InMemoryAdminRateLimiter => new InMemoryAdminRateLimiter(() => NOW),
+    },
+    AdminRateLimitGuard,
     { provide: AdminRepository, useValue: fakeAdminRepository },
     {
       provide: COMPANY_LOGO_POLICY,

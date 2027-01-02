@@ -21,6 +21,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { configureApplication } from '../app.factory.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AdminController } from './admin.controller.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
+import {
+  ADMIN_RATE_LIMITER,
+  InMemoryAdminRateLimiter,
+} from './admin-rate-limiter.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
 import {
@@ -241,6 +246,11 @@ const fakePrisma = {
     PermissionsGuard,
     { provide: APP_GUARD, useExisting: PermissionsGuard },
     { provide: AUTHORIZATION_PROVIDER, useValue: authorization },
+    {
+      provide: ADMIN_RATE_LIMITER,
+      useFactory: (): InMemoryAdminRateLimiter => new InMemoryAdminRateLimiter(() => NOW),
+    },
+    AdminRateLimitGuard,
     { provide: AdminRepository, useValue: fakeAdminRepository },
     { provide: AuditService, useValue: fakeAudit },
     AdminService,
