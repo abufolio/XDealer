@@ -25,6 +25,11 @@ import { AuditService } from '../audit/audit.service.js';
 import { AdminCompaniesReadController } from './admin-companies-read.controller.js';
 import { AdminCompaniesReadService } from './admin-companies-read.service.js';
 import { AdminController } from './admin.controller.js';
+import { AdminRateLimitGuard } from './admin-rate-limit.guard.js';
+import {
+  ADMIN_RATE_LIMITER,
+  InMemoryAdminRateLimiter,
+} from './admin-rate-limiter.js';
 import { AdminRepository } from './admin.repository.js';
 import { AdminService } from './admin.service.js';
 import { COMPANY_LOGO_POLICY } from '../common/company-logo-url.js';
@@ -439,6 +444,11 @@ const fakeVerifier: AccessTokenVerifier = {
       useValue: { allowedHosts: ['cdn.example.test'], isProduction: false },
     },
     { provide: CLOCK, useValue: () => NOW },
+    {
+      provide: ADMIN_RATE_LIMITER,
+      useValue: new InMemoryAdminRateLimiter(() => NOW),
+    },
+    AdminRateLimitGuard,
     { provide: ACCESS_TOKEN_VERIFIER, useValue: fakeVerifier },
     { provide: Reflector, useValue: new Reflector() },
     AuthRepository,
