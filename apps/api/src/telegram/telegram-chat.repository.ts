@@ -44,7 +44,12 @@ export interface TelegramChatRow {
 }
 
 export type TelegramLanguageApplyResult =
-  | { readonly applied: true; readonly chat: TelegramChatRow }
+  | {
+      readonly applied: true;
+      readonly chat: TelegramChatRow;
+      readonly changed: boolean;
+      readonly previousLanguage: TelegramLocale | null;
+    }
   | { readonly applied: false; readonly reason: 'stale_update'; readonly chat: TelegramChatRow };
 
 type RawChatRow = {
@@ -176,6 +181,8 @@ export class TelegramChatRepository {
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => operation(tx), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      maxWait: 5000,
+      timeout: 25000,
     });
   }
 
@@ -283,6 +290,43 @@ export class TelegramChatRepository {
       throw new TelegramIdentityConflictError();
     }
     return mapChatRow(rows[0] as RawChatRow);
+  }
+
+  async recordBotStartWithFirstStart(
+    identity: TelegramPrivateChatIdentity | unknown,
+    tx: Prisma.TransactionClient,
+  ): Promise<{ readonly chat: TelegramChatRow; readonly firstStart: boolean }> {
+    const { chatId, userId } = validatePrivateIdentity(identity);
+    if (typeof tx !== 'object' || tx === null) {
+      throw new TelegramRepositoryValidationError('TELEGRAM_BOT_START_COMPLETION_REQUIRED');
+    }
+    await this.ensurePrivateChat(identity, tx);
+    const locked = await tx.$queryRaw<RawChatRow[]>(Prisma.sql`
+      SELECT ${CHAT_RETURNING_COLUMNS}
+      FROM "telegram_chats"
+      WHERE "telegram_chat_id" = ${chatId}::bigint
+        AND "telegram_user_id" = ${userId}::bigint
+      FOR UPDATE
+    `);
+    if (locked.length !== 1) {
+      throw new TelegramIdentityConflictError();
+    }
+    const firstStart = mapChatRow(locked[0] as RawChatRow).botStartedAt === null;
+    const rows = await tx.$queryRaw<RawChatRow[]>(Prisma.sql`
+      UPDATE "telegram_chats"
+      SET "bot_started_at" = COALESCE(
+            "bot_started_at",
+            LEAST(clock_timestamp(), COALESCE("bot_blocked_at", clock_timestamp()))
+          ),
+          "last_interaction_at" = GREATEST("last_interaction_at", clock_timestamp())
+      WHERE "telegram_chat_id" = ${chatId}::bigint
+        AND "telegram_user_id" = ${userId}::bigint
+      RETURNING ${CHAT_RETURNING_COLUMNS}
+    `);
+    if (rows.length !== 1) {
+      throw new TelegramIdentityConflictError();
+    }
+    return { chat: mapChatRow(rows[0] as RawChatRow), firstStart };
   }
 
   async setBotBlocked(
@@ -429,26 +473,26 @@ export class TelegramChatRepository {
     }
     const current = mapChatRow(lockedRows[0] as RawChatRow);
 
-    // Compare native PostgreSQL timestamptz values in SQL. JavaScript Date
-    // would truncate microseconds and could mis-order callbacks within one
-    // millisecond.
-    const newer = await tx.$queryRaw<{ update_id: unknown }[]>(Prisma.sql`
-      SELECT newer."update_id"
-      FROM "telegram_webhook_updates" newer
-      INNER JOIN "telegram_webhook_updates" source
-        ON source."update_id" = ${verifiedSource.updateId}::bigint
-      WHERE newer."telegram_chat_id" = ${chatId}::bigint
-        AND newer."telegram_user_id" = ${userId}::bigint
-        AND newer."event_type" = 'callback.language'
-        AND newer."status" = 'processed'
-        AND newer."update_id" <> source."update_id"
-        AND (newer."received_at", newer."update_id") > (source."received_at", source."update_id")
-      LIMIT 1
+    // One READ COMMITTED snapshot after locking the chat. A separate age
+    // query would let cleanup remove history between the two checks.
+    const eligible = await tx.$queryRaw<{ id: unknown }[]>(Prisma.sql`
+      SELECT source."id" FROM "telegram_webhook_updates" source
+      WHERE source."id" = ${verifiedSource.id}::uuid
+        AND source."received_at" > clock_timestamp() - interval '30 days'
+        AND NOT EXISTS (
+          SELECT 1 FROM "telegram_webhook_updates" newer
+          WHERE newer."telegram_chat_id" = ${chatId}::bigint
+            AND newer."telegram_user_id" = ${userId}::bigint
+            AND newer."event_type" = 'callback.language'
+            AND newer."status" = 'processed'
+            AND (newer."received_at", newer."update_id") > (source."received_at", source."update_id")
+        )
     `);
-    if (newer.length > 0) {
+    if (eligible.length !== 1) {
       return { applied: false, reason: 'stale_update', chat: current };
     }
 
+    const changed = current.language !== payloadLanguage;
     const updated = await tx.$queryRaw<RawChatRow[]>(Prisma.sql`
       UPDATE "telegram_chats"
       SET "language" = ${payloadLanguage},
@@ -460,7 +504,12 @@ export class TelegramChatRepository {
     if (updated.length !== 1) {
       throw new TelegramIdentityConflictError();
     }
-    return { applied: true, chat: mapChatRow(updated[0] as RawChatRow) };
+    return {
+      applied: true,
+      chat: mapChatRow(updated[0] as RawChatRow),
+      changed,
+      previousLanguage: current.language,
+    };
   }
 
   /**

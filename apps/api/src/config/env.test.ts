@@ -667,8 +667,11 @@ describe('Telegram configuration', () => {
     const config = validateConfig(validEnv());
     expect(config.telegram).toEqual({
       enabled: false,
+      pollerEnabled: false,
       botToken: undefined,
       webhookSecret: undefined,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 
@@ -683,8 +686,11 @@ describe('Telegram configuration', () => {
     );
     expect(config.telegram).toEqual({
       enabled: true,
+      pollerEnabled: false,
       botToken: BOT_TOKEN,
       webhookSecret: WEBHOOK_SECRET,
+      liveTransportEnabled: false,
+      ownerUserId: undefined,
     });
   });
 

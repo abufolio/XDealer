@@ -69,6 +69,7 @@ export interface TelegramAcceptIgnoredInput {
   readonly reason: TelegramIgnoredReason;
 }
 
+export type { TelegramInboxCompletionSource } from './telegram-repository.shared.js';
 export interface TelegramLeaseFence {
   readonly id: string;
   readonly leaseOwner: string;
@@ -281,6 +282,23 @@ function validateFence(fence: TelegramLeaseFence): TelegramLeaseFence {
   };
 }
 
+// PostgreSQL can evaluate an UPDATE predicate before waiting for a row
+// lock. A lock-only blocker need not change the tuple, so force the time
+// check to run on the locked result even when no recheck would occur.
+function lockedLiveId(fence: TelegramLeaseFence) {
+  return Prisma.sql`(
+    WITH locked AS MATERIALIZED (
+      SELECT "id", "lease_expires_at" FROM "telegram_webhook_updates"
+      WHERE "id" = ${fence.id}::uuid
+        AND "status" = 'processing'
+        AND "lease_owner" = ${fence.leaseOwner}
+        AND "fencing_token" = ${fence.fencingToken}::bigint
+      FOR UPDATE
+    )
+    SELECT "id" FROM locked WHERE "lease_expires_at" > clock_timestamp()
+  )`;
+}
+
 /**
  * Durable normalized inbox persistence for Phase 1B.
  *
@@ -300,6 +318,8 @@ export class TelegramInboxRepository {
   transaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction((tx) => operation(tx), {
       isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      maxWait: 5000,
+      timeout: 15000,
     });
   }
 
@@ -425,6 +445,19 @@ export class TelegramInboxRepository {
     );
   }
 
+  async findById(
+    id: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<TelegramInboxRow | null> {
+    const validId = assertUuid(id, 'INBOX_ID');
+    const rows = await this.client(tx).$queryRaw<RawInboxRow[]>(Prisma.sql`
+      SELECT ${INBOX_RETURNING_COLUMNS}
+      FROM "telegram_webhook_updates"
+      WHERE "id" = ${validId}::uuid
+    `);
+    return rows.length === 0 ? null : mapInboxRow(rows[0] as RawInboxRow);
+  }
+
   async claimNext(
     leaseOwner: string,
     tx?: Prisma.TransactionClient,
@@ -501,11 +534,7 @@ export class TelegramInboxRepository {
     const rows = await this.client(tx).$queryRaw<{ id: unknown }[]>(Prisma.sql`
       UPDATE "telegram_webhook_updates"
       SET "lease_expires_at" = clock_timestamp() + make_interval(secs => ${TELEGRAM_LEASE_SECONDS}::double precision)
-      WHERE "id" = ${valid.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${valid.leaseOwner}
-        AND "fencing_token" = ${valid.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(valid)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -524,11 +553,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = NULL
-      WHERE "id" = ${valid.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${valid.leaseOwner}
-        AND "fencing_token" = ${valid.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(valid)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -551,11 +576,7 @@ export class TelegramInboxRepository {
           "lease_owner" = NULL,
           "lease_expires_at" = NULL,
           "last_error_code" = ${errorCode}
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
         AND "attempt_count" < ${TELEGRAM_INBOX_MAX_ATTEMPTS}::integer
       RETURNING "id"
     `);
@@ -579,11 +600,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = ${errorCode}
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -612,11 +629,7 @@ export class TelegramInboxRepository {
           "lease_expires_at" = NULL,
           "next_attempt_at" = NULL,
           "last_error_code" = NULL
-      WHERE "id" = ${fence.id}::uuid
-        AND "status" = 'processing'
-        AND "lease_owner" = ${fence.leaseOwner}
-        AND "fencing_token" = ${fence.fencingToken}::bigint
-        AND "lease_expires_at" > clock_timestamp()
+      WHERE "id" = ${lockedLiveId(fence)}
       RETURNING "id"
     `);
     return rows.length === 1;
@@ -641,11 +654,7 @@ export class TelegramInboxRepository {
       const sourceRows = await tx.$queryRaw<RawInboxRow[]>(Prisma.sql`
         SELECT ${INBOX_RETURNING_COLUMNS}
         FROM "telegram_webhook_updates"
-        WHERE "id" = ${valid.id}::uuid
-          AND "status" = 'processing'
-          AND "lease_owner" = ${valid.leaseOwner}
-          AND "fencing_token" = ${valid.fencingToken}::bigint
-          AND "lease_expires_at" > clock_timestamp()
+        WHERE "id" = ${lockedLiveId(valid)}
         FOR UPDATE
       `);
       if (sourceRows.length !== 1) {

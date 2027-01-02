@@ -198,8 +198,12 @@ deployment configuration has notifications disabled. Mini App-specific credentia
 on that extension being approved.
 | Key | Example | Required (when notifications are enabled) |
 |---|---|---|
+| `TELEGRAM_ENABLED` | `false` | no; enables Telegram webhook processing |
+| `TELEGRAM_POLLER_ENABLED` | `false` | no; requires Telegram enabled and a reviewed transport |
 | `TELEGRAM_BOT_TOKEN` | `__change__` | when Telegram notifications are enabled in the deployed environment |
 | `TELEGRAM_WEBHOOK_SECRET` | `__change__` | if Telegram webhook is implemented |
+| `TELEGRAM_LIVE_TRANSPORT_ENABLED` | `false` | no; live outbound transport remains disabled by default |
+| `TELEGRAM_OWNER_USER_ID` | numeric owner id | required when live transport is enabled |
 | `TELEGRAM_WEBHOOK_SECRET_TOKEN` | `__change__` | no |
 | `TELEGRAM_INITDATA_MAX_AGE_SECONDS` | `300` | no |
 

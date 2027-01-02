@@ -1,7 +1,7 @@
 # XDealer — Technical Documentation
 
 > B2B FMCG catalog platform for Uzbekistan. Launch region: Namangan.
-> This directory is the technical knowledge base of the project. It is documentation-first: no application code exists yet.
+> This directory is the technical knowledge base of the project. See [current engineering status](project/PROJECT_STATUS.md) for implementation progress.
 
 ## What XDealer is
 
