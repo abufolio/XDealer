@@ -1,8 +1,8 @@
 # XDealer — Owner Decision Register
 
 - **Maqsad:** biznes egasi ko‘rib chiqishi kerak bo‘lgan qarorlarni texnik qarorlar va keyinga qoldirilgan scope’dan ajratish.
-- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09` va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
-- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2027-01-01 (`ODR-ADMIN-13`).
+- **Holat:** O-1 (`ODR-A01`), PostgreSQL development muhiti arxitekturasi (`ODR-A02`), HTTP error contract qarorlari `ODR-E01`…`ODR-E08`, rate limiting qarorlari `ODR-R01`…`ODR-R07`, Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` hamda `Q-Identity-06`…`Q-Identity-09`, Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-13` va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` owner tomonidan tasdiqlangan; `Q-Identity-05` faqat Dealer scope’ida shartli tasdiqlangan; boshqa qarorlar tayyorlanmoqda. Bu hujjat boshqa hech bir qarorni `Accepted` deb belgilamaydi. **2026-12-19:** Project Owner Identity/Tenancy Prisma schema scope'ini 10 modeldan 14 model + 1 enum ga kengaytirishni tasdiqladi; bu schema scope qarori, Database Freeze yoki boshqa gate statusini o'zgartirmaydi.
+- **Sana:** 2026-12-08; oxirgi owner tasdig‘i 2027-01-02 (`ODR-TGAUTH-02`…`ODR-TGAUTH-06`).
 - **Database Freeze:** **NO-GO**.
 
 ## Delegated MVP working baseline (cross-reference)
@@ -15,12 +15,12 @@ planning. Do not read the baseline as formal owner approval.
 
 ## 1. Ijro xulosasi
 
-Quyidagi owner bo‘limida **67 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
+Quyidagi owner bo‘limida **73 ta qaror kartasi** bor. Ular ikkiga bo‘linadi:
 
 - **18 ta legacy manba-ID kartasi:** D-01…D-03, D-09…D-11, Q-04…Q-12, Q-14…Q-16.
-- **49 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq), ODR-ADMIN-01…ODR-ADMIN-12 (approved, 2026-12-31), ODR-ADMIN-13 (approved, 2027-01-01).
+- **55 ta yangi register kartasi:** ODR-A01 (approved), ODR-A02 (approved, 2026-12-18), ODR-P01…P07, ODR-B01…B03, ODR-E01…E08 (approved, 2026-12-13), ODR-R01…R07 (approved, 2026-12-13), Q-Identity-01…Q-Identity-04 va Q-Identity-06…Q-Identity-09 (approved, 2026-12-14), Q-Identity-05 (shartli, 2026-12-14 — distribyutor scope’i ochiq), ODR-ADMIN-01…ODR-ADMIN-12 (approved, 2026-12-31), ODR-ADMIN-13 (approved, 2027-01-01), ODR-TGAUTH-01…ODR-TGAUTH-06 (approved, 2027-01-02).
 
-Kartalar **70 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
+Kartalar **76 ta IDni** ifodalaydi: D-09/Q-01, D-10/Q-02 va D-11/Q-03 juftliklari bittadan kartada yuritiladi, shu sababli
 kartalar soni IDlar sonidan 3 ta kam. “33” hech qachon mavjud bo‘lgan legacy owner kartalari soni emas va bu hujjatda
 shunday raqam sifatida ishlatilmaydi. D-04…D-08 texnik qarorlar sifatida boshqa bo‘limga o‘tkazilgan, Q-13 esa TZ §15’da
 allaqachon MVP’dan tashqarida belgilangan. Texnik qarorlar bo‘limida 19 ta item bor: D-04…D-08, TD-01…TD-14.
@@ -29,8 +29,8 @@ Karta, manba ID va log qatori — uch xil o‘lchov; ular teng bo‘lishi shart 
 
 | O‘lchov | Soni | Izoh |
 |---|---:|---|
-| Owner kartalari | 67 | 18 legacy + 27 ODR + 9 Q-Identity + 13 ODR-ADMIN |
-| Kartalardagi IDlar | 70 | 21 manba ID + 27 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID |
+| Owner kartalari | 73 | 18 legacy + 33 ODR + 9 Q-Identity + 13 ODR-ADMIN + 6 ODR-TGAUTH |
+| Kartalardagi IDlar | 76 | 21 manba ID + 33 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID + 6 ODR-TGAUTH ID |
 | §10 owner approval log qatorlari | 27 | Q-16 alohida qator emas, `D-11 / Q-03 / Q-16` qatoriga birlashtirilgan |
 
 Q-16 o‘z kartasiga ega, lekin logda D-11 qatorida yuritiladi; qator sonini tenglashtirish uchun takroriy Q-16 qatori
@@ -44,10 +44,10 @@ Lead/Architect o‘z qarorlarini alohida disposition log’da yuritadi.
 
 | Toifa | Soni | Tarkibi |
 |---|---:|---|
-| Jami register item/card | 87 | 67 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
-| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09` va `ODR-ADMIN-01`…`ODR-ADMIN-13` approved, pending emas |
-| Yangi register owner IDs | 49 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09 va ODR-ADMIN-01…ODR-ADMIN-13; register-only IDs |
-| Owner kartalaridagi manba/register IDlari | 70 | 21 manba ID (D/Q) + 27 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID; 3 juftlik bittadan kartada |
+| Jami register item/card | 93 | 73 owner + 19 technical + Q-13 bo‘yicha 1 scope qaydi |
+| Haqiqiy pending owner qarorlari | 29 | D-01…D-03, D-09…D-11; Q-04…Q-12, Q-14…Q-16; ODR-P01…P07; ODR-B01…B03; Q-Identity-05 (faqat distribyutor scope’i). O-1 (`ODR-A01`), ODR-A02, `ODR-E01`…`ODR-E08`, `ODR-R01`…`ODR-R07`, `Q-Identity-01`…`Q-Identity-04`, `Q-Identity-06`…`Q-Identity-09`, `ODR-ADMIN-01`…`ODR-ADMIN-13` va `ODR-TGAUTH-01`…`ODR-TGAUTH-06` approved, pending emas |
+| Yangi register owner IDs | 55 | ODR-A01, ODR-A02, ODR-P01…P07, ODR-B01…B03, ODR-E01…E08, ODR-R01…R07, Q-Identity-01…Q-Identity-09, ODR-ADMIN-01…ODR-ADMIN-13 va ODR-TGAUTH-01…ODR-TGAUTH-06; register-only IDs |
+| Owner kartalaridagi manba/register IDlari | 76 | 21 manba ID (D/Q) + 33 ODR ID + 9 Q-Identity ID + 13 ODR-ADMIN ID + 6 ODR-TGAUTH ID; 3 juftlik bittadan kartada |
 | Technical Lead / Architecture qarorlari | 19 | D-04…D-08; TD-01…TD-14 |
 | Kechiktirilgan ish oqimlari | 2 | Mini App authentication (D-06 doirasidagi keyingi scope); avtomatik provider webhook/receipt (TD-05) |
 | TZ’da oldindan belgilangan scope item | 1 | Q-13: MVP’da goods ordering/payment yo‘q (TZ §15) |
@@ -75,7 +75,7 @@ aylantirilmaydi.
 - **Recommendation:** qarorni yengillashtiruvchi fikr; approval emas.
 
 Owner-approved decisions: Prisma ORM, Prisma 7.x Stable, Node.js 24 LTS, O-1 cache/queue deferrali (`ODR-A01`),
-PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13), Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14) va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` (2026-12-31), `ODR-ADMIN-13` (2027-01-01);
+PostgreSQL development muhiti arxitekturasi (`ODR-A02`, 2026-12-18), HTTP error contract qarorlari `ODR-E01`…`ODR-E08` (2026-12-13), rate limiting siyosati `ODR-R01`…`ODR-R07` (2026-12-13), Identity & Tenancy qarorlari `Q-Identity-01`…`Q-Identity-04` va `Q-Identity-06`…`Q-Identity-09` (2026-12-14) va Admin Panel qarorlari `ODR-ADMIN-01`…`ODR-ADMIN-12` (2026-12-31), `ODR-ADMIN-13` (2027-01-01) va Telegram authentication qarorlari `ODR-TGAUTH-01`…`ODR-TGAUTH-06` (2027-01-02);
 `Q-Identity-05` faqat Dealer scope’ida, shartli (2026-12-14).
 Sentry (O-2), storage vendor (O-3) va Technical Lead delegation (O-4) hali open. NestJS 12, PostgreSQL 18, pnpm 12/Workspace,
 Prisma Migrate va test stack ADR-001 bo‘yicha formal closure kutadi. Prisma issue #31144 alohida production safety gate.
@@ -1658,3 +1658,41 @@ The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) and `O
 conditional on Dealer scope only); they are technology,
 operations, security or API-contract policies, so they get no §10 log row. The technical log carries eight recorded dispositions (TD-06, TD-08…TD-14) and no pending
 entry without an ID. Other Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
+
+---
+
+## 13. Telegram authentication Owner decisions (TG-AUTH-01, 2027-01-02)
+
+### ODR-TGAUTH-01 — Primary MVP registration and login approach
+
+- **Category:** Product / Security / Integration.
+- **Status:** **Approved** — Project Owner selected Telegram-based verification as the primary MVP registration
+  and login approach because initial SMS costs are high. Recorded 2027-01-02.
+- **Decision authority:** Project Owner.
+- **Source references:** XDealer MVP Master Execution and Autonomy Directive, §3; `docs/planning/TELEGRAM_OWNER_DECISIONS_V1.md`
+  (ODT-08 remains the historical SMS-only record); `docs/architecture-review/OPEN_QUESTIONS.md` §Q-04.
+- **Owner decision:** Telegram verification is the primary MVP registration and login method. SMS provider
+  integration is deferred. The existing OTP system is preserved for future use and as a fallback/alternative path.
+  Existing authentication safeguards are not removed.
+- **Consequences:** Q-04 is partially resolved for the primary approach; SMS provider selection remains open for
+  fallback. Telegram authentication still requires the dedicated architecture and security review in TG-AUTH-01
+  before implementation. No live Telegram activation, credential provisioning, schema change or migration is
+  authorized by this decision.
+- **Not:** this decision does not approve implementation details, deep-link payloads, bot commands, database
+  changes, rate-limit values, or production activation.
+
+### ODR-TGAUTH-02 … ODR-TGAUTH-06 — Approved (2027-01-02)
+
+The Project Owner explicitly accepted these IDs on 2027-01-02. They are no longer `Proposed`:
+
+- **ODR-TGAUTH-02** — **Approved** (2027-01-02): Use the Telegram bot `request_contact` keyboard (client-enforced
+  own-contact sharing) as the consent and contact-sharing mechanism, instead of arbitrary or forwarded contacts.
+- **ODR-TGAUTH-03** — **Approved** (2027-01-02): When Telegram is unavailable or the user declines, allow the
+  existing OTP flow as a fallback where it is configured; otherwise show retry and support guidance.
+- **ODR-TGAUTH-04** — **Approved** (2027-01-02): If a phone number already belongs to another user or Telegram
+  identity, refuse automatic linking or transfer and require an explicit support/recovery path.
+- **ODR-TGAUTH-05** — **Approved** (2027-01-02): Add a `telegram_auth_challenges` table and its migration for
+  short-lived, single-use verification challenges. This remains a protected schema/migration action; implementation
+  still requires separate explicit authorization and review.
+- **ODR-TGAUTH-06** — **Approved** (2027-01-02): Browser result delivery uses short polling for the MVP; no
+  WebSocket or server-sent events.
