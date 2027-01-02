@@ -1692,7 +1692,7 @@ The Project Owner explicitly accepted these IDs on 2027-01-02. They are no longe
 - **ODR-TGAUTH-04** — **Approved** (2027-01-02): If a phone number already belongs to another user or Telegram
   identity, refuse automatic linking or transfer and require an explicit support/recovery path.
 - **ODR-TGAUTH-05** — **Approved** (2027-01-02): Add a `telegram_auth_challenges` table and its migration for
-  short-lived, single-use verification challenges. This remains a protected schema/migration action; implementation
-  still requires separate explicit authorization and review.
+  short-lived, single-use verification challenges. Protected schema and migration authorization granted by the
+  Project Owner on 2027-01-02 for this table only; Database Freeze remains NO-GO for all other schema work.
 - **ODR-TGAUTH-06** — **Approved** (2027-01-02): Browser result delivery uses short polling for the MVP; no
   WebSocket or server-sent events.
