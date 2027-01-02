@@ -226,6 +226,7 @@ export class AuthController {
   async completeTelegramChallenge(
     @Body() body: TelegramChallengeCompleteDto,
     @Req() request: { ip?: string; headers?: Record<string, unknown> },
+    @Res({ passthrough: true }) response: any,
   ): Promise<{
     data: { accessToken: string; refreshToken: string; tokenType: 'Bearer'; expiresIn: number };
   }> {
@@ -241,6 +242,12 @@ export class AuthController {
       ...(body.fullName === undefined ? {} : { fullName: body.fullName }),
       ...(request.ip === undefined ? {} : { ip: request.ip }),
       ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    response.clearCookie('tg_auth_binding', {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/api/v1/auth/telegram',
     });
     return {
       data: {

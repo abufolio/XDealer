@@ -2,8 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   BadRequestException,
-  HttpException,
-  HttpStatus,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -11,7 +9,7 @@ import {
 
 import { CLOCK, type Clock } from '../common/clock.js';
 import { canonicalUuid } from '../common/uuid.js';
-import { getConfig } from '../config/env.js';
+
 import { AuditService } from '../audit/audit.service.js';
 import { AuditActorType } from '../generated/prisma/enums.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
@@ -143,46 +141,72 @@ export class TelegramAuthService {
   }
 
   async findPendingChallenge(telegramUserId: bigint, telegramChatId: bigint): Promise<string | null> {
+    const now = this.now();
     return this.repository.transaction(async (tx) =>
-      this.repository.findPendingByTelegram(tx, telegramUserId, telegramChatId),
+      this.repository.findPendingByTelegram(tx, telegramUserId, telegramChatId, now),
     );
   }
 
   async recordContact(input: {
-    challengeId: string;
+    challengeId?: string;
     telegramUserId: bigint;
     telegramChatId: bigint;
     phoneHash: string;
   }): Promise<void> {
-    const id = canonicalUuid(input.challengeId);
-    if (id === null || id !== input.challengeId) {
-      throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
-    }
     if (typeof input.phoneHash !== 'string' || !/^[0-9a-f]{64}$/.test(input.phoneHash)) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     }
 
     const now = this.now();
-    await this.repository.transaction(async (tx) => {
+    const outcome = await this.repository.transaction(async (tx) => {
+      let id: string | null = null;
+      if (input.challengeId !== undefined) {
+        id = canonicalUuid(input.challengeId);
+        if (id === null || id !== input.challengeId) {
+          return 'invalid' as const;
+        }
+      } else {
+        id = await this.repository.findPendingByTelegram(tx, input.telegramUserId, input.telegramChatId, now);
+        if (id === null) {
+          return 'invalid' as const;
+        }
+      }
       const row = await this.repository.findById(tx, id);
       if (row === null) {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        return 'invalid' as const;
       }
       if (row.expiresAt.getTime() <= now.getTime()) {
         await this.repository.expireStale(tx, now);
-        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.contact.expired',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { status: 'expired' },
+        });
+        return 'expired' as const;
       }
       if (row.telegramUserId === null || row.telegramChatId === null) {
         await this.repository.markFailed(tx, id, now);
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.contact.failed',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { reason: 'missing_telegram_identity' },
+        });
+        return 'missingIdentity' as const;
       }
-      if (row.telegramUserId !== input.telegramUserId) {
+      if (row.telegramUserId !== input.telegramUserId || row.telegramChatId !== input.telegramChatId) {
         await this.repository.markFailed(tx, id, now);
-        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
-      }
-      if (row.telegramChatId !== null && row.telegramChatId !== input.telegramChatId) {
-        await this.repository.markFailed(tx, id, now);
-        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.contact.conflict',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { reason: 'telegram_identity_mismatch' },
+        });
+        return 'telegramConflict' as const;
       }
       const existingUser = await tx.user.findFirst({
         where: { telegramId: input.telegramUserId, deletedAt: null },
@@ -190,28 +214,65 @@ export class TelegramAuthService {
       });
       if (existingUser !== null && existingUser.phone !== row.phone) {
         await this.repository.markFailed(tx, id, now);
-        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.contact.conflict',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { reason: 'existing_telegram_account_phone_mismatch' },
+        });
+        return 'telegramConflict' as const;
       }
       const expectedHash = createHash('sha256').update(row.phone).digest('hex');
       if (expectedHash !== input.phoneHash) {
         await this.repository.markFailed(tx, id, now);
-        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_FAILED' });
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.contact.failed',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { reason: 'phone_hash_mismatch' },
+        });
+        return 'phoneMismatch' as const;
+      }
+      if (row.status !== 'pending' && row.status !== 'contact_received' && row.status !== 'verified') {
+        return 'invalid' as const;
       }
       if (row.status === 'pending') {
         const updated = await this.repository.markContactReceived(tx, id, input.telegramUserId, input.telegramChatId, now);
         if (updated === 0) {
-          throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+          return 'invalid' as const;
         }
       }
       const verified = await this.repository.markVerified(tx, id, now);
       if (verified === 0 && row.status !== 'verified') {
-        // If already verified, keep success.
         const latest = await this.repository.findById(tx, id);
         if (latest === null || latest.status !== 'verified') {
-          throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+          return 'invalid' as const;
         }
       }
+      await this.audit.record(tx, {
+        actorType: AuditActorType.system,
+        action: 'auth.telegram.contact.received',
+        entityType: 'TelegramAuthChallenge',
+        entityId: id,
+      });
+      return 'success' as const;
     });
+
+    switch (outcome) {
+      case 'success':
+        return;
+      case 'expired':
+        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
+      case 'missingIdentity':
+      case 'invalid':
+        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+      case 'telegramConflict':
+        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+      case 'phoneMismatch':
+        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_FAILED' });
+    }
   }
 
   async complete(input: {
@@ -230,42 +291,52 @@ export class TelegramAuthService {
     }
 
     const now = this.now();
-    const run = await this.repository.transaction(async (tx) => {
+    const outcome = await this.repository.transaction(async (tx) => {
       await this.repository.expireStale(tx, now);
       const row = await this.repository.findById(tx, id);
       if (row === null) {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        return { kind: 'invalid' as const };
       }
       if (row.browserBindingHash !== input.bindingHash) {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        return { kind: 'invalid' as const };
       }
       if (row.status !== 'verified') {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        return { kind: 'invalid' as const };
       }
       if (row.expiresAt.getTime() <= now.getTime()) {
-        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
-      }
-      const consumed = await this.repository.consume(tx, id, now);
-      if (consumed === 0) {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+        await this.repository.expireStale(tx, now);
+        return { kind: 'expired' as const };
       }
 
       const phone = row.phone;
-      const user = await tx.user.findFirst({
+      const activeUser = await tx.user.findFirst({
+        where: { phone, deletedAt: null, status: 'active' },
+        select: { id: true, status: true, deletedAt: true, fullName: true, telegramId: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      const anyUser = activeUser ?? await tx.user.findFirst({
         where: { phone },
-        select: { id: true, status: true, deletedAt: true, fullName: true },
+        select: { id: true, status: true, deletedAt: true, fullName: true, telegramId: true },
         orderBy: { createdAt: 'asc' },
       });
 
-      if (user !== null && (user.status !== 'active' || user.deletedAt !== null)) {
-        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+      if (anyUser !== null && (anyUser.status !== 'active' || anyUser.deletedAt !== null)) {
+        await this.repository.markFailed(tx, id, now);
+        await this.audit.record(tx, {
+          actorType: AuditActorType.system,
+          action: 'auth.telegram.completed.blocked',
+          entityType: 'TelegramAuthChallenge',
+          entityId: id,
+          after: { reason: 'inactive_or_deleted_account' },
+        });
+        return { kind: 'accountRestricted' as const };
       }
 
       let userId: string;
-      if (user === null) {
+      if (anyUser === null) {
         const fullName = typeof input.fullName === 'string' ? input.fullName.trim() : '';
         if (fullName.length === 0 || fullName.length > 150) {
-          throw new BadRequestException({ code: 'VALIDATION_ERROR' });
+          return { kind: 'validation' as const };
         }
         userId = canonicalUuid(randomUUID())!;
         await tx.user.create({
@@ -279,20 +350,58 @@ export class TelegramAuthService {
           },
         });
       } else {
-        userId = user.id;
+        userId = anyUser.id;
       }
 
       if (row.telegramUserId !== null) {
-        const existing = await tx.user.findFirst({
+        const existingTelegramUser = await tx.user.findFirst({
           where: { telegramId: row.telegramUserId },
           select: { id: true },
         });
-        if (existing !== null && existing.id !== userId) {
-          throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+        if (existingTelegramUser !== null && existingTelegramUser.id !== userId) {
+          await tx.telegramAuthChallenge.update({
+            where: { id },
+            data: { status: 'failed', updatedAt: now },
+          });
+          await this.audit.record(tx, {
+            actorType: AuditActorType.system,
+            action: 'auth.telegram.completed.conflict',
+            entityType: 'TelegramAuthChallenge',
+            entityId: id,
+            after: { reason: 'telegram_id_assigned_to_another_account' },
+          });
+          return { kind: 'telegramConflict' as const };
         }
+        if (anyUser !== null && anyUser.telegramId !== null && anyUser.telegramId !== row.telegramUserId) {
+          await tx.telegramAuthChallenge.update({
+            where: { id },
+            data: { status: 'failed', updatedAt: now },
+          });
+          await this.audit.record(tx, {
+            actorType: AuditActorType.system,
+            action: 'auth.telegram.completed.conflict',
+            entityType: 'TelegramAuthChallenge',
+            entityId: id,
+            after: { reason: 'user_already_has_different_telegram_id' },
+          });
+          return { kind: 'telegramConflict' as const };
+        }
+      }
+
+      const consumed = await this.repository.consume(tx, id, now);
+      if (consumed === 0) {
+        return { kind: 'invalid' as const };
+      }
+
+      if (row.telegramUserId !== null) {
         await tx.user.update({
           where: { id: userId },
           data: { telegramId: row.telegramUserId, lastLoginAt: now },
+        });
+      } else {
+        await tx.user.update({
+          where: { id: userId },
+          data: { lastLoginAt: now },
         });
       }
 
@@ -318,14 +427,28 @@ export class TelegramAuthService {
         ...(input.userAgent === undefined ? {} : { userAgent: input.userAgent }),
       });
 
-      return issued;
+      return { kind: 'success' as const, issued };
     });
 
-    return {
-      accessToken: run.accessToken,
-      refreshToken: run.refreshToken,
-      tokenType: run.tokenType,
-      expiresIn: run.expiresIn,
-    };
+    switch (outcome.kind) {
+      case 'success':
+        return {
+          accessToken: outcome.issued.accessToken,
+          refreshToken: outcome.issued.refreshToken,
+          tokenType: outcome.issued.tokenType,
+          expiresIn: outcome.issued.expiresIn,
+        };
+      case 'expired':
+        throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
+      case 'accountRestricted':
+        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+      case 'telegramConflict':
+        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+      case 'validation':
+        throw new BadRequestException({ code: 'VALIDATION_ERROR' });
+      case 'invalid':
+      default:
+        throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
+    }
   }
 }

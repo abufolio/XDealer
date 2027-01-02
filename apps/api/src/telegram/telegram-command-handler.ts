@@ -3,6 +3,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
 import type { TelegramWorkerHandler, TelegramWorkerHandlerResult } from './telegram-worker.service.js';
 import type { TelegramWorkerStoredEvent } from './telegram-worker-event.js';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { bigintToSafeNumber } from './telegram-worker-event.js';
 import { resolveTelegramLocale, getPhase1bMessage, buildLanguageKeyboard, languageLabel } from './telegram-bot-ux.js';
 import type { TelegramLocale } from './telegram.types.js';
@@ -127,19 +128,21 @@ export function createTelegramCommandHandler(
         if (authService === undefined) {
           return { replyPlan: { kind: 'none' } };
         }
-        const challengeId = await authService.findPendingChallenge(BigInt(userId), BigInt(chatId));
-        if (challengeId === null) {
-          return { replyPlan: { kind: 'none' } };
-        }
         try {
           await authService.recordContact({
-            challengeId,
             telegramUserId: BigInt(userId),
             telegramChatId: BigInt(chatId),
             phoneHash: event.phoneHash,
           });
-        } catch {
-          // Keep the failure generic to avoid account enumeration.
+        } catch (error) {
+          if (!(error instanceof UnauthorizedException) && !(error instanceof BadRequestException)) {
+            throw error;
+          }
+          const message: TelegramSendMessageRequest = {
+            chatId,
+            text: 'Contact was not accepted. Please try again. / Контакт не принят. Повторите попытку.',
+          };
+          return { replyPlan: { kind: 'sendMessage', message } };
         }
         const message: TelegramSendMessageRequest = {
           chatId,

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TelegramWorkerHandler } from './telegram-worker.service.js';
 import { createTelegramCommandHandler } from './telegram-command-handler.js';
 import type { TelegramChatRepository } from './telegram-chat.repository.js';
+import type { TelegramAuthService } from '../auth/telegram-auth.service.js';
 
 function makeChat(overrides: Record<string, unknown> = {}) {
   return {
@@ -235,7 +236,7 @@ describe('telegram auth command handler', () => {
       attachTelegramIdentity: vi.fn(),
       findPendingChallenge: vi.fn(),
       recordContact: vi.fn(),
-    } as any;
+    } as unknown as TelegramAuthService;
     const handler = createTelegramCommandHandler(chatRepo, authService);
     const result = await handler(tx, source, {
       kind: 'command.start.auth',
@@ -263,7 +264,7 @@ describe('telegram auth command handler', () => {
       attachTelegramIdentity: vi.fn(),
       findPendingChallenge: vi.fn().mockResolvedValue('11111111-1111-4111-8111-111111111111'),
       recordContact: vi.fn(),
-    } as any;
+    } as unknown as TelegramAuthService;
     const handler = createTelegramCommandHandler(chatRepo, authService);
     const result = await handler(tx, source, {
       kind: 'auth.contact',

@@ -75,7 +75,7 @@ describe('TelegramAuthService', () => {
   it('completes only once', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null })), update: vi.fn(async () => ({})) } } as any)),
+      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 1n })), update: vi.fn(async () => ({})) } } as any)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),

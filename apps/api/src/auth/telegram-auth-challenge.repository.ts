@@ -147,12 +147,14 @@ export class TelegramAuthChallengeRepository {
     tx: Prisma.TransactionClient,
     telegramUserId: bigint,
     telegramChatId: bigint,
+    now: Date,
   ): Promise<string | null> {
     const row = await tx.telegramAuthChallenge.findFirst({
       where: {
         telegramUserId,
         telegramChatId,
         status: { in: ['pending', 'contact_received'] },
+        expiresAt: { gt: now },
       },
       orderBy: { createdAt: 'desc' },
       select: { id: true },
@@ -162,7 +164,12 @@ export class TelegramAuthChallengeRepository {
 
   async markFailed(tx: Prisma.TransactionClient, id: string, now: Date): Promise<number> {
     const result = await tx.telegramAuthChallenge.updateMany({
-      where: { id, consumedAt: null },
+      where: {
+        id,
+        consumedAt: null,
+        status: { in: ['pending', 'contact_received', 'verified'] },
+        expiresAt: { gt: now },
+      },
       data: { status: 'failed', updatedAt: now },
     });
     return result.count;
