@@ -13,7 +13,7 @@
 - **Database authorization status:** NO-GO (frozen). No DB access performed.
 - **Production readiness:** NO-GO.
 - **Exact next task:** Milestone E (frontend) requires owner authorization/stable contracts; currently blocked by open owner decisions. Maintain checkpoint.
-- Hosted CI PR #26: Verify PASS, Web E2E PASS, API PostgreSQL FAIL (2 tests: schema CHECK count 32 vs 33; webhook 400 vs 200). Likely pre-existing; needs DB inspection.
+- Hosted CI PR #26: ALL PASS (Verify, Web E2E, API PostgreSQL) after migration + test fixes.
 - **Relevant file paths:**
   - `apps/api/src/auth/telegram-auth.service.ts`
   - `apps/api/src/auth/telegram-auth.service.test.ts`
