@@ -85,6 +85,9 @@ Legend: **Blocks** — `DB` schema/migration, `BE` backend behavior, `FE` fronte
 ## Q-04 — Which SMS provider, and can Telegram `requestContact` replace SMS OTP?
 
 - **Blocks:** BE, LEGAL (provider contract)
+- **Status:** Partially resolved by `ODR-TGAUTH-01` (2027-01-02): Telegram verification is the primary MVP
+  registration and login approach; SMS provider integration is deferred; the existing OTP system is preserved.
+  Provider selection and any `requestContact` cryptographic details remain open.
 - **Why it matters:** phone verification is the only identity anchor `[FROM_TZ §9.1]`. `requestContact` would remove
   SMS cost and friction for Mini App users, but it only works inside Telegram and creates a second registration path.
 - **Alternatives:** (a) SMS only; (b) SMS + Telegram contact for Mini App with server-side `contact` verification;
