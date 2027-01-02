@@ -134,6 +134,7 @@ export class TelegramAuthService {
     }
     const now = this.now();
     await this.repository.transaction(async (tx) => {
+      await this.repository.supersedePendingForTelegram(tx, input.telegramUserId, id, now);
       const updated = await this.repository.attachTelegramIdentity(tx, id, input.telegramUserId, input.telegramChatId, now);
       if (updated === 0) {
         throw new UnauthorizedException({ code: 'AUTH_INVALID_CHALLENGE' });
@@ -170,6 +171,22 @@ export class TelegramAuthService {
       if (row.expiresAt.getTime() <= now.getTime()) {
         await this.repository.expireStale(tx, now);
         throw new UnauthorizedException({ code: 'AUTH_CHALLENGE_EXPIRED' });
+      }
+      if (row.telegramUserId !== null && row.telegramUserId !== input.telegramUserId) {
+        await this.repository.markFailed(tx, id, now);
+        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+      }
+      if (row.telegramChatId !== null && row.telegramChatId !== input.telegramChatId) {
+        await this.repository.markFailed(tx, id, now);
+        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
+      }
+      const existingUser = await tx.user.findFirst({
+        where: { telegramId: input.telegramUserId, deletedAt: null },
+        select: { id: true },
+      });
+      if (existingUser !== null) {
+        await this.repository.markFailed(tx, id, now);
+        throw new UnauthorizedException({ code: 'AUTH_TELEGRAM_CONFLICT' });
       }
       const expectedHash = createHash('sha256').update(row.phone).digest('hex');
       if (expectedHash !== input.phoneHash) {

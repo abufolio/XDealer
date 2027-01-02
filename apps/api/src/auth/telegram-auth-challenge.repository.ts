@@ -112,6 +112,23 @@ export class TelegramAuthChallengeRepository {
     return result.count;
   }
 
+  async supersedePendingForTelegram(
+    tx: Prisma.TransactionClient,
+    telegramUserId: bigint,
+    exceptId: string,
+    now: Date,
+  ): Promise<number> {
+    const result = await tx.telegramAuthChallenge.updateMany({
+      where: {
+        telegramUserId,
+        status: 'pending',
+        id: { not: exceptId },
+      },
+      data: { status: 'failed', updatedAt: now },
+    });
+    return result.count;
+  }
+
   async attachTelegramIdentity(
     tx: Prisma.TransactionClient,
     id: string,
