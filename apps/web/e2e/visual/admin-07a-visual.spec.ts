@@ -162,10 +162,23 @@ async function compactMobileGeometry(page: Page, label: string): Promise<void> {
     };
     const field = rectOf('.admin-search-field');
     const input = rectOf('#admin-company-search');
-    const nextGroup = rectOf('.admin-filter-field');
+    const toggle = rectOf('.admin-filters-toggle');
+    const nextGroup = rectOf('.admin-result-range');
     const page = rectOf('.admin-page');
     const panel = rectOf('.admin-panel');
-    return { field, input, nextGroup, page, panel };
+    const firstItem = document.querySelector('.admin-mobile-item');
+    const firstRect = firstItem === null ? null : firstItem.getBoundingClientRect();
+    return {
+      field,
+      input,
+      toggle,
+      nextGroup,
+      page,
+      panel,
+      panelVisible: document.querySelector('.admin-filter-controls')?.classList.contains('is-open') ?? false,
+      firstItem: firstRect === null ? null : { top: firstRect.top, bottom: firstRect.bottom },
+      viewportHeight: window.innerHeight,
+    };
   });
   expect(metrics.field, `${label} search field`).not.toBeNull();
   expect(metrics.input, `${label} search input`).not.toBeNull();
@@ -177,19 +190,26 @@ async function compactMobileGeometry(page: Page, label: string): Promise<void> {
   expect(input.height, `${label} input height`).toBeLessThanOrEqual(56);
   expect(input.top - field.top, `${label} gap above search input`).toBeLessThanOrEqual(12);
   expect(field.bottom - input.bottom, `${label} gap below search input`).toBeLessThanOrEqual(12);
+  expect(metrics.toggle, `${label} filters toggle`).not.toBeNull();
+  expect(metrics.toggle!.height, `${label} filters toggle height`).toBeGreaterThanOrEqual(40);
+  expect(metrics.toggle!.height, `${label} filters toggle height`).toBeLessThanOrEqual(56);
+  expect(metrics.panelVisible, `${label} filters collapsed by default`).toBe(false);
   if (metrics.nextGroup !== null) {
-    const groupGap = metrics.nextGroup.top - field.bottom;
-    expect(groupGap, `${label} gap between search and next group`).toBeGreaterThanOrEqual(8);
-    expect(groupGap, `${label} gap between search and next group`).toBeLessThanOrEqual(20);
+    // The compact toggle may wrap below the search field on narrow Russian
+    // copy; the result range must still follow the last control closely.
+    const controlsBottom = Math.max(field.bottom, metrics.toggle!.bottom);
+    const groupGap = metrics.nextGroup.top - controlsBottom;
+    expect(groupGap, `${label} gap between controls and result range`).toBeGreaterThanOrEqual(4);
+    expect(groupGap, `${label} gap between controls and result range`).toBeLessThanOrEqual(24);
   }
-  // The first dealer card should be reachable near the top of a mobile page.
-  const firstItem = await page.evaluate(() => {
-    const item = document.querySelector('.admin-mobile-item');
-    if (item === null) return null;
-    return item.getBoundingClientRect().top + window.scrollY;
-  });
-  if (firstItem !== null) {
-    expect(firstItem, `${label} first result too far down`).toBeLessThan(620);
+  // At the smallest supported viewport the first dealer card should be
+  // complete inside the initial viewport in the normal unfiltered state.
+  if (metrics.firstItem !== null && metrics.viewportHeight <= 700) {
+    expect(metrics.firstItem.top, `${label} first result above viewport`).toBeGreaterThanOrEqual(0);
+    expect(
+      Math.round(metrics.firstItem.bottom),
+      `${label} first dealer card not fully visible in first viewport`,
+    ).toBeLessThanOrEqual(metrics.viewportHeight);
   }
 }
 
@@ -220,7 +240,7 @@ async function openDealerList(
 
 const T = {
   uz: {
-    search: 'Diler nomi bo‘yicha qidirish',
+    search: 'Diler qidirish',
     clear: 'Qidiruvni tozalash',
     reset: 'Filtrlarni tozalash',
     next: 'Keyingi',
@@ -241,7 +261,7 @@ const T = {
     sheet: 'Dilerlar',
   },
   ru: {
-    search: 'Поиск по названию дилера',
+    search: 'Поиск дилера',
     clear: 'Очистить поиск',
     reset: 'Сбросить фильтры',
     next: 'Вперёд',
@@ -330,7 +350,12 @@ for (const locale of LOCALES) {
     await noOverflow(page, `${locale} statuses mobile`);
     await compactMobileGeometry(page, `${locale} statuses mobile`);
 
-    // Mobile sorting controls and both directions.
+    // Mobile sorting controls live in the compact filter disclosure.
+    const filtersToggle = page.getByRole('button', {
+      name: new RegExp(locale === 'uz' ? 'Filtrlash va saralash' : 'Фильтры и сортировка'),
+    });
+    await filtersToggle.click();
+    await expect(filtersToggle).toHaveAttribute('aria-expanded', 'true');
     const mobileSort = page.locator(text.mobileSort);
     await expect(mobileSort).toBeVisible();
     await mobileSort.selectOption('name');
