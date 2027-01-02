@@ -176,7 +176,7 @@ export class AuthController {
   async createTelegramChallenge(
     @Body() body: TelegramChallengeRequestDto,
     @Req() request: { ip?: string; headers?: Record<string, unknown> },
-    @Res({ passthrough: true }) response: any,
+    @Res({ passthrough: true }) response: { cookie: (name: string, value: string, options: Record<string, unknown>) => unknown; clearCookie: (name: string, options: Record<string, unknown>) => unknown; },
   ): Promise<{ data: { challengeId: string; expiresIn: number; botDeepLink: string } }> {
     if (this.telegram === undefined) {
       invalidToken();
@@ -226,7 +226,7 @@ export class AuthController {
   async completeTelegramChallenge(
     @Body() body: TelegramChallengeCompleteDto,
     @Req() request: { ip?: string; headers?: Record<string, unknown> },
-    @Res({ passthrough: true }) response: any,
+    @Res({ passthrough: true }) response: { cookie: (name: string, value: string, options: Record<string, unknown>) => unknown; clearCookie: (name: string, options: Record<string, unknown>) => unknown; },
   ): Promise<{
     data: { accessToken: string; refreshToken: string; tokenType: 'Bearer'; expiresIn: number };
   }> {

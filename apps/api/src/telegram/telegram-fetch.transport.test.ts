@@ -12,7 +12,7 @@ describe('FetchTelegramBotApiTransport request_contact', () => {
       replyKeyboard: { requestContact: true },
     });
     expect(result.outcome).toBe('message_sent');
-    const init = (fetchMock as any).mock.calls[0]?.[1] as { body?: string } | undefined;
+    const init = (fetchMock as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[1] as { body?: string } | undefined;
     const body = JSON.parse(String(init?.body));
     expect(body.reply_markup.keyboard[0][0].request_contact).toBe(true);
   });

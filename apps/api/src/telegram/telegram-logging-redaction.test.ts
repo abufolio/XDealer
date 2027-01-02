@@ -674,8 +674,8 @@ describe('telegram webhook logging paths', () => {
 
   it('does not log phone numbers or contact information', async () => {
     const spy = vi
-      .spyOn(TelegramInboxRepository.prototype, 'acceptIgnoredUpdate')
-      .mockResolvedValue({ accepted: true, row: { status: 'ignored' } as never });
+      .spyOn(TelegramInboxRepository.prototype, 'acceptUpdate')
+      .mockResolvedValue({ accepted: true, row: { status: 'received' } as never });
     try {
       const response = await fetch(`${base}/api/v1/telegram/webhook`, {
         method: 'POST',
@@ -688,6 +688,7 @@ describe('telegram webhook logging paths', () => {
             from: { id: TELEGRAM_ID_SENTINEL, first_name: USER_NAME_SENTINEL },
             chat: { id: TELEGRAM_ID_SENTINEL, type: 'private' },
             contact: {
+              user_id: TELEGRAM_ID_SENTINEL,
               phone_number: PHONE_SENTINEL,
               first_name: CONTACT_NAME_SENTINEL,
             },

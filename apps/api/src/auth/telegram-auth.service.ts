@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import {
-  BadRequestException,
+import { BadRequestException,
   Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+
+import { RateLimitedException } from '../common/rate-limit.exception.js';
 
 import { CLOCK, type Clock } from '../common/clock.js';
 import { canonicalUuid } from '../common/uuid.js';
@@ -17,9 +18,13 @@ import { normalizePhone } from './phone-normalization.js';
 import { TelegramAuthChallengeRepository } from './telegram-auth-challenge.repository.js';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const CHALLENGE_RATE_LIMIT = 5;
+const CHALLENGE_RATE_WINDOW_MS = 60_000;
 
 @Injectable()
 export class TelegramAuthService {
+  private readonly challengeBuckets = new Map<string, number[]>();
+
   constructor(
     @Inject(TelegramAuthChallengeRepository)
     private readonly repository: TelegramAuthChallengeRepository,
@@ -28,6 +33,26 @@ export class TelegramAuthService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
+
+  private consumeChallengeRateLimit(phone: string): void {
+    const key = createHash('sha256').update(phone).digest('hex');
+    const now = this.now().getTime();
+    const cutoff = now - CHALLENGE_RATE_WINDOW_MS;
+    const current = (this.challengeBuckets.get(key) ?? []).filter(
+      (timestamp) => timestamp > cutoff,
+    );
+    if (current.length >= CHALLENGE_RATE_LIMIT) {
+      this.challengeBuckets.set(key, current);
+      const oldest = current[0] ?? now;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((oldest + CHALLENGE_RATE_WINDOW_MS - now) / 1000),
+      );
+      throw new RateLimitedException(retryAfterSeconds);
+    }
+    current.push(now);
+    this.challengeBuckets.set(key, current);
+  }
 
   private now(): Date {
     const value = this.clock();
@@ -58,6 +83,8 @@ export class TelegramAuthService {
     if (typeof input.bindingHash !== 'string' || input.bindingHash.length !== 64) {
       throw new BadRequestException({ code: 'VALIDATION_ERROR' });
     }
+
+    this.consumeChallengeRateLimit(phone);
 
     const now = this.now();
     const id = canonicalUuid(randomUUID())!;

@@ -5,23 +5,9 @@ import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { configureApplication } from '../app.factory.js';
-import { loadConfig } from '../config/env.js';
-import { createAppLogger } from '../logging/logger.js';
-import type { DestinationStream } from 'pino';
-import { Writable } from 'node:stream';
 import { TelegramAuthService } from './telegram-auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { SessionService } from './session.service.js';
-
-const ENV: Record<string, string> = {
-  NODE_ENV: 'development',
-  PORT: '4000',
-  API_BASE_URL: 'http://localhost:4000',
-  WEB_BASE_URL: 'http://localhost:3000',
-  CORS_ORIGINS: 'http://localhost:3000',
-  DATABASE_URL: 'postgresql://xdealer:dev-password@localhost:5432/xdealer?schema=public',
-};
 
 const CHALLENGE_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -51,14 +37,6 @@ class TelegramChallengeIntegrationModule {}
 
 let app: INestApplication;
 let base = '';
-
-function memoryStream(): DestinationStream {
-  return new Writable({
-    write(chunk, _encoding, callback) {
-      callback();
-    },
-  }) as unknown as DestinationStream;
-}
 
 async function api(path: string, options: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) {
   const headers: Record<string, string> = { ...(options.headers ?? {}) };

@@ -1,0 +1,21 @@
+# Autonomous Execution Checkpoint — XDealer
+
+- **Current branch:** `feat/tg-auth-02-challenge-flow`
+- **Last verified baseline:** `3f9b6d0f807b3c945562fbb49d278c242883b6c4` (remote HEAD matches)
+- **Completed milestones:** TG-AUTH-02-R3A.1, TG-AUTH-02-R3A.2 (quality recovery), Milestone B (rate limiting + privacy application-level improvements)
+- **Implementation summary:**
+  - R3A.1: completion transaction reordered; conditional identity update; attach reorder; localized bot contact messages; 15 new service tests.
+  - R3A.2: fixed failing Telegram logging redaction test (contact fixture + mock alignment); resolved all 33 lint errors (auth.controller typing, unused imports, any→unknown/never).
+  - Milestone B: added in-memory Telegram challenge creation rate limiter (5/min per phone, SHA-256 keyed, fail-closed via RateLimitedException with Retry-After); preserves OTP limiter isolation; added regression test.
+- **Test results:** auth 267/267 PASS; telegram 404/405 (1 skipped) PASS; lint 0 errors; typecheck PASS; build PASS; boundaries PASS; git diff --check PASS.
+- **Remaining failures:** 1 pre-existing skipped telegram test (intentional); PostgreSQL-backed transaction/concurrency UNVERIFIED (Database Freeze NO-GO).
+- **Pending owner decisions:** Q-Identity-05 distributor scope; D-series/Q-series open items; rate limit trusted-proxy ODR-R06 (NO-GO); webhook rate-limit policy open.
+- **Database authorization status:** NO-GO (frozen). No DB access performed.
+- **Production readiness:** NO-GO.
+- **Exact next task:** Milestone C — prepare DB-backed integration test runbook (documentation only); Milestone D backend offline acceptance review.
+- **Relevant file paths:**
+  - `apps/api/src/auth/telegram-auth.service.ts`
+  - `apps/api/src/auth/telegram-auth.service.test.ts`
+  - `apps/api/src/auth/auth.controller.ts`
+  - `apps/api/src/telegram/telegram-logging-redaction.test.ts`
+  - `docs/database/TELEGRAM_TRANSACTION_AND_CONCURRENCY_DESIGN_V1.md`

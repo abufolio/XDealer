@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TelegramAuthService } from './telegram-auth.service.js';
+import { RateLimitedException } from '../common/rate-limit.exception.js';
 
 function makeRow(overrides: Record<string, unknown> = {}) {
   return {
@@ -23,7 +24,7 @@ describe('TelegramAuthService', () => {
   it('creates a challenge and stores a hashed browser binding', async () => {
     const tx = {} as never;
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn(tx)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
       create: vi.fn(async () => undefined),
       findById: vi.fn(),
       expireStale: vi.fn(async () => 0),
@@ -53,7 +54,7 @@ describe('TelegramAuthService', () => {
   it('rejects status polling with the wrong browser binding', async () => {
     const row = makeRow({ browserBindingHash: 'b'.repeat(64) });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -75,7 +76,7 @@ describe('TelegramAuthService', () => {
   it('completes only once', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 1n })), updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 1n })), updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -102,7 +103,7 @@ describe('TelegramAuthService', () => {
   it('rejects completion with the wrong browser binding', async () => {
     const row = makeRow({ browserBindingHash: 'b'.repeat(64) });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -124,7 +125,7 @@ describe('TelegramAuthService', () => {
   it('rejects expired challenges', async () => {
     const row = makeRow({ expiresAt: new Date(Date.now() - 60_000), status: 'expired' });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 1),
@@ -147,7 +148,7 @@ describe('TelegramAuthService', () => {
   it('requires a previously attached Telegram identity before recording contact', async () => {
     const row = makeRow({ telegramUserId: null, telegramChatId: null });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null) } } as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -170,7 +171,7 @@ describe('TelegramAuthService', () => {
   it('rejects contact recording when Telegram identity conflicts', async () => {
     const row = makeRow({ telegramUserId: 2n, telegramChatId: 2n });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user' })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user' })) } } as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -193,7 +194,7 @@ describe('TelegramAuthService', () => {
   it('allows returning users with the same Telegram ID to re-authenticate', async () => {
     const row = makeRow({ telegramUserId: 2n, telegramChatId: 2n, status: 'pending' });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user', phone: row.phone })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user', phone: row.phone })) } } as never)),
       create: vi.fn(),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
@@ -216,7 +217,7 @@ describe('TelegramAuthService', () => {
 
   it('supersedes previous pending challenges when attaching Telegram identity', async () => {
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       create: vi.fn(),
       findById: vi.fn(),
       expireStale: vi.fn(async () => 0),
@@ -240,7 +241,7 @@ describe('TelegramAuthService', () => {
   it('persists a failed state when an account is inactive', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'inactive', deletedAt: null, telegramId: 1n })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'inactive', deletedAt: null, telegramId: 1n })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -263,7 +264,7 @@ describe('TelegramAuthService', () => {
   it('persists a failed state when an account is suspended', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'suspended', deletedAt: null, telegramId: 1n })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'suspended', deletedAt: null, telegramId: 1n })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -284,7 +285,7 @@ describe('TelegramAuthService', () => {
   it('rejects a deleted account and requires OTP-based registration', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: new Date(), telegramId: 1n })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: new Date(), telegramId: 1n })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -306,7 +307,7 @@ describe('TelegramAuthService', () => {
     const row = makeRow();
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'active-user', status: 'active', deletedAt: null, telegramId: 1n })), updateMany } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'active-user', status: 'active', deletedAt: null, telegramId: 1n })), updateMany } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 1),
@@ -329,7 +330,7 @@ describe('TelegramAuthService', () => {
     const row = makeRow();
     const create = vi.fn(async () => ({}));
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null), create, updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null), create, updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 0),
@@ -351,9 +352,9 @@ describe('TelegramAuthService', () => {
     const row = makeRow();
     const create = vi.fn(async () => ({}));
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({
         user: {
-          findFirst: vi.fn(async (args: any) => (args?.where?.telegramId !== undefined ? { id: 'other-user' } : null)),
+          findFirst: vi.fn(async (args: unknown) => (((args as { where?: { telegramId?: unknown } } | null)?.where?.telegramId !== undefined) ? { id: 'other-user' } : null)),
           create,
           updateMany: vi.fn(async () => ({ count: 1 })),
         },
@@ -379,7 +380,7 @@ describe('TelegramAuthService', () => {
   it('rejects an existing user with a different Telegram ID', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 2n })), updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 2n })), updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 1),
@@ -401,7 +402,7 @@ describe('TelegramAuthService', () => {
     const row = makeRow();
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 1n })), updateMany } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: 1n })), updateMany } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 1),
@@ -423,7 +424,7 @@ describe('TelegramAuthService', () => {
   it('rejects when a conditional identity update affects zero rows', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: null })), updateMany: vi.fn(async () => ({ count: 0 })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'active', deletedAt: null, telegramId: null })), updateMany: vi.fn(async () => ({ count: 0 })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 1),
@@ -444,7 +445,7 @@ describe('TelegramAuthService', () => {
   it('preserves a terminal challenge on invalid completion', async () => {
     const row = makeRow({ status: 'consumed' });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -465,7 +466,7 @@ describe('TelegramAuthService', () => {
   it('returns invalid for an expired challenge during completion', async () => {
     const row = makeRow({ expiresAt: new Date(Date.now() - 60_000), status: 'verified' });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({} as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({} as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 1),
       consume: vi.fn(),
@@ -486,7 +487,7 @@ describe('TelegramAuthService', () => {
   it('does not invalidate another challenge on an unrelated identity mismatch', async () => {
     const row = makeRow({ telegramUserId: 2n, telegramChatId: 2n });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user' })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user' })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -508,7 +509,7 @@ describe('TelegramAuthService', () => {
   it('processes duplicate contact submissions idempotently', async () => {
     const row = makeRow({ status: 'verified' });
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user', phone: row.phone })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'existing-user', phone: row.phone })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -531,7 +532,7 @@ describe('TelegramAuthService', () => {
     const row = makeRow();
     const create = vi.fn(async () => ({}));
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null), create, updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => null), create, updateMany: vi.fn(async () => ({ count: 1 })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(async () => 1),
@@ -552,7 +553,7 @@ describe('TelegramAuthService', () => {
   it('records sanitized failure audit events without raw phone values', async () => {
     const row = makeRow();
     const repository = {
-      transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'inactive', deletedAt: null, telegramId: 1n })) } } as never)),
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ user: { findFirst: vi.fn(async () => ({ id: 'user-1', status: 'inactive', deletedAt: null, telegramId: 1n })) } } as never)),
       findById: vi.fn(async () => row),
       expireStale: vi.fn(async () => 0),
       consume: vi.fn(),
@@ -570,5 +571,32 @@ describe('TelegramAuthService', () => {
     expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ after: expect.objectContaining({ reason: 'inactive_or_deleted_account' }) }));
     const call = (audit.record.mock.calls as unknown as unknown[][])[0]?.[1];
     expect(JSON.stringify(call)).not.toContain(row.phone);
+  });
+
+  it('rate-limits repeated challenge creation for the same phone', async () => {
+    const tx = {} as never;
+    const repository = {
+      transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
+      create: vi.fn(async () => undefined),
+      findById: vi.fn(),
+      expireStale: vi.fn(async () => 0),
+      consume: vi.fn(),
+      markContactReceived: vi.fn(),
+      markVerified: vi.fn(),
+      markFailed: vi.fn(),
+      attachTelegramIdentity: vi.fn(),
+      supersedePendingForTelegram: vi.fn(async () => 0),
+      findPendingByTelegram: vi.fn(),
+    };
+    const credentials = { issueForVerifiedIdentity: vi.fn(async () => ({ accessToken: 'a', refreshToken: 'r', tokenType: 'Bearer', expiresIn: 900 })) };
+    const audit = { record: vi.fn(async () => undefined) };
+    const service = new TelegramAuthService(repository as never, credentials as never, audit as never, () => new Date());
+
+    for (let i = 0; i < 5; i += 1) {
+      await service.createChallenge({ phone: '+998901234567', bindingHash: 'a'.repeat(64) });
+    }
+    await expect(
+      service.createChallenge({ phone: '+998901234567', bindingHash: 'a'.repeat(64) }),
+    ).rejects.toBeInstanceOf(RateLimitedException);
   });
 });
