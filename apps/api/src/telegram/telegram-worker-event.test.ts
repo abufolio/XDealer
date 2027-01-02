@@ -35,6 +35,20 @@ describe('telegram worker event validation', () => {
     expect(event.kind).toBe('command.start');
   });
 
+  it('validates an auth contact event', () => {
+    const event = validateStoredEvent(
+      baseRow({
+        updateType: 'message',
+        eventType: 'auth.contact',
+        payload: { kind: 'auth_contact', phone_hash: 'a'.repeat(64) },
+      }),
+    );
+    expect(event.kind).toBe('auth.contact');
+    if (event.kind === 'auth.contact') {
+      expect(event.phoneHash).toBe('a'.repeat(64));
+    }
+  });
+
   it('validates a language callback', () => {
     const event = validateStoredEvent(
       baseRow({

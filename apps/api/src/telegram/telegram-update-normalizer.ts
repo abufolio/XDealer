@@ -141,7 +141,8 @@ function normalizePrivateMessage(
 
   const contact = message.contact;
   if (isRecord(contact)) {
-    const contactUserId = readUser(contact);
+    const contactUserId =
+      typeof contact.user_id === 'number' ? readSafePositiveInteger(contact.user_id) : undefined;
     if (contactUserId === undefined || contactUserId !== userId) {
       return rejected('TELEGRAM_IDENTITY_INVALID', updateId);
     }

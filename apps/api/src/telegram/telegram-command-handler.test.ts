@@ -225,3 +225,58 @@ describe('telegram command handler', () => {
     expect(result?.replyPlan).toMatchObject({ callback: { text: expected } });
   });
 });
+
+describe('telegram auth command handler', () => {
+  it('attaches identity and requests contact on auth start', async () => {
+    const chatRepo = {
+      recordInteraction: vi.fn(),
+    } as unknown as TelegramChatRepository;
+    const authService = {
+      attachTelegramIdentity: vi.fn(),
+      findPendingChallenge: vi.fn(),
+      recordContact: vi.fn(),
+    } as any;
+    const handler = createTelegramCommandHandler(chatRepo, authService);
+    const result = await handler(tx, source, {
+      kind: 'command.start.auth',
+      rowId: 'r',
+      updateId: 1n,
+      telegramUserId: 42n,
+      telegramChatId: 42n,
+      challengeId: '11111111-1111-4111-8111-111111111111',
+      fencingToken: 1n,
+      leaseOwner: 'w',
+      attemptCount: 1,
+    });
+    expect(authService.attachTelegramIdentity).toHaveBeenCalled();
+    expect(result?.replyPlan?.kind).toBe('sendMessage');
+    if (result?.replyPlan?.kind === 'sendMessage') {
+      expect(result.replyPlan.message.replyKeyboard?.requestContact).toBe(true);
+    }
+  });
+
+  it('records contact when a pending challenge exists', async () => {
+    const chatRepo = {
+      recordInteraction: vi.fn(),
+    } as unknown as TelegramChatRepository;
+    const authService = {
+      attachTelegramIdentity: vi.fn(),
+      findPendingChallenge: vi.fn().mockResolvedValue('11111111-1111-4111-8111-111111111111'),
+      recordContact: vi.fn(),
+    } as any;
+    const handler = createTelegramCommandHandler(chatRepo, authService);
+    const result = await handler(tx, source, {
+      kind: 'auth.contact',
+      rowId: 'r',
+      updateId: 1n,
+      telegramUserId: 42n,
+      telegramChatId: 42n,
+      phoneHash: 'a'.repeat(64),
+      fencingToken: 1n,
+      leaseOwner: 'w',
+      attemptCount: 1,
+    });
+    expect(authService.recordContact).toHaveBeenCalled();
+    expect(result?.replyPlan?.kind).toBe('sendMessage');
+  });
+});
