@@ -1658,3 +1658,40 @@ The owner log remains blank. Recorded owner approvals are O-1 (`ODR-A01`) and `O
 conditional on Dealer scope only); they are technology,
 operations, security or API-contract policies, so they get no §10 log row. The technical log carries eight recorded dispositions (TD-06, TD-08…TD-14) and no pending
 entry without an ID. Other Proposed/Open statuses remain unchanged. No logical schema freeze, implementation, migration or runtime verification is authorized by this register. **Database Freeze — NO-GO.**
+
+---
+
+## 13. Telegram authentication Owner decisions (TG-AUTH-01, 2027-01-02)
+
+### ODR-TGAUTH-01 — Primary MVP registration and login approach
+
+- **Category:** Product / Security / Integration.
+- **Status:** **Approved** — Project Owner selected Telegram-based verification as the primary MVP registration
+  and login approach because initial SMS costs are high. Recorded 2027-01-02.
+- **Decision authority:** Project Owner.
+- **Source references:** XDealer MVP Master Execution and Autonomy Directive, §3; `docs/planning/TELEGRAM_OWNER_DECISIONS_V1.md`
+  (ODT-08 remains the historical SMS-only record); `docs/architecture-review/OPEN_QUESTIONS.md` §Q-04.
+- **Owner decision:** Telegram verification is the primary MVP registration and login method. SMS provider
+  integration is deferred. The existing OTP system is preserved for future use and as a fallback/alternative path.
+  Existing authentication safeguards are not removed.
+- **Consequences:** Q-04 is partially resolved for the primary approach; SMS provider selection remains open for
+  fallback. Telegram authentication still requires the dedicated architecture and security review in TG-AUTH-01
+  before implementation. No live Telegram activation, credential provisioning, schema change or migration is
+  authorized by this decision.
+- **Not:** this decision does not approve implementation details, deep-link payloads, bot commands, database
+  changes, rate-limit values, or production activation.
+
+### ODR-TGAUTH-02 … ODR-TGAUTH-06 — Proposed, awaiting explicit approval
+
+The following IDs are reserved for the TG-AUTH-01 decision package. They are **not** approved by
+ODR-TGAUTH-01 and remain `Proposed` until the Project Owner explicitly accepts them:
+
+- **ODR-TGAUTH-02** — Use the Telegram bot `request_contact` keyboard (client-enforced own-contact sharing) as the
+  consent and contact-sharing mechanism, instead of arbitrary or forwarded contacts.
+- **ODR-TGAUTH-03** — When Telegram is unavailable or the user declines, allow the existing OTP flow as a fallback
+  where it is configured; otherwise show retry and support guidance.
+- **ODR-TGAUTH-04** — If a phone number already belongs to another user or Telegram identity, refuse automatic
+  linking or transfer and require an explicit support/recovery path.
+- **ODR-TGAUTH-05** — Add a `telegram_auth_challenges` table and its migration for short-lived, single-use
+  verification challenges. This is a protected schema/migration action and requires separate explicit authorization.
+- **ODR-TGAUTH-06** — Browser result delivery uses short polling for the MVP; no WebSocket or server-sent events.
