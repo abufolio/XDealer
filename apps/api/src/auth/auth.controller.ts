@@ -13,8 +13,11 @@ import {
   ParseUUIDPipe,
   Post,
   Req,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
+
+import { createHash, randomBytes } from 'node:crypto';
 
 import { CurrentAuth } from '../common/auth-context.js';
 import type { AuthContext } from '../common/auth-context.js';
@@ -22,10 +25,13 @@ import { AuthenticatedOnly } from '../common/permissions.decorator.js';
 import { AuthProfileService } from './auth-profile.service.js';
 import { CredentialIssuanceService } from './credential-issuance.service.js';
 import { OtpAuthService } from './otp.service.js';
+import { TelegramAuthService } from './telegram-auth.service.js';
 import { Public } from './public.decorator.js';
 import { OtpRequestDto } from './dto/otp-request.dto.js';
 import { OtpVerifyDto } from './dto/otp-verify.dto.js';
 import { CompleteRegistrationDto } from './dto/complete-registration.dto.js';
+import { TelegramChallengeRequestDto } from './dto/telegram-challenge-request.dto.js';
+import { TelegramChallengeCompleteDto } from './dto/telegram-challenge-complete.dto.js';
 import { SessionService } from './session.service.js';
 
 function invalidToken(): never {
@@ -73,6 +79,9 @@ export class AuthController {
     @Optional()
     @Inject(AuthProfileService)
     private readonly profile?: AuthProfileService,
+    @Optional()
+    @Inject(TelegramAuthService)
+    private readonly telegram?: TelegramAuthService,
   ) {}
 
   /**
@@ -157,6 +166,108 @@ export class AuthController {
       ...(userAgent === undefined ? {} : { userAgent }),
     });
     return { data: result };
+  }
+
+  /** Create a short-lived Telegram authentication challenge. */
+  @Public()
+  @Post('telegram/challenges')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async createTelegramChallenge(
+    @Body() body: TelegramChallengeRequestDto,
+    @Req() request: { ip?: string; headers?: Record<string, unknown> },
+    @Res({ passthrough: true }) response: any,
+  ): Promise<{ data: { challengeId: string; expiresIn: number; botDeepLink: string } }> {
+    if (this.telegram === undefined) {
+      invalidToken();
+    }
+    const bindingSecret = randomBytes(32).toString('hex');
+    const bindingHash = createHash('sha256').update(bindingSecret).digest('hex');
+    const userAgent = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
+    const result = await this.telegram.createChallenge({
+      phone: body.phone,
+      bindingHash,
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    response.cookie('tg_auth_binding', bindingSecret, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: '/api/v1/auth/telegram',
+      maxAge: 5 * 60 * 1000,
+    });
+    return { data: result };
+  }
+
+  /** Poll Telegram authentication challenge status. */
+  @Public()
+  @Get('telegram/challenges/:id/status')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async getTelegramChallengeStatus(
+    @Param('id') id: string,
+    @Req() request: { headers?: Record<string, unknown> },
+  ): Promise<{ data: { status: string; expiresIn: number } }> {
+    if (this.telegram === undefined) {
+      invalidToken();
+    }
+    const bindingSecret = this.readCookie(request, 'tg_auth_binding');
+    const bindingHash = bindingSecret === undefined ? '' : createHash('sha256').update(bindingSecret).digest('hex');
+    const result = await this.telegram.getStatus(id, bindingHash);
+    return { data: result };
+  }
+
+  /** Complete Telegram authentication using a verified challenge. */
+  @Public()
+  @Post('telegram/complete')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async completeTelegramChallenge(
+    @Body() body: TelegramChallengeCompleteDto,
+    @Req() request: { ip?: string; headers?: Record<string, unknown> },
+  ): Promise<{
+    data: { accessToken: string; refreshToken: string; tokenType: 'Bearer'; expiresIn: number };
+  }> {
+    if (this.telegram === undefined) {
+      invalidToken();
+    }
+    const bindingSecret = this.readCookie(request, 'tg_auth_binding');
+    const bindingHash = bindingSecret === undefined ? '' : createHash('sha256').update(bindingSecret).digest('hex');
+    const userAgent = typeof request.headers?.['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
+    const result = await this.telegram.complete({
+      challengeId: body.challengeId,
+      bindingHash,
+      ...(body.fullName === undefined ? {} : { fullName: body.fullName }),
+      ...(request.ip === undefined ? {} : { ip: request.ip }),
+      ...(userAgent === undefined ? {} : { userAgent }),
+    });
+    return {
+      data: {
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+        tokenType: result.tokenType,
+        expiresIn: result.expiresIn,
+      },
+    };
+  }
+
+  private readCookie(request: { headers?: Record<string, unknown> }, name: string): string | undefined {
+    const header = request.headers?.cookie;
+    if (typeof header !== 'string') {
+      return undefined;
+    }
+    for (const part of header.split(';')) {
+      const [key, ...value] = part.trim().split('=');
+      if (key === name) {
+        try {
+          return decodeURIComponent(value.join('='));
+        } catch {
+          return value.join('=');
+        }
+      }
+    }
+    return undefined;
   }
 
   /**

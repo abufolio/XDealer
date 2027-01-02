@@ -30,6 +30,8 @@ import { DevSmsOtpDeliveryProvider } from './devsms-otp-delivery.provider.js';
 import { TestOtpController } from './test-otp.controller.js';
 import { OtpCleanupService } from './otp-cleanup.service.js';
 import { OtpRepository } from './otp.repository.js';
+import { TelegramAuthChallengeRepository } from './telegram-auth-challenge.repository.js';
+import { TelegramAuthService } from './telegram-auth.service.js';
 import { OTP_RATE_LIMITER, createOtpRateLimiter, type OtpRateLimiter } from './otp-rate-limiter.js';
 import { OtpAuthService } from './otp.service.js';
 import { Ed25519AccessTokenVerifier } from './ed25519-access-token-verifier.js';
@@ -109,6 +111,8 @@ export class AuthModule {
         RefreshTokenRepository,
         SessionRepository,
         OtpRepository,
+        TelegramAuthChallengeRepository,
+        TelegramAuthService,
         {
           provide: OTP_RATE_LIMITER,
           inject: [PrismaService],

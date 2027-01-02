@@ -791,6 +791,31 @@ model TelegramWebhookUpdate {
 }
 
 // ============================================================================
+// TELEGRAM AUTH (TG-AUTH-02): short-lived, single-use, browser-bound challenges
+// ============================================================================
+
+/// telegram_auth_challenges — primary MVP Telegram authentication challenges.
+/// AuthModule owns this table. No existing table is modified.
+model TelegramAuthChallenge {
+  id                 String    @id @db.Uuid
+  phone              String    @db.VarChar(20)
+  browserBindingHash String    @map("browser_binding_hash") @db.VarChar(64)
+  telegramChatId     BigInt?   @map("telegram_chat_id") @db.BigInt
+  telegramUserId     BigInt?   @map("telegram_user_id") @db.BigInt
+  status             String    @db.VarChar(20)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz
+  consumedAt         DateTime? @map("consumed_at") @db.Timestamptz
+  ipHash             String?   @map("ip_hash") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(255)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([expiresAt], map: "telegram_auth_challenges_expires_at_idx")
+  @@index([phone, status], map: "telegram_auth_challenges_phone_status_idx")
+  @@map("telegram_auth_challenges")
+}
+
+// ============================================================================
 // POSTGRESQL OBJECTS NOT EXPRESSIBLE IN PRISMA SCHEMA — CUSTOM SQL ONLY
 // ============================================================================
 // No migration or SQL file is created by Task 02.45. These objects must be
